@@ -31,7 +31,7 @@ abstract final class Channels {
 // Envelope
 // ---------------------------------------------------------------------------
 
-/// Every message is {"t": <type>, ...fields}.
+/// Every message is `{"t": <type>, ...fields}`.
 Map<String, dynamic> decodeMsg(String raw) =>
     (jsonDecode(raw) as Map).cast<String, dynamic>();
 
