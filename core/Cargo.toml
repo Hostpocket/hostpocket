@@ -9,6 +9,10 @@ description = "Tether native shim: host-side input injection (enigo) exposed to 
 [lib]
 crate-type = ["lib", "staticlib", "cdylib"]
 
+[lints.rust]
+# flutter_rust_bridge's #[frb] macro probes the frb_expand cfg internally.
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(frb_expand)"] }
+
 [dependencies]
 flutter_rust_bridge = "2"
 

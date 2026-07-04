@@ -1,5 +1,10 @@
 # Architecture decision: how much Flutter vs. how much Rust?
 
+> **DECIDED (2026-07-04): Option A — Flutter-first + tiny Rust shim.** Owner approved.
+> flutter_webrtc/libwebrtc carries all media + transport; `core/` shrinks to a small
+> input-injection shim (enigo) bridged with flutter_rust_bridge; the Rust signaling
+> server stays as-is.
+
 Owner question (2026-07-04): *"Can we make it in Flutter? Do you really think we can
 make it in Flutter rather than Rust?"*
 

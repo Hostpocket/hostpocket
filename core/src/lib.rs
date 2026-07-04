@@ -6,5 +6,6 @@
 //! host-side mouse/keyboard injection (Phase 2, via `enigo`).
 
 mod api;
+mod frb_generated;
 
 pub use api::*;

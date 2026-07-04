@@ -1,0 +1,32 @@
+name: tether
+description: "Tether — a phone remote for your always-on AI coding agents."
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # P2P transport + media: Google libwebrtc (hardware-encoded screen capture,
+  # congestion control, data channels). See docs/ARCHITECTURE-DECISION.md.
+  flutter_webrtc: ">=0.12.0"
+
+  # Signaling client (works on mobile + desktop).
+  web_socket_channel: ^3.0.0
+
+  # Rust bridge to the native input shim (core/). Bindings are generated into
+  # lib/bridge/generated/ by flutter_rust_bridge_codegen (see app/README.md).
+  flutter_rust_bridge: ^2.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
