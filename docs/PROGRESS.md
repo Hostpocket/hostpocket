@@ -1,5 +1,10 @@
 # Tether — build progress log
 
+## 2026-07-05 (~2:30am) — session handoff
+
+Phases 1–6 app layer authored (see HANDOFF.md for exact state + caveats); web/ is a
+bare Vite scaffold; next agent starts at docs/HANDOFF.md. Everything pushed to main.
+
 ## 2026-07-04 — Phase 0 complete ✅
 
 **Architecture decision (owner-approved):** Flutter-first + tiny Rust shim
