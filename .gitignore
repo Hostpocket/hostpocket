@@ -1,0 +1,26 @@
+# Rust
+target/
+Cargo.lock.orig
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/build/
+app/.packages
+app/pubspec.lock
+app/ios/Pods/
+app/ios/.symlinks/
+app/macos/Pods/
+app/android/.gradle/
+app/android/local.properties
+app/lib/bridge/generated/
+
+# Web
+web/node_modules/
+web/dist/
+
+# Misc
+.DS_Store
+*.log
+.env
