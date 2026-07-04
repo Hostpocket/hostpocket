@@ -21,6 +21,19 @@ dependencies:
   # lib/bridge/generated/ by flutter_rust_bridge_codegen (see app/README.md).
   flutter_rust_bridge: ^2.0.0
 
+  # Terminal: host-side PTY + remote-side rendering (TerminalStudio pair).
+  flutter_pty: ">=0.4.0"
+  xterm: ^4.0.0
+
+  # Security: ed25519 device identity, argon2id master password, HMAC proofs.
+  cryptography: ^2.7.0
+
+  # Persistence: device identity seed, trust store, settings.
+  shared_preferences: ^2.3.0
+
+  # Gyroscope parallax for the immersive onboarding.
+  sensors_plus: ^6.0.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

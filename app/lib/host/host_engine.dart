@@ -1,0 +1,171 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+import '../bridge/input_shim.dart';
+import '../core/auth.dart';
+import '../core/device_identity.dart';
+import '../core/protocol.dart';
+import '../core/trust_store.dart';
+import '../session/peer_session.dart';
+import '../signaling/signaling_client.dart';
+import 'agent_service.dart';
+import 'input_sink.dart';
+import 'screen_publisher.dart';
+import 'terminal_service.dart';
+
+/// A pending "approve this phone?" request surfaced to the host UI.
+class ApprovalRequest {
+  ApprovalRequest(this.deviceName, this.pubKeyB64, this._completer);
+  final String deviceName;
+  final String pubKeyB64;
+  final Completer<bool> _completer;
+  void approve() => _completer.complete(true);
+  void reject() => _completer.complete(false);
+}
+
+/// The always-on host: sits in the signaling room named by this device's ID,
+/// authenticates each remote P2P, then serves screen + input + terminal +
+/// agents. Reconnects to signaling forever (laptops sleep, hotspots drop).
+class HostEngine extends ChangeNotifier {
+  HostEngine({required this.signalingUrl});
+
+  final Uri signalingUrl;
+
+  late DeviceIdentity identity;
+  late TrustStore trust;
+  final terminals = TerminalService();
+  late final AgentService agents = AgentService(terminals);
+  final screen = ScreenPublisher();
+  late final InputSink inputSink = InputSink(createInputShim());
+
+  SignalingClient? _signal;
+  PeerSession? _peer;
+  bool _running = false;
+
+  String status = 'stopped';
+  ApprovalRequest? pendingApproval;
+  String? connectedDeviceName;
+
+  Future<void> start() async {
+    identity = await DeviceIdentity.load();
+    trust = await TrustStore.load();
+    _running = true;
+    _setStatus('waiting for remote');
+    unawaited(_loop());
+  }
+
+  Future<void> _loop() async {
+    while (_running) {
+      try {
+        final signal =
+            await SignalingClient.connect(signalingUrl, identity.deviceId, 'host');
+        _signal = signal;
+
+        await for (final msg in signal.messages) {
+          if (!_running) break;
+          if (msg['type'] == 'peer-joined') {
+            await _serveSession(signal);
+          }
+        }
+      } catch (e) {
+        _setStatus('signaling offline — retrying');
+      }
+      if (_running) await Future.delayed(const Duration(seconds: 3));
+    }
+  }
+
+  Future<void> _serveSession(SignalingClient signal) async {
+    _setStatus('remote connecting…');
+    final peer = await PeerSession.asHost(signal);
+    _peer = peer;
+
+    peer.connectionState.listen((st) {
+      if (st == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+          st == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+          st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+        connectedDeviceName = null;
+        _setStatus('waiting for remote');
+      }
+    });
+
+    // Gate everything on auth (allow-list + master password, verified P2P).
+    final auth = HostAuth(
+      trust: trust,
+      onApprovalNeeded: (name, pub) {
+        final completer = Completer<bool>();
+        pendingApproval = ApprovalRequest(name, pub, completer);
+        notifyListeners();
+        return completer.future.whenComplete(() {
+          pendingApproval = null;
+          notifyListeners();
+        });
+      },
+    );
+    final result = await auth.run(peer);
+    if (!result.ok) {
+      _setStatus('auth failed — waiting for remote');
+      await peer.close();
+      return;
+    }
+    connectedDeviceName = result.deviceName;
+    _setStatus('connected: ${result.deviceName}');
+
+    // Screen (Phase 1).
+    try {
+      final sources = await screen.listScreens();
+      await screen.publish(peer.pc,
+          source: sources.isNotEmpty ? sources.first : null);
+      peer.send(
+        Channels.control,
+        ControlMsg.hostInfo(
+          hostName: Platform.localHostname,
+          os: Platform.operatingSystem,
+          displays: [
+            for (final (i, s) in sources.indexed)
+              {'id': s.id, 'name': s.name, 'primary': i == 0},
+          ],
+        ),
+      );
+    } catch (e) {
+      // No capture permission yet — session still serves terminal + agents.
+      _setStatus('connected (no screen permission): $e');
+    }
+
+    // Input (Phase 2), terminal (Phase 3), agents (Phase 4).
+    inputSink.bind(peer);
+    terminals.bind(peer);
+    agents.bind(peer);
+
+    // Control odds and ends.
+    peer.on(Channels.control).listen((msg) async {
+      switch (msg['t']) {
+        case 'select-display':
+          final sources = await screen.listScreens();
+          final source = sources.where((s) => s.id == msg['id']).firstOrNull;
+          if (source != null) await screen.selectDisplay(peer.pc, source);
+        case 'quality':
+          await screen.setQuality(msg['q'] as String? ?? 'auto');
+        case 'ping':
+          peer.send(Channels.control,
+              ControlMsg.pong(msg['seq'] as int, msg['ts'] as int));
+      }
+    });
+  }
+
+  void _setStatus(String s) {
+    status = s;
+    notifyListeners();
+  }
+
+  Future<void> stop() async {
+    _running = false;
+    await _peer?.close();
+    await _signal?.close();
+    await screen.stop();
+    agents.dispose();
+    _setStatus('stopped');
+  }
+}

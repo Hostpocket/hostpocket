@@ -1,6 +1,23 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
 
-import 'dev/loopback_page.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'host/host_engine.dart';
+import 'host/host_home.dart';
+import 'onboarding/onboarding_flow.dart';
+import 'remote/connect_page.dart';
+
+/// Default signaling server. Override at build time:
+///   flutter run --dart-define=TETHER_SIGNALING=wss://your-server/ws
+const signalingUrl = String.fromEnvironment(
+  'TETHER_SIGNALING',
+  defaultValue: 'ws://127.0.0.1:8787',
+);
+
+bool get isHostPlatform =>
+    !kIsWeb && (Platform.isMacOS || Platform.isWindows);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,10 +36,60 @@ class TetherApp extends StatelessWidget {
         useMaterial3: true,
         brightness: Brightness.dark,
         colorSchemeSeed: const Color(0xFF6C8CFF),
+        scaffoldBackgroundColor: const Color(0xFF0A0E1A),
       ),
-      // Phase 0: developer loopback screen. Later phases route to the 3D
-      // onboarding on first run, then Host tray UI / Remote Agent Dashboard.
-      home: const LoopbackPage(),
+      home: const _Root(),
     );
+  }
+}
+
+/// First run -> immersive onboarding; afterwards straight to the mode's home.
+class _Root extends StatefulWidget {
+  const _Root();
+
+  @override
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> {
+  bool? _showOnboarding;
+  HostEngine? _hostEngine;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final prefs = await SharedPreferences.getInstance();
+    final done = prefs.getBool('tether.onboarded.v1') ?? false;
+    if (isHostPlatform) {
+      final engine = HostEngine(signalingUrl: Uri.parse(signalingUrl));
+      await engine.start();
+      _hostEngine = engine;
+    }
+    if (mounted) setState(() => _showOnboarding = !done);
+  }
+
+  Future<void> _finishOnboarding() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('tether.onboarded.v1', true);
+    setState(() => _showOnboarding = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (_showOnboarding) {
+      null => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      true => OnboardingFlow(
+          isHost: isHostPlatform,
+          hostEngine: _hostEngine,
+          onDone: _finishOnboarding,
+        ),
+      false => isHostPlatform
+          ? HostHomePage(engine: _hostEngine!)
+          : ConnectPage(signalingUrl: Uri.parse(signalingUrl)),
+    };
   }
 }

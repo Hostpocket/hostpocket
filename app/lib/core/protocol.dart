@@ -1,0 +1,238 @@
+/// Tether data-channel protocol.
+///
+/// Four channels ride on every host<->remote PeerConnection:
+///
+/// | label      | ordered | reliable            | carries                          |
+/// |------------|---------|---------------------|----------------------------------|
+/// | `input`    | no      | no (maxRetransmits 0)| pointer / key / scroll events   |
+/// | `terminal` | yes     | yes                 | PTY spawn/data/resize/exit       |
+/// | `control`  | yes     | yes                 | auth, pairing, clipboard, stats  |
+/// | `agents`   | yes     | yes                 | agent session list/status/actions|
+///
+/// `input` is unreliable + unordered ON PURPOSE: a lost pointer-move must never
+/// stall behind retransmits or video (smoothness requirement). Everything is
+/// JSON for now; hot paths can move to binary later without changing shape.
+library;
+
+import 'dart:convert';
+
+// ---------------------------------------------------------------------------
+// Channel names + configs
+// ---------------------------------------------------------------------------
+
+abstract final class Channels {
+  static const input = 'input';
+  static const terminal = 'terminal';
+  static const control = 'control';
+  static const agents = 'agents';
+}
+
+// ---------------------------------------------------------------------------
+// Envelope
+// ---------------------------------------------------------------------------
+
+/// Every message is {"t": <type>, ...fields}.
+Map<String, dynamic> decodeMsg(String raw) =>
+    (jsonDecode(raw) as Map).cast<String, dynamic>();
+
+String encodeMsg(Map<String, dynamic> msg) => jsonEncode(msg);
+
+// ---------------------------------------------------------------------------
+// input channel (remote -> host), unreliable/unordered
+// ---------------------------------------------------------------------------
+
+/// Pointer coordinates are normalized to [0,1] against the *video frame* the
+/// remote sees; the host maps them onto the captured display's pixel space
+/// (DPI/multi-monitor aware). Buttons: 0 left, 1 middle, 2 right.
+abstract final class InputMsg {
+  static Map<String, dynamic> pointerMove(double nx, double ny) =>
+      {'t': 'ptr', 'x': nx, 'y': ny};
+
+  static Map<String, dynamic> pointerButton(double nx, double ny, int button,
+          {required bool down}) =>
+      {'t': 'btn', 'x': nx, 'y': ny, 'b': button, 'd': down};
+
+  static Map<String, dynamic> tap(double nx, double ny, {int button = 0}) =>
+      {'t': 'tap', 'x': nx, 'y': ny, 'b': button};
+
+  /// Scroll deltas in lines (trackpad-style momentum handled remote-side).
+  static Map<String, dynamic> scroll(double dx, double dy) =>
+      {'t': 'scr', 'dx': dx, 'dy': dy};
+
+  /// Text insertion (soft keyboard). Preferred over per-key events for typing.
+  static Map<String, dynamic> text(String text) => {'t': 'txt', 's': text};
+
+  /// Non-text keys and shortcuts. [key] is a portable key name from
+  /// [PortableKey]; [modifiers] is a list of 'ctrl'|'alt'|'shift'|'meta'.
+  static Map<String, dynamic> key(String key,
+          {List<String> modifiers = const [], bool down = true}) =>
+      {'t': 'key', 'k': key, 'm': modifiers, 'd': down};
+}
+
+/// Portable key names understood by the host input shim (mapped to enigo).
+abstract final class PortableKey {
+  static const enter = 'enter';
+  static const escape = 'escape';
+  static const backspace = 'backspace';
+  static const delete = 'delete';
+  static const tab = 'tab';
+  static const space = 'space';
+  static const up = 'up';
+  static const down = 'down';
+  static const left = 'left';
+  static const right = 'right';
+  static const home = 'home';
+  static const end = 'end';
+  static const pageUp = 'pageup';
+  static const pageDown = 'pagedown';
+  // Single characters are passed through as themselves ('a', '/', …).
+}
+
+// ---------------------------------------------------------------------------
+// terminal channel (bidirectional), reliable/ordered
+// ---------------------------------------------------------------------------
+
+abstract final class TerminalMsg {
+  /// remote -> host: open a new PTY. [command] null = default login shell.
+  static Map<String, dynamic> spawn(String sessionId,
+          {String? command, List<String> args = const [], int cols = 80, int rows = 24}) =>
+      {'t': 'spawn', 'sid': sessionId, 'cmd': command, 'args': args, 'cols': cols, 'rows': rows};
+
+  /// remote -> host: attach to an existing session (agent PTY or prior shell).
+  static Map<String, dynamic> attach(String sessionId) =>
+      {'t': 'attach', 'sid': sessionId};
+
+  static Map<String, dynamic> detach(String sessionId) =>
+      {'t': 'detach', 'sid': sessionId};
+
+  /// Both directions: base64 chunk of raw PTY bytes (UTF-8 not guaranteed).
+  static Map<String, dynamic> data(String sessionId, String b64) =>
+      {'t': 'data', 'sid': sessionId, 'b': b64};
+
+  static Map<String, dynamic> resize(String sessionId, int cols, int rows) =>
+      {'t': 'resize', 'sid': sessionId, 'cols': cols, 'rows': rows};
+
+  static Map<String, dynamic> kill(String sessionId) =>
+      {'t': 'kill', 'sid': sessionId};
+
+  /// host -> remote.
+  static Map<String, dynamic> exit(String sessionId, int code) =>
+      {'t': 'exit', 'sid': sessionId, 'code': code};
+}
+
+// ---------------------------------------------------------------------------
+// control channel, reliable/ordered
+// ---------------------------------------------------------------------------
+
+abstract final class ControlMsg {
+  // --- auth handshake (Phase 5, runs before anything else is served) ---
+
+  /// host -> remote: first message. argon2id parameters + fresh challenge.
+  static Map<String, dynamic> authChallenge({
+    required String saltB64,
+    required String nonceB64,
+    int memoryKib = 65536,
+    int iterations = 3,
+    int parallelism = 1,
+  }) =>
+      {
+        't': 'auth-challenge',
+        'salt': saltB64,
+        'nonce': nonceB64,
+        'm': memoryKib,
+        'i': iterations,
+        'p': parallelism,
+      };
+
+  /// remote -> host: HMAC(argon2id(masterPassword, salt), nonce) + device info.
+  static Map<String, dynamic> authProof({
+    required String proofB64,
+    required String devicePubKeyB64,
+    required String deviceName,
+    required String signatureB64, // ed25519 over nonce, proves key ownership
+  }) =>
+      {
+        't': 'auth-proof',
+        'proof': proofB64,
+        'pub': devicePubKeyB64,
+        'name': deviceName,
+        'sig': signatureB64,
+      };
+
+  /// host -> remote.
+  static Map<String, dynamic> authResult({required bool ok, String? reason, bool pendingApproval = false}) =>
+      {'t': 'auth-result', 'ok': ok, 'reason': reason, 'pending': pendingApproval};
+
+  // --- session housekeeping ---
+
+  /// host -> remote: describes what's available to view/control.
+  static Map<String, dynamic> hostInfo({
+    required String hostName,
+    required String os,
+    required List<Map<String, dynamic>> displays, // {id, w, h, scale, primary}
+  }) =>
+      {'t': 'host-info', 'name': hostName, 'os': os, 'displays': displays};
+
+  /// remote -> host: switch captured display.
+  static Map<String, dynamic> selectDisplay(String displayId) =>
+      {'t': 'select-display', 'id': displayId};
+
+  /// remote -> host: ask for a video quality tier ('auto'|'sharp'|'smooth').
+  static Map<String, dynamic> quality(String tier) => {'t': 'quality', 'q': tier};
+
+  static Map<String, dynamic> clipboard(String text) => {'t': 'clip', 's': text};
+
+  static Map<String, dynamic> ping(int seq, int sentAtMicros) =>
+      {'t': 'ping', 'seq': seq, 'ts': sentAtMicros};
+
+  static Map<String, dynamic> pong(int seq, int sentAtMicros) =>
+      {'t': 'pong', 'seq': seq, 'ts': sentAtMicros};
+}
+
+// ---------------------------------------------------------------------------
+// agents channel (host -> remote status, remote -> host actions)
+// ---------------------------------------------------------------------------
+
+/// Agent session status, derived host-side (see host/agent_service.dart).
+enum AgentStatus {
+  running,
+  waitingForApproval,
+  idle,
+  errored,
+  exited;
+
+  static AgentStatus parse(String s) =>
+      AgentStatus.values.firstWhere((v) => v.name == s, orElse: () => AgentStatus.idle);
+}
+
+abstract final class AgentsMsg {
+  /// host -> remote: full session list (sent on connect + on any change).
+  /// sessions: [{id, title, command, status, cwd, startedAt, lastOutputAt,
+  ///             pendingPrompt (String?, the question awaiting approval)}]
+  static Map<String, dynamic> list(List<Map<String, dynamic>> sessions) =>
+      {'t': 'list', 'sessions': sessions};
+
+  /// host -> remote: one session changed.
+  static Map<String, dynamic> status(Map<String, dynamic> session) =>
+      {'t': 'status', 'session': session};
+
+  /// host -> remote: tail of a session's output (for dashboard preview cards).
+  static Map<String, dynamic> tail(String sessionId, String textTail) =>
+      {'t': 'tail', 'sid': sessionId, 'text': textTail};
+
+  // remote -> host actions:
+  static Map<String, dynamic> approve(String sessionId) => {'t': 'approve', 'sid': sessionId};
+  static Map<String, dynamic> deny(String sessionId) => {'t': 'deny', 'sid': sessionId};
+  static Map<String, dynamic> interrupt(String sessionId) => {'t': 'interrupt', 'sid': sessionId};
+
+  /// Type a quick reply into the agent's PTY (appends newline).
+  static Map<String, dynamic> reply(String sessionId, String text) =>
+      {'t': 'reply', 'sid': sessionId, 's': text};
+
+  /// Launch a new agent session on the host.
+  static Map<String, dynamic> launch({required String command, String? cwd}) =>
+      {'t': 'launch', 'cmd': command, 'cwd': cwd};
+
+  static Map<String, dynamic> subscribe(String sessionId) => {'t': 'sub', 'sid': sessionId};
+  static Map<String, dynamic> unsubscribe(String sessionId) => {'t': 'unsub', 'sid': sessionId};
+}

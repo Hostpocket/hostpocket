@@ -1,0 +1,189 @@
+import 'dart:async';
+
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+import '../core/protocol.dart';
+import '../signaling/signaling_client.dart';
+
+/// ICE configuration. Public STUN by default; TURN comes from user config
+/// (Settings > relay) for hostile carrier NATs. On a LAN / personal hotspot,
+/// direct host candidates win and none of this is consulted.
+Map<String, dynamic> rtcConfig({List<Map<String, dynamic>> extraIceServers = const []}) => {
+      'iceServers': [
+        {'urls': 'stun:stun.l.google.com:19302'},
+        {'urls': 'stun:stun1.l.google.com:19302'},
+        ...extraIceServers,
+      ],
+      'sdpSemantics': 'unified-plan',
+    };
+
+/// One live host<->remote connection: a PeerConnection plus the four Tether
+/// data channels. Shared by both sides; the difference is who offers (remote)
+/// and who answers + attaches media (host).
+class PeerSession {
+  PeerSession._(this.pc, this.signal, {required this.isHost});
+
+  final RTCPeerConnection pc;
+  final SignalingClient signal;
+  final bool isHost;
+
+  RTCDataChannel? input;
+  RTCDataChannel? terminal;
+  RTCDataChannel? control;
+  RTCDataChannel? agents;
+
+  final _channelOpen = <String, Completer<RTCDataChannel>>{};
+  final _messages = StreamController<(String channel, Map<String, dynamic> msg)>.broadcast();
+  final _connectionState = StreamController<RTCPeerConnectionState>.broadcast();
+  StreamSubscription? _signalSub;
+
+  /// All decoded messages: (channelLabel, message).
+  Stream<(String, Map<String, dynamic>)> get messages => _messages.stream;
+  Stream<RTCPeerConnectionState> get connectionState => _connectionState.stream;
+
+  Stream<Map<String, dynamic>> on(String channel) =>
+      _messages.stream.where((e) => e.$1 == channel).map((e) => e.$2);
+
+  // -------------------------------------------------------------------------
+  // Construction
+  // -------------------------------------------------------------------------
+
+  /// Remote side: creates the channels and the offer.
+  static Future<PeerSession> asRemote(SignalingClient signal,
+      {List<Map<String, dynamic>> iceServers = const []}) async {
+    final pc = await createPeerConnection(rtcConfig(extraIceServers: iceServers));
+    final s = PeerSession._(pc, signal, isHost: false);
+    s._wire();
+
+    // The remote owns channel creation; the host discovers them onDataChannel.
+    s.input = await s._create(Channels.input,
+        ordered: false, maxRetransmits: 0);
+    s.terminal = await s._create(Channels.terminal, ordered: true);
+    s.control = await s._create(Channels.control, ordered: true);
+    s.agents = await s._create(Channels.agents, ordered: true);
+
+    final offer = await pc.createOffer({
+      'offerToReceiveVideo': true, // host publishes the screen track
+      'offerToReceiveAudio': false,
+    });
+    await pc.setLocalDescription(offer);
+    signal.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
+    return s;
+  }
+
+  /// Host side: waits for the remote's offer (delivered via [handleSignal]).
+  static Future<PeerSession> asHost(SignalingClient signal,
+      {List<Map<String, dynamic>> iceServers = const []}) async {
+    final pc = await createPeerConnection(rtcConfig(extraIceServers: iceServers));
+    final s = PeerSession._(pc, signal, isHost: true);
+    s._wire();
+    return s;
+  }
+
+  void _wire() {
+    pc.onIceCandidate = (c) {
+      if (c.candidate != null) {
+        signal.sendSignal({
+          'kind': 'ice',
+          'candidate': c.candidate,
+          'sdpMid': c.sdpMid,
+          'sdpMLineIndex': c.sdpMLineIndex,
+        });
+      }
+    };
+    pc.onConnectionState = (state) => _connectionState.add(state);
+    pc.onDataChannel = (dc) => _adopt(dc);
+    _signalSub = signal.signals.listen(_handleSignal);
+  }
+
+  Future<void> _handleSignal(Map<String, dynamic> p) async {
+    switch (p['kind']) {
+      case 'offer' when isHost:
+        await pc.setRemoteDescription(
+            RTCSessionDescription(p['sdp'] as String, 'offer'));
+        final answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        signal.sendSignal({'kind': 'answer', 'sdp': answer.sdp});
+      case 'answer' when !isHost:
+        await pc.setRemoteDescription(
+            RTCSessionDescription(p['sdp'] as String, 'answer'));
+      case 'ice':
+        await pc.addCandidate(RTCIceCandidate(
+          p['candidate'] as String?,
+          p['sdpMid'] as String?,
+          p['sdpMLineIndex'] as int?,
+        ));
+    }
+  }
+
+  Future<RTCDataChannel> _create(String label,
+      {required bool ordered, int? maxRetransmits}) async {
+    final init = RTCDataChannelInit()..ordered = ordered;
+    if (maxRetransmits != null) init.maxRetransmits = maxRetransmits;
+    final dc = await pc.createDataChannel(label, init);
+    _adopt(dc);
+    return dc;
+  }
+
+  void _adopt(RTCDataChannel dc) {
+    final label = dc.label ?? '';
+    switch (label) {
+      case Channels.input:
+        input = dc;
+      case Channels.terminal:
+        terminal = dc;
+      case Channels.control:
+        control = dc;
+      case Channels.agents:
+        agents = dc;
+    }
+    dc.onMessage = (msg) {
+      if (msg.isBinary) return; // protocol is JSON-text for now
+      try {
+        _messages.add((label, decodeMsg(msg.text)));
+      } catch (_) {/* drop malformed */}
+    };
+    dc.onDataChannelState = (state) {
+      if (state == RTCDataChannelState.RTCDataChannelOpen) {
+        _channelOpen[label]?.complete(dc);
+      }
+    };
+  }
+
+  /// Resolves when [channel] is open and usable.
+  Future<RTCDataChannel> ready(String channel) {
+    final existing = _pick(channel);
+    if (existing != null &&
+        existing.state == RTCDataChannelState.RTCDataChannelOpen) {
+      return Future.value(existing);
+    }
+    return (_channelOpen[channel] ??= Completer<RTCDataChannel>()).future;
+  }
+
+  RTCDataChannel? _pick(String channel) => switch (channel) {
+        Channels.input => input,
+        Channels.terminal => terminal,
+        Channels.control => control,
+        Channels.agents => agents,
+        _ => null,
+      };
+
+  /// Fire-and-forget send; silently drops if the channel isn't open (correct
+  /// behavior for `input`, callers on reliable channels should await ready()).
+  void send(String channel, Map<String, dynamic> msg) {
+    final dc = _pick(channel);
+    if (dc != null && dc.state == RTCDataChannelState.RTCDataChannelOpen) {
+      dc.send(RTCDataChannelMessage(encodeMsg(msg)));
+    }
+  }
+
+  Future<void> close() async {
+    await _signalSub?.cancel();
+    for (final dc in [input, terminal, control, agents]) {
+      await dc?.close();
+    }
+    await pc.close();
+    await _messages.close();
+    await _connectionState.close();
+  }
+}

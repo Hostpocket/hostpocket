@@ -1,7 +1,9 @@
 //! Public API exposed to Flutter via flutter_rust_bridge.
 //!
-//! Phase 0: prove the bridge works ("hello from Rust").
-//! Phase 2 will add: `inject_pointer`, `inject_key`, `inject_scroll` (enigo).
+//! Host-side input injection. Coordinates arrive normalized to [0,1] against
+//! the captured display; the shim maps them to absolute pixels for the target
+//! display rectangle (multi-monitor + DPI handled by the caller passing the
+//! display's bounds).
 
 use flutter_rust_bridge::frb;
 
@@ -14,4 +16,190 @@ pub fn hello_from_rust() -> String {
         std::env::consts::OS,
         std::env::consts::ARCH,
     )
+}
+
+/// True when this build can inject input (macOS / Windows hosts).
+#[frb(sync)]
+pub fn input_supported() -> bool {
+    cfg!(any(target_os = "macos", target_os = "windows"))
+}
+
+/// Move the pointer. `nx`/`ny` are normalized [0,1]; the display rect
+/// (`dx`,`dy`,`dw`,`dh`, in *logical* screen coordinates) selects the monitor.
+pub fn inject_pointer_move(nx: f64, ny: f64, dx: i32, dy: i32, dw: i32, dh: i32) -> Result<(), String> {
+    imp::pointer_move(nx, ny, dx, dy, dw, dh)
+}
+
+/// Press/release a mouse button at a position. button: 0 left, 1 middle, 2 right.
+pub fn inject_pointer_button(
+    nx: f64, ny: f64, dx: i32, dy: i32, dw: i32, dh: i32,
+    button: u8, down: bool,
+) -> Result<(), String> {
+    imp::pointer_button(nx, ny, dx, dy, dw, dh, button, down)
+}
+
+/// Full click (down+up) at a position.
+pub fn inject_tap(nx: f64, ny: f64, dx: i32, dy: i32, dw: i32, dh: i32, button: u8) -> Result<(), String> {
+    imp::pointer_button(nx, ny, dx, dy, dw, dh, button, true)?;
+    imp::pointer_button(nx, ny, dx, dy, dw, dh, button, false)
+}
+
+/// Scroll by lines (positive dy scrolls down).
+pub fn inject_scroll(dx: f64, dy: f64) -> Result<(), String> {
+    imp::scroll(dx, dy)
+}
+
+/// Type literal text (soft-keyboard input).
+pub fn inject_text(text: String) -> Result<(), String> {
+    imp::text(&text)
+}
+
+/// Press/release a named key (protocol PortableKey names or single chars),
+/// with modifiers among "ctrl" | "alt" | "shift" | "meta".
+pub fn inject_key(key: String, modifiers: Vec<String>, down: bool) -> Result<(), String> {
+    imp::key(&key, &modifiers, down)
+}
+
+// ---------------------------------------------------------------------------
+// Platform implementations
+// ---------------------------------------------------------------------------
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod imp {
+    use enigo::{
+        Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings,
+    };
+    use std::sync::Mutex;
+
+    // enigo::Enigo is not Sync; a single injector behind a mutex is plenty —
+    // input events arrive one at a time off the data channel.
+    static ENIGO: Mutex<Option<Enigo>> = Mutex::new(None);
+
+    fn with_enigo<R>(f: impl FnOnce(&mut Enigo) -> Result<R, String>) -> Result<R, String> {
+        let mut guard = ENIGO.lock().map_err(|e| e.to_string())?;
+        if guard.is_none() {
+            *guard = Some(Enigo::new(&Settings::default()).map_err(|e| e.to_string())?);
+        }
+        f(guard.as_mut().unwrap())
+    }
+
+    fn to_abs(n: f64, offset: i32, size: i32) -> i32 {
+        offset + (n.clamp(0.0, 1.0) * size as f64).round() as i32
+    }
+
+    fn button_of(b: u8) -> Button {
+        match b {
+            1 => Button::Middle,
+            2 => Button::Right,
+            _ => Button::Left,
+        }
+    }
+
+    pub fn pointer_move(nx: f64, ny: f64, dx: i32, dy: i32, dw: i32, dh: i32) -> Result<(), String> {
+        with_enigo(|e| {
+            e.move_mouse(to_abs(nx, dx, dw), to_abs(ny, dy, dh), Coordinate::Abs)
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    pub fn pointer_button(
+        nx: f64, ny: f64, dx: i32, dy: i32, dw: i32, dh: i32,
+        button: u8, down: bool,
+    ) -> Result<(), String> {
+        with_enigo(|e| {
+            e.move_mouse(to_abs(nx, dx, dw), to_abs(ny, dy, dh), Coordinate::Abs)
+                .map_err(|e| e.to_string())?;
+            let dir = if down { Direction::Press } else { Direction::Release };
+            e.button(button_of(button), dir).map_err(|e| e.to_string())
+        })
+    }
+
+    pub fn scroll(dx: f64, dy: f64) -> Result<(), String> {
+        with_enigo(|e| {
+            if dy.abs() >= 0.5 {
+                e.scroll(dy.round() as i32, Axis::Vertical).map_err(|e| e.to_string())?;
+            }
+            if dx.abs() >= 0.5 {
+                e.scroll(dx.round() as i32, Axis::Horizontal).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn text(s: &str) -> Result<(), String> {
+        with_enigo(|e| e.text(s).map_err(|e| e.to_string()))
+    }
+
+    pub fn key(name: &str, modifiers: &[String], down: bool) -> Result<(), String> {
+        with_enigo(|e| {
+            let key = key_of(name)?;
+            let mods: Vec<Key> = modifiers.iter().filter_map(|m| mod_of(m)).collect();
+            let dir = if down { Direction::Press } else { Direction::Release };
+            if down {
+                for m in &mods {
+                    e.key(*m, Direction::Press).map_err(|e| e.to_string())?;
+                }
+            }
+            e.key(key, dir).map_err(|e| e.to_string())?;
+            if !down {
+                for m in mods.iter().rev() {
+                    e.key(*m, Direction::Release).map_err(|e| e.to_string())?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn mod_of(m: &str) -> Option<Key> {
+        match m {
+            "ctrl" => Some(Key::Control),
+            "alt" => Some(Key::Alt),
+            "shift" => Some(Key::Shift),
+            "meta" => Some(Key::Meta),
+            _ => None,
+        }
+    }
+
+    fn key_of(name: &str) -> Result<Key, String> {
+        Ok(match name {
+            "enter" => Key::Return,
+            "escape" => Key::Escape,
+            "backspace" => Key::Backspace,
+            "delete" => Key::Delete,
+            "tab" => Key::Tab,
+            "space" => Key::Space,
+            "up" => Key::UpArrow,
+            "down" => Key::DownArrow,
+            "left" => Key::LeftArrow,
+            "right" => Key::RightArrow,
+            "home" => Key::Home,
+            "end" => Key::End,
+            "pageup" => Key::PageUp,
+            "pagedown" => Key::PageDown,
+            single if single.chars().count() == 1 => {
+                Key::Unicode(single.chars().next().unwrap())
+            }
+            other => return Err(format!("unknown key: {other}")),
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+mod imp {
+    //! Non-host platforms (iOS/Android/Linux dev containers): injection is a no-op error.
+    pub fn pointer_move(_: f64, _: f64, _: i32, _: i32, _: i32, _: i32) -> Result<(), String> {
+        Err("input injection unsupported on this platform".into())
+    }
+    pub fn pointer_button(_: f64, _: f64, _: i32, _: i32, _: i32, _: i32, _: u8, _: bool) -> Result<(), String> {
+        Err("input injection unsupported on this platform".into())
+    }
+    pub fn scroll(_: f64, _: f64) -> Result<(), String> {
+        Err("input injection unsupported on this platform".into())
+    }
+    pub fn text(_: &str) -> Result<(), String> {
+        Err("input injection unsupported on this platform".into())
+    }
+    pub fn key(_: &str, _: &[String], _: bool) -> Result<(), String> {
+        Err("input injection unsupported on this platform".into())
+    }
 }
