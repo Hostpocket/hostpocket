@@ -32,7 +32,7 @@ class OnboardingFlow extends StatefulWidget {
 }
 
 class _OnboardingFlowState extends State<OnboardingFlow>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final ParallaxController _parallax;
   late final Ticker _ticker;
   late final AnimationController _pulse;

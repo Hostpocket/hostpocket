@@ -1,5 +1,35 @@
 # Tether — build progress log
 
+## 2026-07-05 — toolchain verified, app compiles clean, FRB bridge wired
+
+**Verified on owner's real Mac (first time outside container):**
+- `cargo test` 3/3 — WebRTC loopback gate + relay tests pass.
+- `flutter create` platform scaffolds (ios/android/macos/windows) committed.
+- `flutter analyze` clean after 3 small fixes (Dart SDK floor 3.4→3.6 for
+  digit separators, generated counter test → TetherApp smoke test, doc lint).
+- `flutter test` passing.
+
+**Phase 1/2 gaps closed:**
+- InputSink display bounds now real (PlatformDispatcher size/dpr, synced on
+  publish + select-display) instead of hardcoded 1920×1080. Multi-monitor
+  *offsets* still pending (Flutter doesn't expose them) — lands with picker.
+- flutter_rust_bridge_codegen 2.12.0 run; bindings in app/lib/bridge/generated/.
+  `#[frb(ignore)]` added to core's private `imp` mods (codegen was generating
+  wire code into them → E0603).
+- lib/bridge/rust_input_shim.dart implements InputShim over the generated api;
+  createInputShim() now returns it on macOS/Windows (lazy RustLib.init, falls
+  back to logging if the dylib isn't built). Dev loading path:
+  `cargo build --release -p tether-core` → target/release/libtether_core.dylib
+  (FRB default ioDirectory). Cargokit/bundling deferred to Phase 8 packaging.
+- macOS entitlements: App Sandbox disabled (sideload distribution; CGEvent
+  injection impossible sandboxed), network client+server added. iOS
+  NSLocalNetworkUsageDescription added (LAN ICE prompt).
+
+**Next:** macOS host app build verify → e2e on hardware (macOS host + iPhone):
+pairing/approval/password → dashboard → screen + input <100ms LAN → Claude
+Code TUI in terminal. Then HANDOFF "What is LEFT" list.
+
+
 ## 2026-07-05 (~2:30am) — session handoff
 
 Phases 1–6 app layer authored (see HANDOFF.md for exact state + caveats); web/ is a

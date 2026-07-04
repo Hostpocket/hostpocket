@@ -65,6 +65,7 @@ pub fn inject_key(key: String, modifiers: Vec<String>, down: bool) -> Result<(),
 // ---------------------------------------------------------------------------
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+#[frb(ignore)]
 mod imp {
     use enigo::{
         Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings,
@@ -185,6 +186,7 @@ mod imp {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[frb(ignore)]
 mod imp {
     //! Non-host platforms (iOS/Android/Linux dev containers): injection is a no-op error.
     pub fn pointer_move(_: f64, _: f64, _: i32, _: i32, _: i32, _: i32) -> Result<(), String> {

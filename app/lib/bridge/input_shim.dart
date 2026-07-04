@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'rust_input_shim.dart';
+
 /// Abstraction over the native input injector (core/ Rust crate via
 /// flutter_rust_bridge). The app compiles and runs without generated bindings
 /// (injection just logs); once codegen has run, RustInputShim takes over —
@@ -50,9 +52,8 @@ class DebugInputShim implements InputShim {
 }
 
 // ---------------------------------------------------------------------------
-// BRIDGE: after `flutter_rust_bridge_codegen generate`, create
-// lib/bridge/rust_input_shim.dart implementing InputShim by delegating to
-// the generated api (inject_pointer_move, inject_tap, …) and swap the default
-// below. Kept out of this file so it compiles pre-codegen.
+// Native bridge wired via lib/bridge/rust_input_shim.dart (flutter_rust_bridge
+// codegen output in lib/bridge/generated/). Host platforms inject for real;
+// everything else logs.
 // ---------------------------------------------------------------------------
-InputShim createInputShim() => DebugInputShim();
+InputShim createInputShim() => createPlatformInputShim();
