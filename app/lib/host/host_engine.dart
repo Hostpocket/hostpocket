@@ -118,6 +118,7 @@ class HostEngine extends ChangeNotifier {
       final sources = await screen.listScreens();
       await screen.publish(peer.pc,
           source: sources.isNotEmpty ? sources.first : null);
+      _syncInputDisplay(sources.isNotEmpty ? 0 : null);
       peer.send(
         Channels.control,
         ControlMsg.hostInfo(
@@ -145,7 +146,10 @@ class HostEngine extends ChangeNotifier {
         case 'select-display':
           final sources = await screen.listScreens();
           final source = sources.where((s) => s.id == msg['id']).firstOrNull;
-          if (source != null) await screen.selectDisplay(peer.pc, source);
+          if (source != null) {
+            await screen.selectDisplay(peer.pc, source);
+            _syncInputDisplay(sources.indexOf(source));
+          }
         case 'quality':
           await screen.setQuality(msg['q'] as String? ?? 'auto');
         case 'ping':
@@ -153,6 +157,23 @@ class HostEngine extends ChangeNotifier {
               ControlMsg.pong(msg['seq'] as int, msg['ts'] as int));
       }
     });
+  }
+
+  /// Point InputSink at the real logical bounds of the captured display.
+  ///
+  /// Flutter's PlatformDispatcher exposes size + devicePixelRatio per display
+  /// (physical px → logical = size/dpr) but not virtual-desktop offsets, so
+  /// offsets are correct for the primary display only. Multi-monitor offsets
+  /// land with the multi-monitor picker (docs/HANDOFF.md "What is LEFT").
+  void _syncInputDisplay(int? sourceIndex) {
+    final displays = PlatformDispatcher.instance.displays.toList();
+    if (sourceIndex == null || displays.isEmpty) return;
+    final d = displays[sourceIndex < displays.length ? sourceIndex : 0];
+    final w = (d.size.width / d.devicePixelRatio).round();
+    final h = (d.size.height / d.devicePixelRatio).round();
+    if (w > 0 && h > 0) {
+      inputSink.display = DisplayRect(0, 0, w, h);
+    }
   }
 
   void _setStatus(String s) {
