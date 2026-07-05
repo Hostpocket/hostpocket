@@ -1,5 +1,22 @@
 # Tether — build progress log
 
+## 2026-07-05 (14:35) — SIGNALING LIVE ON INTERNET ✅
+
+Owner reversed the abort: deployed to his AWS box (52.66.24.29, Amazon
+Linux 2023, sudo via aryaman.gupta@, SSH needs owner VPN).
+- tether-signaling: /usr/local/bin, systemd unit active, 127.0.0.1:8787
+  only (TETHER_BIND), DynamicUser + 64MB cap.
+- Apache (client Jungleworks box, ports 80/443 only public): additive
+  /etc/httpd/conf.d/tether-ws.conf — raw-IP vhost proxies /tether/ws +
+  /tether/healthz to loopback, other paths 404. configtest-gated,
+  graceful reload; client vhosts verified serving after.
+- Public URL: ws://52.66.24.29/tether/ws (healthz ok from cellular).
+- Host verified joined via internet path (relay journal).
+- Gotcha: hand-bundled tether_core.framework must contain Resources/
+  Info.plist or next flutter build macos fails validation; rm framework
+  before build, re-add after (see git log for plist snippet).
+- Billing: zero — KBs of egress; NO TURN deployed (TURN would bill).
+
 ## 2026-07-05 (evening) — session end state, NEXT AGENT START HERE
 
 Working now: full e2e (macOS host + iPhone) incl. redesigned UI/onboarding
