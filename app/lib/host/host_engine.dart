@@ -44,6 +44,7 @@ class HostEngine extends ChangeNotifier {
   SignalingClient? _signal;
   PeerSession? _peer;
   bool _running = false;
+  Timer? _disconnectGrace;
 
   String status = 'stopped';
   ApprovalRequest? pendingApproval;
@@ -91,6 +92,8 @@ class HostEngine extends ChangeNotifier {
     // One session at a time: a reconnecting phone joins as a NEW peer while
     // the stale session still listens on the same signal stream — its
     // out-of-state answers/offers crash the negotiation. Kill it first.
+    _disconnectGrace?.cancel();
+    _disconnectGrace = null;
     final stale = _peer;
     _peer = null;
     if (stale != null) {
@@ -103,15 +106,29 @@ class HostEngine extends ChangeNotifier {
     _peer = peer;
 
     peer.connectionState.listen((st) {
-      if (st == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
-          st == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-          st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
-        connectedDeviceName = null;
-        // Tear down capture the moment the remote goes away: a lingering
-        // ScreenCaptureKit session blocks DRM playback (black Netflix/
-        // Hotstar) and leaves the macOS "screen is being captured" state on.
-        unawaited(stopSharing());
-        _setStatus('waiting for remote');
+      switch (st) {
+        case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+          // Recovered from a blip — cancel any pending teardown.
+          _disconnectGrace?.cancel();
+          _disconnectGrace = null;
+          if (connectedDeviceName == null && _peer == peer) {
+            _setStatus('connected');
+          }
+        case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
+          // Transient by definition (ICE can and does recover, especially on
+          // cellular). Tearing down capture here is what used to blank the
+          // screen for good after a 1-second wobble. Give it time.
+          _disconnectGrace ??= Timer(const Duration(seconds: 15), () {
+            _disconnectGrace = null;
+            if (_peer == peer) _teardownRemote();
+          });
+        case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
+        case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
+          _disconnectGrace?.cancel();
+          _disconnectGrace = null;
+          if (_peer == peer) _teardownRemote();
+        default:
+          break;
       }
     });
 
@@ -181,6 +198,15 @@ class HostEngine extends ChangeNotifier {
               ControlMsg.pong(msg['seq'] as int, msg['ts'] as int));
       }
     });
+  }
+
+  /// The remote is truly gone (Failed/Closed, or Disconnected past the grace
+  /// window): tear down capture so DRM playback unblocks and the host UI
+  /// returns to "waiting". The signaling loop stays up for the next connect.
+  void _teardownRemote() {
+    connectedDeviceName = null;
+    unawaited(stopSharing());
+    _setStatus('waiting for remote');
   }
 
   /// Point InputSink at the real logical bounds of the captured display.

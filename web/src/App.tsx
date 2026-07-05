@@ -1,122 +1,57 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import './App.css'
+import { Suspense, lazy, useEffect, useRef } from 'react'
+import { Nav } from './components/Nav'
 
-function App() {
-  const [count, setCount] = useState(0)
+const Scene = lazy(() => import('./3d/Scene').then((m) => ({ default: m.Scene })))
+import { Hero } from './sections/Hero'
+import { AgentNeverSleeps } from './sections/AgentNeverSleeps'
+import { HadToBeThere } from './sections/HadToBeThere'
+import { StayTethered } from './sections/StayTethered'
+import { PrivateByConstruction } from './sections/PrivateByConstruction'
+import { GetTether } from './sections/GetTether'
+import { Footer } from './sections/Footer'
+import { initSmoothScroll, initNarrativeDriver, initPointerParallax, ScrollTrigger } from './lib/scroll'
+import { usePrefersReducedMotion } from './lib/usePrefersReducedMotion'
+import './sections/sections.css'
+
+export default function App() {
+  const pageRef = useRef<HTMLDivElement>(null)
+  const reducedMotion = usePrefersReducedMotion()
+
+  useEffect(() => {
+    if (reducedMotion || !pageRef.current) return
+
+    const cleanups = [
+      initSmoothScroll(),
+      initNarrativeDriver(pageRef.current),
+      initPointerParallax(),
+    ]
+    // Layout settles after fonts/canvas mount.
+    const t = window.setTimeout(() => ScrollTrigger.refresh(), 300)
+
+    return () => {
+      window.clearTimeout(t)
+      cleanups.forEach((fn) => fn())
+    }
+  }, [reducedMotion])
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+      {/* Fixed 3D layer behind everything (code-split: three.js loads async) */}
+      <Suspense fallback={null}>
+        <Scene reducedMotion={reducedMotion} />
+      </Suspense>
 
-      <div className="ticks"></div>
+      <Nav />
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      <div className="page" ref={pageRef}>
+        <Hero reducedMotion={reducedMotion} />
+        <AgentNeverSleeps reducedMotion={reducedMotion} />
+        <HadToBeThere reducedMotion={reducedMotion} />
+        <StayTethered reducedMotion={reducedMotion} />
+        <PrivateByConstruction reducedMotion={reducedMotion} />
+        <GetTether reducedMotion={reducedMotion} />
+        <Footer />
+      </div>
     </>
   )
 }
-
-export default App

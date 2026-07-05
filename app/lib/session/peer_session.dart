@@ -37,6 +37,17 @@ class PeerSession {
   final _connectionState = StreamController<RTCPeerConnectionState>.broadcast();
   StreamSubscription? _signalSub;
 
+  /// ICE candidates that arrived before the remote description was applied.
+  /// addCandidate before setRemoteDescription throws and the candidate is
+  /// lost for good — buffer and drain instead.
+  final _pendingIce = <RTCIceCandidate>[];
+  bool _remoteDescSet = false;
+
+  /// Serializes signal handling. Stream.listen does NOT await an async
+  /// handler, so without this an ICE candidate is processed concurrently
+  /// with the offer it belongs to ("remote description was null").
+  Future<void> _signalChain = Future.value();
+
   /// All decoded messages: (channelLabel, message).
   Stream<(String, Map<String, dynamic>)> get messages => _messages.stream;
   Stream<RTCPeerConnectionState> get connectionState => _connectionState.stream;
@@ -112,37 +123,61 @@ class PeerSession {
       await pc.setLocalDescription(offer);
       signal.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
     };
-    _signalSub = signal.signals.listen(_handleSignal);
+    _signalSub = signal.signals.listen((p) {
+      _signalChain = _signalChain.then((_) => _handleSignal(p));
+    });
   }
 
   Future<void> _handleSignal(Map<String, dynamic> p) async {
-    switch (p['kind']) {
-      // Initial offer comes from the remote (host answers); renegotiation
-      // offers come from the host (remote answers). Either side answers any
-      // offer it receives.
-      case 'offer':
-        await pc.setRemoteDescription(
-            RTCSessionDescription(p['sdp'] as String, 'offer'));
-        final answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        signal.sendSignal({'kind': 'answer', 'sdp': answer.sdp});
-      case 'answer':
-        // Only meaningful while our own offer is outstanding. Duplicate or
-        // stray answers (e.g. a second remote joining the room) otherwise
-        // throw "wrong state: stable" and kill the session.
-        if (pc.signalingState !=
-            RTCSignalingState.RTCSignalingStateHaveLocalOffer) {
-          return;
-        }
-        await pc.setRemoteDescription(
-            RTCSessionDescription(p['sdp'] as String, 'answer'));
-      case 'ice':
-        await pc.addCandidate(RTCIceCandidate(
-          p['candidate'] as String?,
-          p['sdpMid'] as String?,
-          p['sdpMLineIndex'] as int?,
-        ));
+    try {
+      switch (p['kind']) {
+        // Initial offer comes from the remote (host answers); renegotiation
+        // offers come from the host (remote answers). Either side answers any
+        // offer it receives.
+        case 'offer':
+          await pc.setRemoteDescription(
+              RTCSessionDescription(p['sdp'] as String, 'offer'));
+          await _drainPendingIce();
+          final answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          signal.sendSignal({'kind': 'answer', 'sdp': answer.sdp});
+        case 'answer':
+          // Only meaningful while our own offer is outstanding. Duplicate or
+          // stray answers (e.g. a second remote joining the room) otherwise
+          // throw "wrong state: stable" and kill the session.
+          if (pc.signalingState !=
+              RTCSignalingState.RTCSignalingStateHaveLocalOffer) {
+            return;
+          }
+          await pc.setRemoteDescription(
+              RTCSessionDescription(p['sdp'] as String, 'answer'));
+          await _drainPendingIce();
+        case 'ice':
+          final c = RTCIceCandidate(
+            p['candidate'] as String?,
+            p['sdpMid'] as String?,
+            p['sdpMLineIndex'] as int?,
+          );
+          if (!_remoteDescSet) {
+            _pendingIce.add(c); // too early — drained after the description
+          } else {
+            await pc.addCandidate(c);
+          }
+      }
+    } catch (_) {
+      // A bad signal must never take down the whole session (an unhandled
+      // async error here previously dropped candidates and killed streams).
     }
+  }
+
+  Future<void> _drainPendingIce() async {
+    _remoteDescSet = true;
+    for (final c in _pendingIce) {
+      try {
+        await pc.addCandidate(c);
+      } catch (_) {/* stale candidate from a previous negotiation */}
+    }
+    _pendingIce.clear();
   }
 
   Future<RTCDataChannel> _create(String label,

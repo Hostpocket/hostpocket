@@ -27,7 +27,20 @@ class AgentSessionInfo {
   final String? pendingPrompt;
 }
 
-enum RemotePhase { connecting, authenticating, pendingApproval, connected, failed }
+enum RemotePhase {
+  connecting,
+  authenticating,
+  pendingApproval,
+  connected,
+  reconnecting,
+  failed,
+}
+
+/// Auth was rejected (bad password / revoked device) — retrying won't help.
+class _AuthRejected implements Exception {
+  _AuthRejected(this.reason);
+  final String reason;
+}
 
 /// The phone side: connects to a host by device ID, authenticates, then
 /// exposes the video track, agent list, terminal streams, and input sender.
@@ -64,49 +77,122 @@ class RemoteEngine extends ChangeNotifier {
   Timer? _pingTimer;
   int _pingSeq = 0;
 
+  // --- reconnect machinery -------------------------------------------------
+  String? _password; // kept in memory only, for silent re-auth on reconnect
+  bool _disposed = false;
+  bool _reconnecting = false;
+  Timer? _discTimer;
+  DateTime _lastPong = DateTime.now();
+
   Future<void> connect(String masterPassword) async {
+    _password = masterPassword;
     await renderer.initialize();
     try {
-      final signal =
-          await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote');
-      _signal = signal;
-      final peer = await PeerSession.asRemote(signal);
-      _peer = peer;
-
-      peer.pc.onTrack = (event) {
-        if (event.track.kind == 'video' && event.streams.isNotEmpty) {
-          renderer.srcObject = event.streams.first;
-          hasVideo = true;
-          notifyListeners();
-        }
-      };
-
-      _setPhase(RemotePhase.authenticating);
-      final identity = await DeviceIdentity.load();
-      final auth = RemoteAuth(identity: identity, deviceName: deviceName);
-
-      // Surface "waiting for host approval" while the host owner decides.
-      final pendingSub = peer
-          .on(Channels.control)
-          .where((m) => m['t'] == 'auth-result' && m['pending'] == true)
-          .listen((_) => _setPhase(RemotePhase.pendingApproval));
-
-      final result = await auth.run(peer, masterPassword);
-      await pendingSub.cancel();
-
-      if (result['ok'] != true) {
-        failureReason = result['reason'] as String? ?? 'authentication failed';
-        _setPhase(RemotePhase.failed);
-        return;
-      }
-
-      _listen(peer);
-      _setPhase(RemotePhase.connected);
-      _startPing(peer);
+      await _establish();
+    } on _AuthRejected catch (e) {
+      failureReason = e.reason;
+      _setPhase(RemotePhase.failed);
     } catch (e) {
       failureReason = '$e';
       _setPhase(RemotePhase.failed);
     }
+  }
+
+  /// One full connection attempt: signaling → offer → auth → live.
+  /// Throws on transport failure; throws [_AuthRejected] when the host says no.
+  Future<void> _establish() async {
+    final signal =
+        await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote');
+    _signal = signal;
+    final peer = await PeerSession.asRemote(signal);
+    _peer = peer;
+
+    peer.pc.onTrack = (event) {
+      if (event.track.kind == 'video' && event.streams.isNotEmpty) {
+        renderer.srcObject = event.streams.first;
+        hasVideo = true;
+        notifyListeners();
+      }
+    };
+
+    _setPhase(RemotePhase.authenticating);
+    final identity = await DeviceIdentity.load();
+    final auth = RemoteAuth(identity: identity, deviceName: deviceName);
+
+    // Surface "waiting for host approval" while the host owner decides.
+    final pendingSub = peer
+        .on(Channels.control)
+        .where((m) => m['t'] == 'auth-result' && m['pending'] == true)
+        .listen((_) => _setPhase(RemotePhase.pendingApproval));
+
+    final result = await auth.run(peer, _password ?? '');
+    await pendingSub.cancel();
+
+    if (result['ok'] != true) {
+      throw _AuthRejected(
+          result['reason'] as String? ?? 'authentication failed');
+    }
+
+    _listen(peer);
+    _lastPong = DateTime.now();
+    _setPhase(RemotePhase.connected);
+    _startPing(peer);
+  }
+
+  /// Kick off the background reconnect loop (idempotent). Called when the
+  /// peer connection dies or the host stops answering pings — e.g. the host
+  /// app was killed, the laptop slept, or the network flipped.
+  void _scheduleReconnect() {
+    if (_disposed || _reconnecting) return;
+    _reconnecting = true;
+    _setPhase(RemotePhase.reconnecting);
+    unawaited(_reconnectLoop());
+  }
+
+  Future<void> _reconnectLoop() async {
+    _pingTimer?.cancel();
+    _discTimer?.cancel();
+    _discTimer = null;
+    hasVideo = false;
+    notifyListeners();
+    try {
+      await _peer?.close();
+    } catch (_) {}
+    try {
+      await _signal?.close();
+    } catch (_) {}
+    _peer = null;
+    _signal = null;
+
+    var delay = const Duration(seconds: 2);
+    while (!_disposed) {
+      try {
+        await _establish();
+        _reconnecting = false;
+        return;
+      } on _AuthRejected catch (e) {
+        // Password/trust problem — no point hammering the host.
+        failureReason = e.reason;
+        _setPhase(RemotePhase.failed);
+        _reconnecting = false;
+        return;
+      } catch (_) {
+        // Transport failure — clean up the half-open attempt and retry.
+        try {
+          await _peer?.close();
+        } catch (_) {}
+        try {
+          await _signal?.close();
+        } catch (_) {}
+        _peer = null;
+        _signal = null;
+        if (_disposed) break;
+        _setPhase(RemotePhase.reconnecting);
+        await Future.delayed(delay);
+        if (delay < const Duration(seconds: 12)) delay *= 2;
+      }
+    }
+    _reconnecting = false;
   }
 
   void _listen(PeerSession peer) {
@@ -137,21 +223,43 @@ class RemoteEngine extends ChangeNotifier {
           final sent = msg['ts'] as int;
           lastRtt = Duration(
               microseconds: DateTime.now().microsecondsSinceEpoch - sent);
+          _lastPong = DateTime.now();
           notifyListeners();
       }
     });
 
     peer.connectionState.listen((st) {
-      if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-          st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
-        failureReason = 'connection lost';
-        _setPhase(RemotePhase.failed);
+      if (_peer != peer) return; // stale session
+      switch (st) {
+        case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+          _discTimer?.cancel();
+          _discTimer = null;
+        case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
+          // Often transient (network flip, brief radio dropout). Let ICE try
+          // to recover before rebuilding the whole session.
+          _discTimer ??= Timer(const Duration(seconds: 10), () {
+            _discTimer = null;
+            _scheduleReconnect();
+          });
+        case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
+        case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
+          _scheduleReconnect();
+        default:
+          break;
       }
     });
   }
 
   void _startPing(PeerSession peer) {
+    _pingTimer?.cancel();
     _pingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      // Watchdog: a killed host app leaves the connection half-open — the
+      // ICE state can dangle for a long time, but pongs stop immediately.
+      if (phase == RemotePhase.connected &&
+          DateTime.now().difference(_lastPong) > const Duration(seconds: 20)) {
+        _scheduleReconnect();
+        return;
+      }
       peer.send(Channels.control,
           ControlMsg.ping(_pingSeq++, DateTime.now().microsecondsSinceEpoch));
     });
@@ -187,7 +295,9 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
+    _disposed = true;
     _pingTimer?.cancel();
+    _discTimer?.cancel();
     await _peer?.close();
     await _signal?.close();
     await renderer.dispose();

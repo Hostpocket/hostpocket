@@ -62,9 +62,50 @@ class _AgentDashboardState extends State<AgentDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: T.bg,
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: T.ink,
+        foregroundColor: T.bg,
+        onPressed: _launchAgent,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('LAUNCH AGENT',
+            style: TextStyle(letterSpacing: 1.2, fontWeight: FontWeight.w700)),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            if (engine.phase == RemotePhase.reconnecting)
+              _ConnBanner(
+                color: T.amber,
+                text: 'CONNECTION LOST — RECONNECTING…',
+                trailing: const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: T.amber)),
+              )
+            else if (engine.phase == RemotePhase.failed)
+              _ConnBanner(
+                color: T.danger,
+                text: engine.failureReason ?? 'CONNECTION FAILED',
+                trailing: TextButton(
+                  onPressed: () =>
+                      Navigator.popUntil(context, (r) => r.isFirst),
+                  child: Text('BACK',
+                      style: T.label.copyWith(color: T.danger, fontSize: 11)),
+                ),
+              ),
+            Expanded(child: _content(context)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context) {
     final sessions = engine.agentSessions.values.toList()
       ..sort((a, b) {
-        // Needs-attention first, then running, then the rest.
         int rank(AgentStatus s) => switch (s) {
               AgentStatus.waitingForApproval => 0,
               AgentStatus.errored => 1,
@@ -78,19 +119,7 @@ class _AgentDashboardState extends State<AgentDashboard> {
         .where((s) => s.status == AgentStatus.waitingForApproval)
         .length;
     final hostName = (engine.hostInfo?['name'] as String?) ?? 'your computer';
-
-    return Scaffold(
-      backgroundColor: T.bg,
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: T.ink,
-        foregroundColor: T.bg,
-        onPressed: _launchAgent,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('LAUNCH AGENT',
-            style: TextStyle(letterSpacing: 1.2, fontWeight: FontWeight.w700)),
-      ),
-      body: SafeArea(
-        child: CustomScrollView(
+    return CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
@@ -177,8 +206,33 @@ class _AgentDashboardState extends State<AgentDashboard> {
                       _AgentCard(session: sessions[i], engine: engine),
                 ),
               ),
-          ],
-        ),
+      ],
+    );
+  }
+}
+
+/// Thin connection-state strip pinned above the dashboard content.
+class _ConnBanner extends StatelessWidget {
+  const _ConnBanner(
+      {required this.color, required this.text, required this.trailing});
+  final Color color;
+  final String text;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+      color: color.withValues(alpha: 0.12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(text.toUpperCase(),
+                style: T.label.copyWith(color: color, fontSize: 11)),
+          ),
+          trailing,
+        ],
       ),
     );
   }
