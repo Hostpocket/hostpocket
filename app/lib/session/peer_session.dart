@@ -91,20 +91,42 @@ class PeerSession {
         });
       }
     };
-    pc.onConnectionState = (state) => _connectionState.add(state);
+    pc.onConnectionState = (state) {
+      if (!_connectionState.isClosed) _connectionState.add(state);
+    };
     pc.onDataChannel = (dc) => _adopt(dc);
+    // Renegotiation: the host adds the screen track AFTER the initial
+    // offer/answer (post-auth), which requires a fresh offer. Only the host
+    // ever initiates renegotiation (remote never adds tracks), which also
+    // avoids glare with the remote's initial offer.
+    pc.onRenegotiationNeeded = () async {
+      if (!isHost) return;
+      // Before the initial remote offer arrives there is nothing to
+      // renegotiate; and mid-exchange offers would glare.
+      if (pc.signalingState !=
+          RTCSignalingState.RTCSignalingStateStable) {
+        return;
+      }
+      if (await pc.getRemoteDescription() == null) return;
+      final offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      signal.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
+    };
     _signalSub = signal.signals.listen(_handleSignal);
   }
 
   Future<void> _handleSignal(Map<String, dynamic> p) async {
     switch (p['kind']) {
-      case 'offer' when isHost:
+      // Initial offer comes from the remote (host answers); renegotiation
+      // offers come from the host (remote answers). Either side answers any
+      // offer it receives.
+      case 'offer':
         await pc.setRemoteDescription(
             RTCSessionDescription(p['sdp'] as String, 'offer'));
         final answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         signal.sendSignal({'kind': 'answer', 'sdp': answer.sdp});
-      case 'answer' when !isHost:
+      case 'answer':
         await pc.setRemoteDescription(
             RTCSessionDescription(p['sdp'] as String, 'answer'));
       case 'ice':
@@ -139,6 +161,7 @@ class PeerSession {
     }
     dc.onMessage = (msg) {
       if (msg.isBinary) return; // protocol is JSON-text for now
+      if (_messages.isClosed) return; // stale session events after close()
       try {
         _messages.add((label, decodeMsg(msg.text)));
       } catch (_) {/* drop malformed */}
