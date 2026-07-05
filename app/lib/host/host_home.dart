@@ -95,6 +95,23 @@ class _HostHomePageState extends State<HostHomePage> {
                   const SizedBox(width: 8),
                   Text(engine.status),
                 ]),
+                if (engine.sharing) ...[
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    const Icon(Icons.screen_share,
+                        size: 16, color: Colors.redAccent),
+                    const SizedBox(width: 8),
+                    const Expanded(child: Text('Screen is being shared')),
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                      label: const Text('Stop sharing'),
+                      style: FilledButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                      ),
+                      onPressed: engine.stopSharing,
+                    ),
+                  ]),
+                ],
               ],
             ),
           ),

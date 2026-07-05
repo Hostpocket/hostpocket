@@ -87,6 +87,10 @@ class HostEngine extends ChangeNotifier {
           st == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         connectedDeviceName = null;
+        // Tear down capture the moment the remote goes away: a lingering
+        // ScreenCaptureKit session blocks DRM playback (black Netflix/
+        // Hotstar) and leaves the macOS "screen is being captured" state on.
+        unawaited(stopSharing());
         _setStatus('waiting for remote');
       }
     });
@@ -174,6 +178,16 @@ class HostEngine extends ChangeNotifier {
     if (w > 0 && h > 0) {
       inputSink.display = DisplayRect(0, 0, w, h);
     }
+  }
+
+  /// Whether the screen is being captured right now.
+  bool get sharing => screen.active;
+
+  /// Stop screen capture immediately (user-facing "Stop sharing" control and
+  /// automatic teardown on disconnect). Terminal/agent channels stay alive.
+  Future<void> stopSharing() async {
+    await screen.stop();
+    notifyListeners();
   }
 
   void _setStatus(String s) {

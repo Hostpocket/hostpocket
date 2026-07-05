@@ -77,6 +77,11 @@ class ScreenPublisher {
 
   DesktopCapturerSource? get currentSource => _source;
 
+  /// True while a capture session is live (drives the host "sharing" UI and
+  /// matters beyond UX: an active capture blocks DRM video playback on the
+  /// host — Netflix/Hotstar render black frames while the screen is captured).
+  bool get active => _stream != null;
+
   Future<void> stop() async {
     final s = _sender;
     if (s != null) await s.replaceTrack(null);
