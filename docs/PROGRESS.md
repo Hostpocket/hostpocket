@@ -1,5 +1,57 @@
 # Tether — build progress log
 
+## 2026-07-05 (afternoon) — FIRST REAL E2E ✅ + hardware-driven fix round + redesign
+
+**E2E verified on real hardware (macOS host + iPhone 17 remote, personal
+hotspot LAN):** pairing → approval → master password → dashboard → screen
+(hardware-encoded, 60fps) → direct-touch control → terminal. Owner quote:
+"Things actually work."
+
+**Bugs found on hardware, fixed, pushed:**
+- No renegotiation path — host adds screen track post-auth; remote never got
+  it ("waiting for host screen" forever). onRenegotiationNeeded (host-only,
+  glare-safe) + both sides answer any offer. peer_session close-race guarded.
+- iOS "No route to host" errno 65 → Local Network permission (Settings →
+  Privacy → Local Network → Tether). Debug builds crash from home screen
+  (iOS JIT) — use --release for standalone.
+- First tap only placed cursor, second clicked → WindowServer needs settle
+  time: inject_tap = move → 20ms → press → 12ms → release (core shim).
+- DRM black screen (Hotstar) after sessions ended → capture leaked:
+  (a) stop capture on peer disconnect, (b) 'Stop sharing' button on host,
+  (c) _liveStreams: dispose ALL streams ever created (reconnects leaked
+  old sessions), reset sender when pc changes.
+- FRB dylib load: release loader wants tether_core.framework/tether_core in
+  app bundle — bundled manually post-build (Cargokit later); ioDirectory in
+  generated frb is ../core/target/release/ (copy from workspace target/).
+
+**Screen viewer rewritten (owner feedback):** direct touch (tap = click
+there, real cursor is the only cursor), TOUCH/CURSOR/DRAG mode pill,
+pinch-zoom 1–6x focal-anchored + pan + Nx reset, latching-modifier keyboard
+bar (⌘C = latch ⌘, type c; sentinel-char backspace detection), immersive
+glass UI, haptics.
+
+**App-wide redesign:** lib/ui/tether_style.dart design system (near-black,
+off-white ink, signal-green accent, Macky-grade display type). New
+onboarding "tether mark" scene (nodes + living thread + encryption braid,
+aurora parallax) replacing procedural 3D. Host window, connect page, agent
+dashboard restyled. agent_core.dart deleted.
+
+**Known issues / next:**
+1. Deploy redesign to devices; re-verify stop-sharing kills DRM block.
+2. Agent status heuristics wrong on real Claude Code TUI (owner: prompt
+   asked "confirm Enter" that wasn't actionable). Tune AgentService
+   patterns against live output.
+3. Fly.io signaling deploy + runtime-configurable server URL (owner wants
+   works-from-anywhere).
+4. Landing page (Phase 7).
+5. PARKED (owner order): Android APK — flutter_pty :jni ignores root NDK
+   pin (fix: subprojects pin or sdkmanager reinstall 28.2); Windows build
+   on friend's PC (write docs/WINDOWS-BUILD.md first); Phase 8 hardening.
+
+Signaling URL note: app default ws://127.0.0.1:8787; owner's hotspot host IP
+was 172.20.10.2 (iPhone-run builds use
+--dart-define=TETHER_SIGNALING=ws://172.20.10.2:8787).
+
 ## 2026-07-05 — toolchain verified, app compiles clean, FRB bridge wired
 
 **Verified on owner's real Mac (first time outside container):**
