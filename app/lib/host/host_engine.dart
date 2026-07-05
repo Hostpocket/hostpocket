@@ -49,6 +49,10 @@ class HostEngine extends ChangeNotifier {
   ApprovalRequest? pendingApproval;
   String? connectedDeviceName;
 
+  /// True while the WebSocket to the signaling server is up — the host is
+  /// discoverable from the internet. Drives the SERVER dot in the UI.
+  bool serverOnline = false;
+
   Future<void> start() async {
     identity = await DeviceIdentity.load();
     trust = await TrustStore.load();
@@ -63,6 +67,8 @@ class HostEngine extends ChangeNotifier {
         final signal =
             await SignalingClient.connect(signalingUrl, identity.deviceId, 'host');
         _signal = signal;
+        serverOnline = true;
+        _setStatus('waiting for remote');
 
         await for (final msg in signal.messages) {
           if (!_running) break;
@@ -70,7 +76,10 @@ class HostEngine extends ChangeNotifier {
             await _serveSession(signal);
           }
         }
+        serverOnline = false;
+        notifyListeners();
       } catch (e) {
+        serverOnline = false;
         _setStatus('signaling offline — retrying');
       }
       if (_running) await Future.delayed(const Duration(seconds: 3));
@@ -79,6 +88,17 @@ class HostEngine extends ChangeNotifier {
 
   Future<void> _serveSession(SignalingClient signal) async {
     _setStatus('remote connecting…');
+    // One session at a time: a reconnecting phone joins as a NEW peer while
+    // the stale session still listens on the same signal stream — its
+    // out-of-state answers/offers crash the negotiation. Kill it first.
+    final stale = _peer;
+    _peer = null;
+    if (stale != null) {
+      try {
+        await stale.close();
+      } catch (_) {}
+      await screen.stop();
+    }
     final peer = await PeerSession.asHost(signal);
     _peer = peer;
 

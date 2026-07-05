@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 /// Client for the Tether signaling server (signaling/ crate).
@@ -40,8 +41,13 @@ class SignalingClient {
     // Bare server URLs get the default /ws route; URLs that already carry a
     // path (e.g. behind a reverse proxy: ws://host/tether/ws) keep it.
     final hasPath = serverUrl.path.isNotEmpty && serverUrl.path != '/';
-    final ws = WebSocketChannel.connect(
-        hasPath ? serverUrl : serverUrl.replace(path: '/ws'));
+    final target = hasPath ? serverUrl : serverUrl.replace(path: '/ws');
+    // Protocol-level pings keep the connection alive through reverse
+    // proxies that reap idle tunnels (Apache defaults to 60s).
+    final ws = IOWebSocketChannel.connect(
+      target,
+      pingInterval: const Duration(seconds: 25),
+    );
     await ws.ready;
     final client = SignalingClient._(ws);
     client._send({'type': 'join', 'room': room, 'role': role});

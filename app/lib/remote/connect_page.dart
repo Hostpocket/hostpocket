@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -26,11 +27,51 @@ class _ConnectPageState extends State<ConnectPage> {
   bool _showServer = false;
   String? _error;
 
+  bool? _serverOk; // null = probing
+  Timer? _probeTimer;
+
   @override
   void initState() {
     super.initState();
     _server.text = widget.signalingUrl.toString();
     _restoreLastHost();
+    _probeServer();
+    _probeTimer =
+        Timer.periodic(const Duration(seconds: 12), (_) => _probeServer());
+  }
+
+  @override
+  void dispose() {
+    _probeTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Derive the health URL from the ws URL and probe it.
+  /// ws://h/tether/ws -> http://h/tether/healthz ; ws://h:8787 -> :8787/healthz
+  Future<void> _probeServer() async {
+    Uri wsUri;
+    try {
+      wsUri = Uri.parse(_server.text.trim());
+    } catch (_) {
+      if (mounted) setState(() => _serverOk = false);
+      return;
+    }
+    final path = (wsUri.path.isEmpty || wsUri.path == '/')
+        ? '/healthz'
+        : wsUri.path.replaceFirst(RegExp(r'/ws$'), '/healthz');
+    final probe = wsUri.replace(
+        scheme: wsUri.scheme == 'wss' ? 'https' : 'http', path: path);
+    try {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 5);
+      final req = await client.getUrl(probe);
+      final res = await req.close().timeout(const Duration(seconds: 5));
+      final ok = res.statusCode == 200;
+      client.close(force: true);
+      if (mounted) setState(() => _serverOk = ok);
+    } catch (_) {
+      if (mounted) setState(() => _serverOk = false);
+    }
   }
 
   Future<void> _restoreLastHost() async {
@@ -108,7 +149,20 @@ class _ConnectPageState extends State<ConnectPage> {
                 const SizedBox(height: 8),
                 Text('Direct, end-to-end encrypted. No cloud in the middle.',
                     style: T.body),
-                const SizedBox(height: 36),
+                const SizedBox(height: 18),
+                TStatus(
+                  switch (_serverOk) {
+                    null => 'Checking server…',
+                    true => 'Server reachable',
+                    false => 'Server unreachable — check network',
+                  },
+                  color: switch (_serverOk) {
+                    null => T.amber,
+                    true => T.signal,
+                    false => T.danger,
+                  },
+                ),
+                const SizedBox(height: 18),
                 TextField(
                   controller: _hostId,
                   textCapitalization: TextCapitalization.characters,

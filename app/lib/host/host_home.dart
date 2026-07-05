@@ -90,6 +90,13 @@ class _HostHomePageState extends State<HostHomePage> {
           ),
           const SizedBox(height: 14),
           TStatus(
+            engine.serverOnline
+                ? 'Server connected — reachable from anywhere'
+                : 'Server unreachable — retrying',
+            color: engine.serverOnline ? T.signal : T.danger,
+          ),
+          const SizedBox(height: 8),
+          TStatus(
             engine.status,
             color: _online ? T.signal : T.amber,
           ),

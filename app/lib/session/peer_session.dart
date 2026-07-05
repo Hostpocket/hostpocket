@@ -127,6 +127,13 @@ class PeerSession {
         await pc.setLocalDescription(answer);
         signal.sendSignal({'kind': 'answer', 'sdp': answer.sdp});
       case 'answer':
+        // Only meaningful while our own offer is outstanding. Duplicate or
+        // stray answers (e.g. a second remote joining the room) otherwise
+        // throw "wrong state: stable" and kill the session.
+        if (pc.signalingState !=
+            RTCSignalingState.RTCSignalingStateHaveLocalOffer) {
+          return;
+        }
         await pc.setRemoteDescription(
             RTCSessionDescription(p['sdp'] as String, 'answer'));
       case 'ice':
