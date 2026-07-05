@@ -8,7 +8,7 @@ plugins {
 android {
     namespace = "dev.tether.tether"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "28.0.12674087" // pinned: 28.2 download repeatedly corrupts
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

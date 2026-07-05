@@ -10,7 +10,13 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 class ScreenPublisher {
   MediaStream? _stream;
   RTCRtpSender? _sender;
+  RTCPeerConnection? _pc; // connection the sender belongs to
   DesktopCapturerSource? _source;
+
+  /// Every capture stream ever created and not yet disposed. Sessions can
+  /// reconnect and re-publish; anything left in here is a live
+  /// ScreenCaptureKit/DXGI session that blocks DRM playback on the host.
+  final _liveStreams = <MediaStream>{};
 
   /// Available screens (multi-monitor). Call before [publish] to offer a picker.
   Future<List<DesktopCapturerSource>> listScreens() async {
@@ -30,9 +36,17 @@ class ScreenPublisher {
       },
     };
     final stream = await navigator.mediaDevices.getDisplayMedia(constraints);
+    _liveStreams.add(stream);
     _stream = stream;
     final track = stream.getVideoTracks().first;
 
+    // A sender is only reusable on the SAME PeerConnection. After a
+    // reconnect the old sender belongs to a dead pc — using it silently
+    // publishes nothing and leaks the previous capture session.
+    if (_pc != pc) {
+      _sender = null;
+      _pc = pc;
+    }
     final existing = _sender;
     if (existing != null) {
       await existing.replaceTrack(track); // display switch without renegotiation
@@ -82,10 +96,10 @@ class ScreenPublisher {
   /// host — Netflix/Hotstar render black frames while the screen is captured).
   bool get active => _stream != null;
 
-  /// Fully end the capture session. [pc] (when the connection still exists)
-  /// lets us detach the sender first — replaceTrack(null) alone left the
-  /// native ScreenCaptureKit session running (observed: DRM apps stayed
-  /// black after "Stop sharing").
+  /// Fully end ALL capture sessions. [pc] (when the connection still exists)
+  /// lets us detach the sender first. Kills every stream in [_liveStreams] —
+  /// reconnect cycles can leak older sessions, and any one of them keeps
+  /// DRM apps on the host black.
   Future<void> stop({RTCPeerConnection? pc}) async {
     final s = _sender;
     if (s != null && pc != null) {
@@ -98,15 +112,23 @@ class ScreenPublisher {
       } catch (_) {}
     }
     _sender = null;
-    await _disposeStream(_stream);
+    _pc = null;
+    for (final st in _liveStreams.toList()) {
+      await _disposeStream(st);
+    }
     _stream = null;
   }
 
   Future<void> _disposeStream(MediaStream? s) async {
     if (s == null) return;
+    _liveStreams.remove(s);
     for (final t in s.getTracks()) {
-      await t.stop();
+      try {
+        await t.stop();
+      } catch (_) {}
     }
-    await s.dispose();
+    try {
+      await s.dispose();
+    } catch (_) {}
   }
 }
