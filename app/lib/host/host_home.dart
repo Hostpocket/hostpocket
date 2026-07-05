@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/auth.dart';
+import '../ui/tether_style.dart';
 import 'host_engine.dart';
 
 /// Host mode main window (macOS/Windows). Tray integration lands in Phase 8;
@@ -38,6 +41,7 @@ class _HostHomePageState extends State<HostHomePage> {
     final password = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: T.surfaceRaised,
         title: const Text('Set master password'),
         content: TextField(
           controller: controller,
@@ -49,7 +53,8 @@ class _HostHomePageState extends State<HostHomePage> {
           onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
               child: const Text('Save')),
@@ -64,141 +69,226 @@ class _HostHomePageState extends State<HostHomePage> {
     setState(() {});
   }
 
+  bool get _online => engine.connectedDeviceName != null;
+
   @override
   Widget build(BuildContext context) {
     final approval = engine.pendingApproval;
     return Scaffold(
-      appBar: AppBar(title: const Text('Tether — Host')),
+      backgroundColor: T.bg,
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(36, 40, 36, 36),
         children: [
-          _InfoCard(
-            title: 'This device',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          // --- hero: the machine's state, Macky-loud ------------------------
+          Text(Platform.localHostname.toUpperCase(), style: T.label),
+          const SizedBox(height: 10),
+          Text(
+            _online
+                ? 'TETHERED\nTO ${engine.connectedDeviceName!.toUpperCase()}'
+                : 'STANDING\nBY',
+            style: T.display(context, size: 56),
+          ),
+          const SizedBox(height: 14),
+          TStatus(
+            engine.status,
+            color: _online ? T.signal : T.amber,
+          ),
+          if (engine.sharing) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              const TStatus('Screen is being shared', color: T.danger),
+              const Spacer(),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.stop, size: 16, color: T.danger),
+                label: const Text('STOP SHARING',
+                    style: TextStyle(
+                        color: T.danger, letterSpacing: 1, fontSize: 12)),
+                onPressed: engine.stopSharing,
+              ),
+            ]),
+          ],
+          const SizedBox(height: 36),
+
+          // --- pairing id -----------------------------------------------------
+          TCard(
+            label: 'Pair a phone',
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                SelectableText(
-                  engine.identity.deviceId,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontFamily: 'monospace', letterSpacing: 2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(engine.identity.deviceId,
+                          style: T.mono.copyWith(fontSize: 26, letterSpacing: 3)),
+                      const SizedBox(height: 6),
+                      Text('Enter this ID in the Tether app on your phone.',
+                          style: T.body),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text('Enter this ID on your phone to connect.',
-                    style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Icon(Icons.circle,
-                      size: 10,
-                      color: engine.connectedDeviceName != null
-                          ? Colors.greenAccent
-                          : Colors.amber),
-                  const SizedBox(width: 8),
-                  Text(engine.status),
-                ]),
-                if (engine.sharing) ...[
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    const Icon(Icons.screen_share,
-                        size: 16, color: Colors.redAccent),
-                    const SizedBox(width: 8),
-                    const Expanded(child: Text('Screen is being shared')),
-                    FilledButton.tonalIcon(
-                      icon: const Icon(Icons.stop_circle_outlined, size: 18),
-                      label: const Text('Stop sharing'),
-                      style: FilledButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                      ),
-                      onPressed: engine.stopSharing,
-                    ),
-                  ]),
-                ],
+                IconButton(
+                  tooltip: 'Copy',
+                  icon: const Icon(Icons.copy_rounded,
+                      size: 18, color: T.inkDim),
+                  onPressed: () {
+                    Clipboard.setData(
+                        ClipboardData(text: engine.identity.deviceId));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Device ID copied'),
+                        duration: Duration(seconds: 1)));
+                  },
+                ),
               ],
             ),
           ),
+
           if (approval != null)
-            _InfoCard(
-              title: 'Approval needed',
-              tint: Colors.amber.withValues(alpha: 0.15),
+            TCard(
+              label: 'Approval needed',
+              tint: const Color(0xFF23200F),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('"${approval.deviceName}" wants to connect.'),
-                  Text('Key: ${approval.pubKeyB64.substring(0, 16)}…',
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                  const SizedBox(height: 12),
+                  Text('“${approval.deviceName}” wants to connect.',
+                      style: T.bodyInk.copyWith(
+                          fontSize: 17, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Text('Key ${approval.pubKeyB64.substring(0, 16)}…',
+                      style: T.mono.copyWith(fontSize: 12, color: T.inkDim)),
+                  const SizedBox(height: 16),
                   Row(children: [
                     FilledButton(
-                        onPressed: approval.approve, child: const Text('Approve')),
-                    const SizedBox(width: 8),
+                        onPressed: approval.approve,
+                        child: const Text('Approve')),
+                    const SizedBox(width: 10),
                     OutlinedButton(
-                        onPressed: approval.reject, child: const Text('Reject')),
+                        onPressed: approval.reject,
+                        child: const Text('Reject')),
                   ]),
                 ],
               ),
             ),
-          _InfoCard(
-            title: 'Security',
+
+          TCard(
+            label: 'Security',
             child: Row(
               children: [
+                Icon(
+                  engine.trust.hasMasterPassword
+                      ? Icons.lock_rounded
+                      : Icons.lock_open_rounded,
+                  size: 18,
+                  color: engine.trust.hasMasterPassword ? T.signal : T.amber,
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(engine.trust.hasMasterPassword
-                      ? 'Master password is set.'
-                      : 'No master password — remotes cannot connect yet.'),
+                  child: Text(
+                    engine.trust.hasMasterPassword
+                        ? 'Master password set — verified peer-to-peer, never sent to a server.'
+                        : 'No master password yet. Phones cannot connect until you set one.',
+                    style: T.body,
+                  ),
                 ),
                 TextButton(
                   onPressed: _setMasterPassword,
-                  child: Text(engine.trust.hasMasterPassword ? 'Change' : 'Set up'),
+                  child: Text(
+                      engine.trust.hasMasterPassword ? 'Change' : 'Set up'),
                 ),
               ],
             ),
           ),
-          _InfoCard(
-            title: 'Trusted devices',
+
+          TCard(
+            label: 'Trusted devices',
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (engine.trust.devices.isEmpty)
-                  const ListTile(dense: true, title: Text('None yet — pair from your phone.')),
+                  Text('None yet — pair from your phone.', style: T.body),
                 for (final d in engine.trust.devices)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.phone_iphone),
-                    title: Text(d.name),
-                    subtitle: Text('approved ${d.approvedAt.toLocal()}'),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        await engine.trust.revoke(d.publicKeyB64);
-                        setState(() {});
-                      },
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(children: [
+                      const Icon(Icons.smartphone_rounded,
+                          size: 18, color: T.inkDim),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(d.name, style: T.bodyInk),
+                            Text(
+                              'approved ${_ago(d.approvedAt)}',
+                              style: T.body.copyWith(fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Revoke',
+                        icon: const Icon(Icons.close_rounded,
+                            size: 16, color: T.inkFaint),
+                        onPressed: () async {
+                          await engine.trust.revoke(d.publicKeyB64);
+                          setState(() {});
+                        },
+                      ),
+                    ]),
                   ),
               ],
             ),
           ),
-          _InfoCard(
-            title: 'Agent sessions',
+
+          TCard(
+            label: 'Agent sessions',
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final s in engine.terminals.sessions.values.where((s) => s.isAgent))
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.smart_toy_outlined),
-                    title: Text(s.title),
-                    subtitle: Text(
-                        '${engine.agents.statusOf(s).name} · ${s.command}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (engine.terminals.sessions.values
+                    .where((s) => s.isAgent)
+                    .isEmpty)
+                  Text('No agents running on this machine.', style: T.body),
+                for (final s in engine.terminals.sessions.values
+                    .where((s) => s.isAgent))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(children: [
+                      Icon(Icons.terminal_rounded,
+                          size: 18,
+                          color: switch (engine.agents.statusOf(s).name) {
+                            'running' => T.signal,
+                            'waiting' => T.amber,
+                            _ => T.inkDim,
+                          }),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.title, style: T.bodyInk),
+                            Text(
+                              '${engine.agents.statusOf(s).name} · ${s.command}',
+                              style: T.body.copyWith(fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ]),
                   ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.add),
-                    label: const Text('Launch agent here'),
-                    onPressed: () {
-                      final id = 'agent-${DateTime.now().millisecondsSinceEpoch}';
-                      engine.terminals.spawn(id: id, command: 'claude', isAgent: true);
-                      setState(() {});
-                    },
-                  ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Launch agent here'),
+                  onPressed: () {
+                    final id =
+                        'agent-${DateTime.now().millisecondsSinceEpoch}';
+                    engine.terminals
+                        .spawn(id: id, command: 'claude', isAgent: true);
+                    setState(() {});
+                  },
                 ),
               ],
             ),
@@ -207,31 +297,12 @@ class _HostHomePageState extends State<HostHomePage> {
       ),
     );
   }
-}
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.title, required this.child, this.tint});
-
-  final String title;
-  final Widget child;
-  final Color? tint;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      color: tint,
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            child,
-          ],
-        ),
-      ),
-    );
+  static String _ago(DateTime t) {
+    final d = DateTime.now().difference(t.toLocal());
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inHours < 1) return '${d.inMinutes}m ago';
+    if (d.inDays < 1) return '${d.inHours}h ago';
+    return '${d.inDays}d ago';
   }
 }

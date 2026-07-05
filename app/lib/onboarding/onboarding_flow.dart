@@ -1,17 +1,21 @@
 import 'dart:convert';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../core/auth.dart';
 import '../host/host_engine.dart';
-import 'agent_core.dart';
+import '../ui/tether_style.dart';
 import 'parallax.dart';
+import 'tether_scene.dart';
 
-/// Immersive first-run experience (spec §5): a story told in space, ending in
-/// role-specific guided setup. One continuous 3D-feel scene — the starfield
-/// and agent core persist across beats while cards and props transition.
+/// Immersive first-run experience (spec §5) — redesigned to the owner's
+/// direction: clean, elegant, typography-led. One continuous scene: a quiet
+/// aurora depth backdrop (gyroscope/cursor parallax) with the signature
+/// tether mark — computer and phone joined by a living thread — evolving
+/// through the story. Big display type carries the narrative; guided setup
+/// happens inside the flow.
 ///
 /// Respects reduced motion (MediaQuery.disableAnimations): parallax pins,
 /// loops freeze, transitions become simple fades.
@@ -35,7 +39,6 @@ class _OnboardingFlowState extends State<OnboardingFlow>
     with TickerProviderStateMixin {
   late final ParallaxController _parallax;
   late final Ticker _ticker;
-  late final AnimationController _pulse;
   final _page = PageController();
   int _beat = 0;
   bool _reduced = false;
@@ -43,17 +46,11 @@ class _OnboardingFlowState extends State<OnboardingFlow>
   @override
   void initState() {
     super.initState();
-    _pulse = AnimationController(
-        vsync: this, duration: const Duration(seconds: 3));
     _parallax = ParallaxController(enabled: true);
     _ticker = createTicker((_) => _parallax.tick())..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _reduced = MediaQuery.of(context).disableAnimations;
-      if (!_reduced) {
-        _pulse.repeat();
-      } else {
-        _ticker.stop(); // parallax freezes at center under reduced motion
-      }
+      if (_reduced) _ticker.stop();
       setState(() {});
     });
   }
@@ -61,7 +58,6 @@ class _OnboardingFlowState extends State<OnboardingFlow>
   @override
   void dispose() {
     _ticker.dispose();
-    _pulse.dispose();
     _parallax.dispose();
     _page.dispose();
     super.dispose();
@@ -72,92 +68,91 @@ class _OnboardingFlowState extends State<OnboardingFlow>
       widget.onDone();
       return;
     }
+    HapticFeedback.selectionClick();
     _page.nextPage(
       duration: _reduced
           ? const Duration(milliseconds: 1)
-          : const Duration(milliseconds: 550),
+          : const Duration(milliseconds: 520),
       curve: Curves.easeOutCubic,
     );
   }
 
   List<_Beat> get _beats => [
         _Beat(
-          title: 'Your AI agent never sleeps.',
+          eyebrow: 'TETHER',
+          title: 'YOUR AGENT\nNEVER SLEEPS',
           body:
               'Claude Code keeps building while you cook, commute, and live your life.',
-          scene: (i) => AgentCore(intensity: i, reducedMotion: _reduced),
+          scene: TetherScene(TetherSceneState.working, animate: !_reduced),
         ),
         _Beat(
-          title: 'But you had to be at your desk.',
+          eyebrow: 'THE PROBLEM',
+          title: 'BUT YOU HAD\nTO BE THERE',
           body:
-              'Approvals, questions, wrong turns — everything waited until you came back.',
-          scene: (i) => Opacity(
-            opacity: 0.55,
-            child: AgentCore(intensity: i * 0.5, reducedMotion: _reduced),
-          ),
+              'Approvals, questions, wrong turns — everything waited until you came back to the desk.',
+          scene: TetherScene(TetherSceneState.apart, animate: !_reduced),
         ),
         _Beat(
-          title: 'Stay tethered from anywhere.',
+          eyebrow: 'THE PROMISE',
+          title: 'STAY TETHERED\nFROM ANYWHERE',
           body:
-              'Your phone connects straight to your computer. Watch, approve, steer — live.',
-          scene: (i) => AnimatedBuilder(
-            animation: _pulse,
-            builder: (_, __) => TetherThread(
-                progress: _reduced ? 0.5 : _pulse.value, encrypted: false),
-          ),
+              'Your phone connects straight to your computer. Watch the terminal, approve, steer — live.',
+          scene: TetherScene(TetherSceneState.linked, animate: !_reduced),
         ),
         _Beat(
-          title: 'Private by construction.',
+          eyebrow: 'PRIVACY',
+          title: 'PRIVATE BY\nCONSTRUCTION',
           body:
-              'End-to-end encrypted, peer-to-peer. Our server only introduces your devices — then steps aside. It can never see your screen.',
-          scene: (i) => AnimatedBuilder(
-            animation: _pulse,
-            builder: (_, __) => TetherThread(
-                progress: _reduced ? 0.5 : _pulse.value, encrypted: true),
-          ),
+              'End-to-end encrypted, peer-to-peer. Our server only introduces your devices, then steps aside. It can never see your screen.',
+          scene: TetherScene(TetherSceneState.sealed, animate: !_reduced),
         ),
         if (widget.isHost) ..._hostSetupBeats else ..._remoteSetupBeats,
         _Beat(
-          title: widget.isHost ? 'You\'re on the grid.' : 'You\'re tethered.',
+          eyebrow: 'READY',
+          title: widget.isHost ? 'YOU\'RE ON\nTHE GRID' : 'YOU\'RE\nTETHERED',
           body: widget.isHost
               ? 'Leave this running. Your agents are now reachable from your pocket.'
               : 'Your agents are one glance away.',
-          scene: (i) => AgentCore(intensity: 1, reducedMotion: _reduced),
-          cta: 'Enter Tether',
+          scene: TetherScene(TetherSceneState.linked, animate: !_reduced),
+          cta: 'ENTER TETHER',
         ),
       ];
 
   List<_Beat> get _hostSetupBeats => [
         _Beat(
-          title: 'Give it eyes and hands.',
+          eyebrow: 'SETUP · 1 OF 3',
+          title: 'EYES AND\nHANDS',
           body:
-              'macOS asks for Screen Recording (to stream your screen) and Accessibility (to move the mouse for you). Grant both in System Settings → Privacy & Security when prompted.',
-          scene: (i) =>
-              const Icon(Icons.visibility_outlined, size: 96, color: Colors.white70),
+              'macOS will ask for Screen Recording (to stream your screen) and Accessibility (to move the mouse for you). Grant both in System Settings → Privacy & Security when prompted.',
+          scene: TetherScene(TetherSceneState.working, animate: !_reduced),
         ),
         _Beat(
-          title: 'One password to rule the door.',
+          eyebrow: 'SETUP · 2 OF 3',
+          title: 'ONE PASSWORD,\nONE DOOR',
           body:
-              'Set a master password. It is verified phone-to-computer with argon2 — never stored on, or sent to, any server.',
-          scene: (i) =>
-              const Icon(Icons.key_outlined, size: 96, color: Colors.white70),
-          builder: (context, next) => _MasterPasswordSetup(
-              engine: widget.hostEngine, onDone: next),
+              'Verified phone-to-computer with argon2. Never stored on, or sent to, any server.',
+          scene: TetherScene(TetherSceneState.sealed, animate: !_reduced),
+          builder: (context, next) =>
+              _MasterPasswordSetup(engine: widget.hostEngine, onDone: next),
         ),
         _Beat(
-          title: 'This is your address.',
+          eyebrow: 'SETUP · 3 OF 3',
+          title: 'THIS IS YOUR\nADDRESS',
           body: 'Enter this ID in the Tether app on your phone.',
-          scene: (i) => const SizedBox.shrink(),
+          scene: TetherScene(TetherSceneState.linked, animate: !_reduced),
           builder: (context, next) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               SelectableText(
                 widget.hostEngine?.identity.deviceId ?? 'THR-????-????',
-                style: const TextStyle(
-                    fontFamily: 'monospace', fontSize: 32, letterSpacing: 3),
+                style: T.mono.copyWith(fontSize: 30, letterSpacing: 4),
               ),
-              const SizedBox(height: 24),
-              FilledButton(onPressed: next, child: const Text('Continue')),
+              const SizedBox(height: 22),
+              FilledButton(
+                  onPressed: next,
+                  child: const Text('CONTINUE',
+                      style: TextStyle(letterSpacing: 1.5))),
             ],
           ),
         ),
@@ -165,11 +160,11 @@ class _OnboardingFlowState extends State<OnboardingFlow>
 
   List<_Beat> get _remoteSetupBeats => [
         _Beat(
-          title: 'Pair with your computer.',
+          eyebrow: 'SETUP',
+          title: 'PAIR WITH YOUR\nCOMPUTER',
           body:
-              'Install Tether on your Mac or PC, then type its device ID on the next screen. The first connection needs a one-tap approval on the computer.',
-          scene: (i) =>
-              const Icon(Icons.phonelink_ring, size: 96, color: Colors.white70),
+              'Install Tether on your Mac or PC, then type its ID on the next screen. First connection needs a one-tap approval on the computer — nobody gets in without you.',
+          scene: TetherScene(TetherSceneState.linked, animate: !_reduced),
         ),
       ];
 
@@ -177,13 +172,14 @@ class _OnboardingFlowState extends State<OnboardingFlow>
   Widget build(BuildContext context) {
     final beats = _beats;
     return Scaffold(
+      backgroundColor: T.bg,
       body: MouseRegion(
         onHover: (e) =>
             _parallax.pointer(e.localPosition, MediaQuery.of(context).size),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Starfield(controller: _parallax),
+            AuroraBackdrop(controller: _parallax),
             SafeArea(
               child: Column(
                 children: [
@@ -193,17 +189,17 @@ class _OnboardingFlowState extends State<OnboardingFlow>
                       physics: const ClampingScrollPhysics(),
                       onPageChanged: (i) => setState(() => _beat = i),
                       itemCount: beats.length,
-                      itemBuilder: (context, i) =>
-                          _BeatView(
-                            beat: beats[i],
-                            parallax: _parallax,
-                            onNext: _next,
-                            reduced: _reduced,
-                          ),
+                      itemBuilder: (context, i) => _BeatView(
+                        beat: beats[i],
+                        parallax: _parallax,
+                        onNext: _next,
+                        reduced: _reduced,
+                      ),
                     ),
                   ),
+                  // Progress rail.
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.only(bottom: 26),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -211,13 +207,11 @@ class _OnboardingFlowState extends State<OnboardingFlow>
                           AnimatedContainer(
                             duration: const Duration(milliseconds: 250),
                             margin: const EdgeInsets.symmetric(horizontal: 3),
-                            width: i == _beat ? 22 : 6,
-                            height: 6,
+                            width: i == _beat ? 26 : 6,
+                            height: 3,
                             decoration: BoxDecoration(
-                              color: i == _beat
-                                  ? const Color(0xFF6C8CFF)
-                                  : Colors.white24,
-                              borderRadius: BorderRadius.circular(3),
+                              color: i == _beat ? T.ink : T.inkFaint,
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
                       ],
@@ -232,8 +226,8 @@ class _OnboardingFlowState extends State<OnboardingFlow>
               child: SafeArea(
                 child: TextButton(
                   onPressed: widget.onDone,
-                  child:
-                      const Text('Skip', style: TextStyle(color: Colors.white38)),
+                  child: Text('SKIP',
+                      style: T.label.copyWith(color: T.inkFaint)),
                 ),
               ),
             ),
@@ -246,6 +240,7 @@ class _OnboardingFlowState extends State<OnboardingFlow>
 
 class _Beat {
   _Beat({
+    required this.eyebrow,
     required this.title,
     required this.body,
     required this.scene,
@@ -253,9 +248,10 @@ class _Beat {
     this.cta,
   });
 
+  final String eyebrow;
   final String title;
   final String body;
-  final Widget Function(double intensity) scene;
+  final Widget scene;
 
   /// Optional interactive setup content replacing the default Next button.
   final Widget Function(BuildContext, VoidCallback next)? builder;
@@ -279,63 +275,45 @@ class _BeatView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
+        constraints: const BoxConstraints(maxWidth: 480),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(28, 12, 28, 12),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              // Scene floats above the words, deeper in the parallax stack.
               ParallaxLayer(
                 controller: parallax,
                 depth: 0.5,
-                child: SizedBox(height: 240, child: Center(child: beat.scene(1))),
+                child: FloatingScene(
+                  animate: !reduced,
+                  child: SizedBox(
+                      height: 210, width: double.infinity, child: beat.scene),
+                ),
               ),
-              const SizedBox(height: 24),
-              // Glass card hovering above the scene.
+              const SizedBox(height: 30),
               ParallaxLayer(
                 controller: parallax,
-                depth: 0.15,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: BackdropFilter(
-                    filter: reduced
-                        ? ImageFilter.blur()
-                        : ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.12)),
+                depth: 0.12,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(beat.eyebrow, style: T.label),
+                    const SizedBox(height: 12),
+                    Text(beat.title, style: T.display(context, size: 40)),
+                    const SizedBox(height: 14),
+                    Text(beat.body, style: T.body),
+                    const SizedBox(height: 26),
+                    if (beat.builder != null)
+                      beat.builder!(context, onNext)
+                    else
+                      FilledButton(
+                        onPressed: onNext,
+                        child: Text(beat.cta ?? 'NEXT',
+                            style: const TextStyle(letterSpacing: 1.5)),
                       ),
-                      child: Column(
-                        children: [
-                          Text(beat.title,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .headlineSmall
-                                  ?.copyWith(fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 12),
-                          Text(beat.body,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(color: Colors.white70)),
-                          const SizedBox(height: 20),
-                          if (beat.builder != null)
-                            beat.builder!(context, onNext)
-                          else
-                            FilledButton(
-                              onPressed: onNext,
-                              child: Text(beat.cta ?? 'Next'),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  ],
                 ),
               ),
             ],
@@ -376,28 +354,31 @@ class _MasterPasswordSetupState extends State<_MasterPasswordSetup> {
   Widget build(BuildContext context) {
     final alreadySet = widget.engine?.trust.hasMasterPassword ?? false;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         TextField(
           controller: _controller,
           obscureText: true,
           decoration: InputDecoration(
-            labelText: alreadySet ? 'Change master password (optional)' : 'Master password',
+            labelText: alreadySet
+                ? 'Change master password (optional)'
+                : 'Master password',
             helperText: 'At least 8 characters',
-            border: const OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 16),
         Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (alreadySet)
-              TextButton(onPressed: widget.onDone, child: const Text('Keep current')),
-            const SizedBox(width: 8),
             FilledButton(
               onPressed: _saving ? null : _save,
-              child: Text(_saving ? 'Saving…' : 'Save & continue'),
+              child: Text(_saving ? 'SAVING…' : 'SAVE & CONTINUE',
+                  style: const TextStyle(letterSpacing: 1.2)),
             ),
+            const SizedBox(width: 10),
+            if (alreadySet)
+              TextButton(
+                  onPressed: widget.onDone, child: const Text('Keep current')),
           ],
         ),
       ],

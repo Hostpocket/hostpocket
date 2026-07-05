@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ui/tether_style.dart';
 import 'dashboard/agent_dashboard.dart';
 import 'remote_engine.dart';
 
@@ -52,7 +53,8 @@ class _ConnectPageState extends State<ConnectPage> {
       switch (engine.phase) {
         case RemotePhase.connected:
           final prefs = SharedPreferences.getInstance();
-          prefs.then((p) => p.setString('tether.last_host', _hostId.text.trim()));
+          prefs.then(
+              (p) => p.setString('tether.last_host', _hostId.text.trim()));
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => AgentDashboard(engine: engine)),
@@ -76,55 +78,81 @@ class _ConnectPageState extends State<ConnectPage> {
   Widget build(BuildContext context) {
     final pending = _engine?.phase == RemotePhase.pendingApproval;
     return Scaffold(
-      appBar: AppBar(title: const Text('Tether')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(24),
-            children: [
-              Text('Connect to your computer',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 24),
-              TextField(
-                controller: _hostId,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'Host device ID',
-                  hintText: 'THR-XXXX-XXXX',
-                  border: OutlineInputBorder(),
+      backgroundColor: T.bg,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(28),
+              children: [
+                Text('TETHER', style: T.label),
+                const SizedBox(height: 12),
+                Text('REACH YOUR\nMACHINE', style: T.display(context)),
+                const SizedBox(height: 8),
+                Text('Direct, end-to-end encrypted. No cloud in the middle.',
+                    style: T.body),
+                const SizedBox(height: 36),
+                TextField(
+                  controller: _hostId,
+                  textCapitalization: TextCapitalization.characters,
+                  style: T.mono.copyWith(fontSize: 18),
+                  decoration: const InputDecoration(
+                    labelText: 'Computer ID',
+                    hintText: 'THR-XXXX-XXXX',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Master password',
-                  helperText: 'Verified peer-to-peer; never sent to a server.',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Master password',
+                    helperText:
+                        'Verified peer-to-peer; never sent to a server.',
+                  ),
+                  onSubmitted: (_) => _connect(),
                 ),
-                onSubmitted: (_) => _connect(),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _busy ? null : _connect,
-                icon: _busy
-                    ? const SizedBox(
-                        width: 16, height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.link),
-                label: Text(_busy
-                    ? (pending ? 'Waiting for approval on your computer…' : 'Connecting…')
-                    : 'Connect'),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(_error!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                const SizedBox(height: 28),
+                FilledButton(
+                  onPressed: _busy ? null : _connect,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (_busy) ...[
+                          const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: T.bg)),
+                          const SizedBox(width: 12),
+                        ],
+                        Text(
+                          _busy
+                              ? (pending
+                                  ? 'APPROVE ON YOUR COMPUTER…'
+                                  : 'CONNECTING…')
+                              : 'CONNECT',
+                          style: const TextStyle(letterSpacing: 1.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (pending) ...[
+                  const SizedBox(height: 18),
+                  const TStatus('Waiting for approval on the computer',
+                      color: T.amber),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 18),
+                  Text(_error!, style: T.body.copyWith(color: T.danger)),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

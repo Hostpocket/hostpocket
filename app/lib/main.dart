@@ -8,6 +8,7 @@ import 'host/host_engine.dart';
 import 'host/host_home.dart';
 import 'onboarding/onboarding_flow.dart';
 import 'remote/connect_page.dart';
+import 'ui/tether_style.dart';
 
 /// Default signaling server. Override at build time:
 ///   flutter run --dart-define=TETHER_SIGNALING=wss://your-server/ws
@@ -32,12 +33,7 @@ class TetherApp extends StatelessWidget {
     return MaterialApp(
       title: 'Tether',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorSchemeSeed: const Color(0xFF6C8CFF),
-        scaffoldBackgroundColor: const Color(0xFF0A0E1A),
-      ),
+      theme: T.theme(),
       home: const _Root(),
     );
   }

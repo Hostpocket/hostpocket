@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/protocol.dart';
+import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
 import '../terminal/terminal_page.dart';
 import '../viewer/screen_viewer.dart';
 
 /// THE hero screen: your agents, live, steerable with one thumb.
-/// Desktop mirror is deliberately a secondary action in the app bar.
+/// Desktop mirror is deliberately a secondary action.
 class AgentDashboard extends StatefulWidget {
   const AgentDashboard({super.key, required this.engine});
 
@@ -38,15 +39,18 @@ class _AgentDashboardState extends State<AgentDashboard> {
     final cmd = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Launch agent on host'),
+        backgroundColor: T.surfaceRaised,
+        title: const Text('Launch agent on your computer'),
         content: TextField(
           controller: controller,
           autofocus: true,
+          style: T.mono,
           decoration: const InputDecoration(labelText: 'Command'),
           onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
               child: const Text('Launch')),
@@ -70,67 +74,142 @@ class _AgentDashboardState extends State<AgentDashboard> {
             };
         return rank(a.status).compareTo(rank(b.status));
       });
+    final attention = sessions
+        .where((s) => s.status == AgentStatus.waitingForApproval)
+        .length;
+    final hostName = (engine.hostInfo?['name'] as String?) ?? 'your computer';
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Agents'),
-        actions: [
-          if (engine.lastRtt != null)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text('${engine.lastRtt!.inMilliseconds} ms',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ),
-            ),
-          IconButton(
-            tooltip: 'Remote desktop',
-            icon: const Icon(Icons.desktop_windows_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => ScreenViewer(engine: engine)),
-            ),
-          ),
-          IconButton(
-            tooltip: 'New terminal',
-            icon: const Icon(Icons.terminal),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => TerminalPage(engine: engine)),
-            ),
-          ),
-        ],
-      ),
+      backgroundColor: T.bg,
       floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: T.ink,
+        foregroundColor: T.bg,
         onPressed: _launchAgent,
-        icon: const Icon(Icons.rocket_launch_outlined),
-        label: const Text('Launch agent'),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('LAUNCH AGENT',
+            style: TextStyle(letterSpacing: 1.2, fontWeight: FontWeight.w700)),
       ),
-      body: sessions.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.smart_toy_outlined, size: 64),
-                  const SizedBox(height: 12),
-                  Text('No agent sessions yet',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  const Text('Launch one here, or start claude/codex on your computer\nthrough a Tether terminal.',
-                      textAlign: TextAlign.center),
-                ],
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              itemCount: sessions.length,
-              itemBuilder: (_, i) => _AgentCard(
-                session: sessions[i],
-                engine: engine,
+      body: SafeArea(
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 18, 24, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                            child:
+                                Text(hostName.toUpperCase(), style: T.label)),
+                        if (engine.lastRtt != null)
+                          Text('${engine.lastRtt!.inMilliseconds} MS',
+                              style: T.label.copyWith(
+                                  color: engine.lastRtt!.inMilliseconds < 120
+                                      ? T.signal
+                                      : T.amber)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      attention > 0
+                          ? 'NEEDS\nYOUR CALL'
+                          : (sessions
+                                  .any((s) => s.status == AgentStatus.running)
+                              ? 'AGENTS\nWORKING'
+                              : 'ALL\nQUIET'),
+                      style: T.display(context, size: 44),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(children: [
+                      _NavChip(
+                        icon: Icons.desktop_windows_outlined,
+                        label: 'SCREEN',
+                        onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => ScreenViewer(engine: engine))),
+                      ),
+                      const SizedBox(width: 10),
+                      _NavChip(
+                        icon: Icons.terminal_rounded,
+                        label: 'TERMINAL',
+                        onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => TerminalPage(engine: engine))),
+                      ),
+                    ]),
+                    const SizedBox(height: 10),
+                  ],
+                ),
               ),
             ),
+            if (sessions.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('NO AGENTS\nYET',
+                          style: T.display(context, size: 34)
+                              .copyWith(color: T.inkFaint)),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Launch one below, or start claude / codex on $hostName through a Tether terminal — it shows up here automatically.',
+                        style: T.body,
+                      ),
+                      const SizedBox(height: 90),
+                    ],
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 6, 24, 110),
+                sliver: SliverList.builder(
+                  itemCount: sessions.length,
+                  itemBuilder: (_, i) =>
+                      _AgentCard(session: sessions[i], engine: engine),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavChip extends StatelessWidget {
+  const _NavChip(
+      {required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: T.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: T.line),
+        ),
+        child: Row(children: [
+          Icon(icon, size: 16, color: T.ink),
+          const SizedBox(width: 8),
+          Text(label,
+              style: T.label.copyWith(color: T.ink, letterSpacing: 1.6)),
+        ]),
+      ),
     );
   }
 }
@@ -141,33 +220,29 @@ class _AgentCard extends StatelessWidget {
   final AgentSessionInfo session;
   final RemoteEngine engine;
 
-  (Color, IconData, String) _statusStyle(BuildContext context) =>
-      switch (session.status) {
-        AgentStatus.running => (Colors.greenAccent, Icons.play_arrow, 'running'),
-        AgentStatus.waitingForApproval => (
-            Colors.amber,
-            Icons.pan_tool_outlined,
-            'needs approval'
-          ),
-        AgentStatus.idle => (Colors.blueGrey, Icons.pause, 'idle'),
-        AgentStatus.errored => (Colors.redAccent, Icons.error_outline, 'error'),
-        AgentStatus.exited => (Colors.grey, Icons.stop, 'exited'),
+  (Color, String) get _status => switch (session.status) {
+        AgentStatus.running => (T.signal, 'RUNNING'),
+        AgentStatus.waitingForApproval => (T.amber, 'NEEDS APPROVAL'),
+        AgentStatus.idle => (T.inkDim, 'IDLE'),
+        AgentStatus.errored => (T.danger, 'ERROR'),
+        AgentStatus.exited => (T.inkFaint, 'EXITED'),
       };
 
   @override
   Widget build(BuildContext context) {
-    final (color, icon, label) = _statusStyle(context);
+    final (color, label) = _status;
     final needsApproval = session.status == AgentStatus.waitingForApproval;
 
-    return Card(
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      shape: needsApproval
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: color, width: 1.5))
-          : null,
+      decoration: BoxDecoration(
+        color: T.surface,
+        borderRadius: T.br,
+        border: Border.all(
+            color: needsApproval ? color.withValues(alpha: 0.55) : T.line),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: T.br,
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(
@@ -175,77 +250,87 @@ class _AgentCard extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Icon(icon, color: color, size: 20),
-                  const SizedBox(width: 8),
                   Expanded(
-                    child: Text(session.title,
-                        style: Theme.of(context).textTheme.titleMedium),
+                      child: Text(session.title,
+                          style: T.bodyInk.copyWith(
+                              fontSize: 16, fontWeight: FontWeight.w600))),
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration:
+                        BoxDecoration(shape: BoxShape.circle, color: color),
                   ),
-                  Chip(
-                    label: Text(label),
-                    visualDensity: VisualDensity.compact,
-                    side: BorderSide(color: color.withValues(alpha: 0.6)),
-                  ),
+                  const SizedBox(width: 7),
+                  Text(label,
+                      style: T.label.copyWith(color: color, fontSize: 10)),
                 ],
               ),
+              const SizedBox(height: 4),
               Text(session.command,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(fontFamily: 'monospace')),
+                  style: T.mono.copyWith(fontSize: 12, color: T.inkDim)),
               if (needsApproval && session.pendingPrompt != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
+                    color: T.bg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: T.line),
                   ),
                   child: Text(
                     session.pendingPrompt!,
                     maxLines: 6,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    style: T.mono.copyWith(fontSize: 12, height: 1.5),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
-                    FilledButton.icon(
-                      icon: const Icon(Icons.check),
-                      label: const Text('Approve'),
-                      onPressed: () => engine.approve(session.id),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () => engine.approve(session.id),
+                        child: const Text('APPROVE',
+                            style: TextStyle(letterSpacing: 1.2)),
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () => engine.deny(session.id),
-                      child: const Text('Deny'),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => engine.deny(session.id),
+                        child: const Text('DENY',
+                            style: TextStyle(letterSpacing: 1.2)),
+                      ),
                     ),
                   ],
                 ),
               ] else ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     if (session.status == AgentStatus.running)
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.stop, size: 16),
-                        label: const Text('Interrupt'),
+                      OutlinedButton(
                         onPressed: () => engine.interrupt(session.id),
+                        child: const Text('INTERRUPT',
+                            style:
+                                TextStyle(letterSpacing: 1.2, fontSize: 12)),
                       ),
                     const Spacer(),
-                    IconButton(
-                      tooltip: 'Quick reply',
-                      icon: const Icon(Icons.reply),
+                    TextButton.icon(
+                      icon: const Icon(Icons.reply_rounded,
+                          size: 16, color: T.inkDim),
+                      label: Text('REPLY',
+                          style:
+                              T.label.copyWith(color: T.inkDim, fontSize: 10)),
                       onPressed: () => _quickReply(context),
                     ),
                   ],
@@ -263,10 +348,13 @@ class _AgentCard extends StatelessWidget {
     final text = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: T.surfaceRaised,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(
             bottom: MediaQuery.of(ctx).viewInsets.bottom,
-            left: 16, right: 16, top: 16),
+            left: 16,
+            right: 16,
+            top: 16),
         child: Row(
           children: [
             Expanded(
@@ -279,7 +367,7 @@ class _AgentCard extends StatelessWidget {
               ),
             ),
             IconButton(
-              icon: const Icon(Icons.send),
+              icon: const Icon(Icons.send_rounded),
               onPressed: () => Navigator.pop(ctx, controller.text),
             ),
           ],
