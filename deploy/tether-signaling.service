@@ -1,0 +1,30 @@
+# Tether blind signaling relay — systemd unit.
+# Relays only SDP/ICE introductions; can never see screen/terminal/input.
+# Footprint: ~5MB binary, <10MB RSS, ~0% CPU idle. MemoryMax is a hard cap.
+[Unit]
+Description=tether-signaling (WebRTC introduction relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/tether-signaling
+Environment=PORT=8787
+Restart=always
+RestartSec=3
+
+# Least privilege — no shell, no home, read-only OS view.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+MemoryMax=64M
+CPUQuota=20%
+
+[Install]
+WantedBy=multi-user.target
