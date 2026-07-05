@@ -59,7 +59,7 @@ class _RootState extends State<_Root> {
 
   Future<void> _init() async {
     final prefs = await SharedPreferences.getInstance();
-    final done = prefs.getBool('tether.onboarded.v1') ?? false;
+    final done = prefs.getBool('tether.onboarded.v2') ?? false;
     if (isHostPlatform) {
       final engine = HostEngine(signalingUrl: Uri.parse(signalingUrl));
       await engine.start();
@@ -70,7 +70,7 @@ class _RootState extends State<_Root> {
 
   Future<void> _finishOnboarding() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('tether.onboarded.v1', true);
+    await prefs.setBool('tether.onboarded.v2', true);
     setState(() => _showOnboarding = false);
   }
 
