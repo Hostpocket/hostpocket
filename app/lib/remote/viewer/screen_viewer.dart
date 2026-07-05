@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../core/protocol.dart';
 import '../remote_engine.dart';
 
 /// Full remote-desktop view: the host's hardware-encoded video track with a
-/// trackpad-style input layer on top.
+/// direct-touch input layer on top.
 ///
-/// Input model (phones are small, screens are big):
-///  - one-finger drag moves a *virtual cursor* (relative, trackpad feel)
-///  - tap = left click at the cursor; long-press = right click
-///  - two-finger drag = scroll
-///  - keyboard button raises the soft keyboard; modifier bar for shortcuts
-/// Pointer-moves ride the unreliable `input` channel and never block video.
+/// Input model — DIRECT TOUCH (the real host cursor is the only cursor):
+///  - tap anywhere = move the real cursor there + left click
+///  - two quick taps = two clicks = an OS double-click (no gesture delay)
+///  - long-press = right click at that point
+///  - pinch = zoom into the video (essential: a Mac screen on a phone),
+///    two-finger drag pans while zoomed; `1x` button resets
+///  - mode pill switches what a one-finger drag does:
+///      MOUSE  — glide the real cursor (hover, precise positioning)
+///      SCROLL — scroll wheel
+///      DRAG   — press-move-release (move windows, select text)
+///  - keyboard bar: latching modifiers (⌘⌃⌥⇧) combine with typed keys,
+///    so ⌘C is: latch ⌘, type c.
+/// Pointer traffic rides the unreliable `input` channel; never blocks video.
 class ScreenViewer extends StatefulWidget {
   const ScreenViewer({super.key, required this.engine});
 
@@ -22,19 +30,34 @@ class ScreenViewer extends StatefulWidget {
   State<ScreenViewer> createState() => _ScreenViewerState();
 }
 
+enum _TouchMode { mouse, scroll, drag }
+
 class _ScreenViewerState extends State<ScreenViewer> {
   RemoteEngine get engine => widget.engine;
 
-  /// Virtual cursor in normalized [0,1] video coordinates.
-  double _cx = 0.5, _cy = 0.5;
+  // --- zoom/pan state -------------------------------------------------------
+  double _scale = 1.0;
+  Offset _offset = Offset.zero; // translation applied AFTER scaling
+  double _startScale = 1.0;
+  Offset _startOffset = Offset.zero;
+  Offset _startFocal = Offset.zero;
+  Size _viewSize = Size.zero;
 
-  /// Trackpad gain: finger movement -> cursor movement multiplier.
-  static const _gain = 1.4;
+  // --- input state ----------------------------------------------------------
+  _TouchMode _mode = _TouchMode.mouse;
+  bool _dragging = false; // DRAG mode: button currently held
+  Offset? _lastDragPoint;
 
+  // --- keyboard state -------------------------------------------------------
   final _keyboardFocus = FocusNode();
-  final _textController = TextEditingController();
+  final _textController = TextEditingController(text: _kSentinel);
   bool _keyboardVisible = false;
   final _activeModifiers = <String>{};
+  bool _shiftLatched = false;
+
+  /// Sentinel char kept in the hidden field so backspace is observable
+  /// (field text shrinking below the sentinel == backspace pressed).
+  static const _kSentinel = '​';
 
   @override
   void initState() {
@@ -52,148 +75,482 @@ class _ScreenViewerState extends State<ScreenViewer> {
     super.dispose();
   }
 
-  void _moveCursor(Offset delta, Size viewSize) {
-    setState(() {
-      _cx = (_cx + delta.dx * _gain / viewSize.width).clamp(0.0, 1.0);
-      _cy = (_cy + delta.dy * _gain / viewSize.height).clamp(0.0, 1.0);
-    });
-    engine.sendInput(InputMsg.pointerMove(_cx, _cy));
+  // ---------------------------------------------------------------------------
+  // Coordinate mapping: widget point -> normalized [0,1] video coordinates.
+  // The video is contain-fit inside the view, then scaled by _scale and
+  // shifted by _offset. Invert that chain.
+  // ---------------------------------------------------------------------------
+
+  Rect _fittedVideoRect() {
+    final vw = engine.renderer.videoWidth.toDouble();
+    final vh = engine.renderer.videoHeight.toDouble();
+    if (vw == 0 || vh == 0 || _viewSize == Size.zero) {
+      return Offset.zero & _viewSize;
+    }
+    final viewAspect = _viewSize.width / _viewSize.height;
+    final videoAspect = vw / vh;
+    double fw, fh;
+    if (videoAspect > viewAspect) {
+      fw = _viewSize.width;
+      fh = fw / videoAspect;
+    } else {
+      fh = _viewSize.height;
+      fw = fh * videoAspect;
+    }
+    return Rect.fromLTWH(
+        (_viewSize.width - fw) / 2, (_viewSize.height - fh) / 2, fw, fh);
   }
 
-  void _sendKey(String key) {
-    engine.sendInput(
-        InputMsg.key(key, modifiers: _activeModifiers.toList(), down: true));
-    engine.sendInput(
-        InputMsg.key(key, modifiers: _activeModifiers.toList(), down: false));
-    setState(() => _activeModifiers.clear());
+  /// Widget-space point -> normalized video coords, or null if outside video.
+  Offset? _toVideo(Offset p) {
+    final c = (p - _offset) / _scale; // undo zoom/pan -> content space
+    final r = _fittedVideoRect();
+    if (r.width == 0 || r.height == 0) return null;
+    final nx = (c.dx - r.left) / r.width;
+    final ny = (c.dy - r.top) / r.height;
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+    return Offset(nx, ny);
   }
+
+  void _clampOffset() {
+    if (_scale <= 1.0) {
+      _offset = Offset.zero;
+      return;
+    }
+    // Content is view-sized, scaled by _scale: keep it covering the view.
+    final maxX = 0.0;
+    final minX = _viewSize.width * (1 - _scale);
+    final maxY = 0.0;
+    final minY = _viewSize.height * (1 - _scale);
+    _offset = Offset(
+      _offset.dx.clamp(minX, maxX),
+      _offset.dy.clamp(minY, maxY),
+    );
+  }
+
+  void _resetZoom() => setState(() {
+        _scale = 1.0;
+        _offset = Offset.zero;
+      });
+
+  // ---------------------------------------------------------------------------
+  // Gestures
+  // ---------------------------------------------------------------------------
+
+  void _onScaleStart(ScaleStartDetails d) {
+    _startScale = _scale;
+    _startOffset = _offset;
+    _startFocal = d.localFocalPoint;
+    if (d.pointerCount == 1 && _mode == _TouchMode.drag) {
+      final v = _toVideo(d.localFocalPoint);
+      if (v != null) {
+        engine.sendInput(InputMsg.pointerButton(v.dx, v.dy, 0, down: true));
+        _dragging = true;
+        _lastDragPoint = d.localFocalPoint;
+        HapticFeedback.selectionClick();
+      }
+    }
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (d.pointerCount >= 2) {
+      // Pinch zoom + pan, focal-anchored (Photos-app feel).
+      setState(() {
+        final newScale = (_startScale * d.scale).clamp(1.0, 6.0);
+        // Content point under the starting focal:
+        final anchor = (_startFocal - _startOffset) / _startScale;
+        _offset = d.localFocalPoint - anchor * newScale;
+        _scale = newScale;
+        _clampOffset();
+      });
+      return;
+    }
+    // One finger:
+    switch (_mode) {
+      case _TouchMode.mouse:
+        final v = _toVideo(d.localFocalPoint);
+        if (v != null) engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
+      case _TouchMode.scroll:
+        engine.sendInput(InputMsg.scroll(
+            -d.focalPointDelta.dx / 8, -d.focalPointDelta.dy / 8));
+      case _TouchMode.drag:
+        if (_dragging) {
+          final v = _toVideo(d.localFocalPoint);
+          if (v != null) engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
+          _lastDragPoint = d.localFocalPoint;
+        }
+    }
+  }
+
+  void _onScaleEnd(ScaleEndDetails d) {
+    if (_dragging) {
+      final v =
+          _lastDragPoint != null ? _toVideo(_lastDragPoint!) : null;
+      engine.sendInput(InputMsg.pointerButton(
+          v?.dx ?? 0.5, v?.dy ?? 0.5, 0, down: false));
+      _dragging = false;
+      _lastDragPoint = null;
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  void _onTapUp(TapUpDetails d) {
+    final v = _toVideo(d.localPosition);
+    if (v == null) return;
+    engine.sendInput(InputMsg.tap(v.dx, v.dy));
+    HapticFeedback.lightImpact();
+  }
+
+  void _onLongPressStart(LongPressStartDetails d) {
+    final v = _toVideo(d.localPosition);
+    if (v == null) return;
+    engine.sendInput(InputMsg.tap(v.dx, v.dy, button: 2));
+    HapticFeedback.mediumImpact();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Keyboard
+  // ---------------------------------------------------------------------------
+
+  List<String> get _mods => [
+        ..._activeModifiers,
+        if (_shiftLatched) 'shift',
+      ];
+
+  void _sendKey(String key) {
+    final mods = _mods;
+    engine.sendInput(InputMsg.key(key, modifiers: mods, down: true));
+    engine.sendInput(InputMsg.key(key, modifiers: mods, down: false));
+    _releaseOneShotModifiers();
+  }
+
+  void _releaseOneShotModifiers() {
+    if (_activeModifiers.isNotEmpty || _shiftLatched) {
+      setState(() {
+        _activeModifiers.clear();
+        _shiftLatched = false;
+      });
+    }
+  }
+
+  void _onTyped(String value) {
+    // Diff against the sentinel to recover what the user actually did.
+    if (value.length < _kSentinel.length) {
+      // Backspace ate the sentinel.
+      _sendKey(PortableKey.backspace);
+    } else if (value.length > _kSentinel.length) {
+      final typed = value.substring(_kSentinel.length);
+      if (_mods.isNotEmpty) {
+        // Modifier combo: send each char as a key event (⌘C etc).
+        for (final ch in typed.characters) {
+          _sendKey(ch.toLowerCase());
+        }
+      } else {
+        engine.sendInput(InputMsg.text(typed));
+      }
+    }
+    _textController.value = const TextEditingValue(
+      text: _kSentinel,
+      selection: TextSelection.collapsed(offset: _kSentinel.length),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // UI
+  // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black54,
-        title: Text(
-          (engine.hostInfo?['name'] as String?) ?? 'Remote desktop',
-          style: const TextStyle(fontSize: 16),
-        ),
-        actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.tune),
-            onSelected: engine.setQuality,
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'auto', child: Text('Auto quality')),
-              PopupMenuItem(value: 'sharp', child: Text('Prioritize sharpness')),
-              PopupMenuItem(value: 'smooth', child: Text('Prioritize smoothness')),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.keyboard),
-            onPressed: () => setState(() => _keyboardVisible = !_keyboardVisible),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: LayoutBuilder(builder: (context, constraints) {
-              final viewSize =
-                  Size(constraints.maxWidth, constraints.maxHeight);
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                // Scale gesture subsumes pan and reports finger count:
-                // 1 finger = trackpad cursor, 2 fingers = scroll.
-                onScaleUpdate: (d) {
-                  if (d.pointerCount >= 2) {
-                    engine.sendInput(InputMsg.scroll(
-                        -d.focalPointDelta.dx / 12, -d.focalPointDelta.dy / 12));
-                  } else {
-                    _moveCursor(d.focalPointDelta, viewSize);
-                  }
-                },
-                onTap: () => engine.sendInput(InputMsg.tap(_cx, _cy)),
-                onDoubleTap: () {
-                  engine.sendInput(InputMsg.tap(_cx, _cy));
-                  engine.sendInput(InputMsg.tap(_cx, _cy));
-                },
-                onLongPress: () =>
-                    engine.sendInput(InputMsg.tap(_cx, _cy, button: 2)),
-                child: Stack(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Expanded(
+              child: LayoutBuilder(builder: (context, constraints) {
+                _viewSize = Size(constraints.maxWidth, constraints.maxHeight);
+                return Stack(
                   children: [
+                    // --- video, zoom/pan transformed --------------------------
                     Positioned.fill(
-                      child: engine.hasVideo
-                          ? RTCVideoView(
-                              engine.renderer,
-                              objectFit: RTCVideoViewObjectFit
-                                  .RTCVideoViewObjectFitContain,
-                            )
-                          : const Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  CircularProgressIndicator(),
-                                  SizedBox(height: 12),
-                                  Text('Waiting for the host screen…',
-                                      style: TextStyle(color: Colors.white70)),
-                                ],
-                              ),
-                            ),
-                    ),
-                    // Virtual cursor.
-                    Positioned(
-                      left: _cx * viewSize.width - 12,
-                      top: _cy * viewSize.height - 12,
-                      child: IgnorePointer(
-                        child: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2),
-                            color: Colors.white24,
-                            boxShadow: const [
-                              BoxShadow(color: Colors.black45, blurRadius: 6)
-                            ],
+                      child: ClipRect(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onScaleStart: _onScaleStart,
+                          onScaleUpdate: _onScaleUpdate,
+                          onScaleEnd: _onScaleEnd,
+                          onTapUp: _onTapUp,
+                          onLongPressStart: _onLongPressStart,
+                          child: Transform(
+                            transform:
+                                Matrix4.translationValues(
+                                        _offset.dx, _offset.dy, 0) *
+                                    Matrix4.diagonal3Values(
+                                        _scale, _scale, 1.0),
+                            child: engine.hasVideo
+                                ? RTCVideoView(
+                                    engine.renderer,
+                                    objectFit: RTCVideoViewObjectFit
+                                        .RTCVideoViewObjectFitContain,
+                                  )
+                                : _waiting(),
                           ),
                         ),
                       ),
                     ),
+                    // --- floating top bar -------------------------------------
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      right: 8,
+                      child: Row(
+                        children: [
+                          _glassButton(
+                            icon: Icons.arrow_back,
+                            onTap: () => Navigator.of(context).maybePop(),
+                          ),
+                          const Spacer(),
+                          if (_scale > 1.01)
+                            _glassChip(
+                              label: '${_scale.toStringAsFixed(1)}x',
+                              onTap: _resetZoom,
+                            ),
+                          const SizedBox(width: 8),
+                          _qualityMenu(),
+                        ],
+                      ),
+                    ),
+                    // --- floating bottom controls -----------------------------
+                    Positioned(
+                      bottom: 12,
+                      left: 0,
+                      right: 0,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _modePill(),
+                          const SizedBox(width: 12),
+                          _glassButton(
+                            icon: _keyboardVisible
+                                ? Icons.keyboard_hide
+                                : Icons.keyboard,
+                            onTap: () {
+                              setState(
+                                  () => _keyboardVisible = !_keyboardVisible);
+                              if (_keyboardVisible) {
+                                _keyboardFocus.requestFocus();
+                              } else {
+                                _keyboardFocus.unfocus();
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
-                ),
-              );
-            }),
-          ),
-          if (_keyboardVisible) _buildKeyboardBar(),
-        ],
+                );
+              }),
+            ),
+            if (_keyboardVisible) _keyboardBar(),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildKeyboardBar() {
-    Widget mod(String name, String label) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: FilterChip(
-            label: Text(label),
-            selected: _activeModifiers.contains(name),
-            visualDensity: VisualDensity.compact,
-            onSelected: (on) => setState(() {
-              on ? _activeModifiers.add(name) : _activeModifiers.remove(name);
-            }),
+  Widget _waiting() => const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(height: 16),
+            Text('WAITING FOR SCREEN',
+                style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    letterSpacing: 3,
+                    fontWeight: FontWeight.w600)),
+          ],
+        ),
+      );
+
+  // --- controls --------------------------------------------------------------
+
+  Widget _glass({required Widget child}) => Container(
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: child,
+      );
+
+  Widget _glassButton({required IconData icon, required VoidCallback onTap}) =>
+      _glass(
+        child: IconButton(
+          icon: Icon(icon, size: 20, color: Colors.white),
+          onPressed: onTap,
+        ),
+      );
+
+  Widget _glassChip({required String label, required VoidCallback onTap}) =>
+      _glass(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Text(label,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600)),
+          ),
+        ),
+      );
+
+  Widget _qualityMenu() => _glass(
+        child: PopupMenuButton<String>(
+          icon: const Icon(Icons.tune, size: 20, color: Colors.white),
+          color: const Color(0xFF16181D),
+          onSelected: (v) {
+            if (v.startsWith('display:')) {
+              engine.selectDisplay(v.substring('display:'.length));
+            } else {
+              engine.setQuality(v);
+            }
+          },
+          itemBuilder: (_) {
+            final displays =
+                (engine.hostInfo?['displays'] as List?) ?? const [];
+            return [
+              const PopupMenuItem(
+                  value: 'auto', child: Text('Auto quality')),
+              const PopupMenuItem(value: 'sharp', child: Text('Sharper text')),
+              const PopupMenuItem(value: 'smooth', child: Text('Smoother motion')),
+              if (displays.length > 1) const PopupMenuDivider(),
+              for (final d in displays)
+                PopupMenuItem(
+                  value: 'display:${d['id']}',
+                  child: Text('Screen: ${d['name'] ?? d['id']}'),
+                ),
+            ];
+          },
+        ),
+      );
+
+  Widget _modePill() {
+    Widget seg(_TouchMode m, String label) {
+      final selected = _mode == m;
+      return GestureDetector(
+        onTap: () {
+          setState(() => _mode = m);
+          HapticFeedback.selectionClick();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.black : Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return _glass(
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            seg(_TouchMode.mouse, 'MOUSE'),
+            seg(_TouchMode.scroll, 'SCROLL'),
+            seg(_TouchMode.drag, 'DRAG'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --- keyboard bar ------------------------------------------------------------
+
+  Widget _keyboardBar() {
+    Widget modChip(String name, String label) {
+      final active = name == 'shift'
+          ? _shiftLatched
+          : _activeModifiers.contains(name);
+      return GestureDetector(
+        onTap: () {
+          setState(() {
+            if (name == 'shift') {
+              _shiftLatched = !_shiftLatched;
+            } else if (!_activeModifiers.add(name)) {
+              _activeModifiers.remove(name);
+            }
+          });
+          HapticFeedback.selectionClick();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          margin: const EdgeInsets.only(right: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: active ? Colors.white : const Color(0xFF23262E),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  color: active ? Colors.black : Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600)),
+        ),
+      );
+    }
+
+    Widget keyChip(String key, String label, {IconData? icon}) =>
+        GestureDetector(
+          onTap: () {
+            _sendKey(key);
+            HapticFeedback.lightImpact();
+          },
+          child: Container(
+            margin: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: const Color(0xFF23262E),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: icon != null
+                ? Icon(icon, size: 16, color: Colors.white)
+                : Text(label,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
           ),
         );
 
-    Widget key(String name, IconData icon) => IconButton(
-          icon: Icon(icon, size: 18),
-          visualDensity: VisualDensity.compact,
-          onPressed: () => _sendKey(name),
-        );
-
-    return SafeArea(
-      top: false,
-      child: Container(
-        color: Colors.grey.shade900,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    return Container(
+      color: const Color(0xFF101318),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -201,41 +558,40 @@ class _ScreenViewerState extends State<ScreenViewer> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  mod('ctrl', 'ctrl'),
-                  mod('alt', 'alt'),
-                  mod('shift', 'shift'),
-                  mod('meta', 'cmd'),
-                  const SizedBox(width: 8),
-                  key(PortableKey.escape, Icons.close),
-                  key(PortableKey.tab, Icons.keyboard_tab),
-                  key(PortableKey.up, Icons.arrow_drop_up),
-                  key(PortableKey.down, Icons.arrow_drop_down),
-                  key(PortableKey.left, Icons.arrow_left),
-                  key(PortableKey.right, Icons.arrow_right),
-                  key(PortableKey.enter, Icons.keyboard_return),
+                  keyChip(PortableKey.escape, 'ESC'),
+                  keyChip(PortableKey.tab, 'TAB'),
+                  keyChip(PortableKey.enter, 'RET'),
+                  modChip('ctrl', 'CTRL'),
+                  modChip('alt', 'OPT'),
+                  modChip('meta', 'CMD'),
+                  modChip('shift', 'SHIFT'),
+                  keyChip(PortableKey.up, '', icon: Icons.arrow_upward),
+                  keyChip(PortableKey.down, '', icon: Icons.arrow_downward),
+                  keyChip(PortableKey.left, '', icon: Icons.arrow_back),
+                  keyChip(PortableKey.right, '', icon: Icons.arrow_forward),
                 ],
               ),
             ),
-            TextField(
-              controller: _textController,
-              focusNode: _keyboardFocus,
-              autofocus: true,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(
-                hintText: 'Type here — sent to the host',
-                hintStyle: TextStyle(color: Colors.white38),
-                isDense: true,
+            // Hidden capture field: keeps the soft keyboard up and lets us
+            // observe typing (incl. backspace via the sentinel).
+            SizedBox(
+              height: 1,
+              child: Opacity(
+                opacity: 0,
+                child: TextField(
+                  controller: _textController,
+                  focusNode: _keyboardFocus,
+                  autofocus: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.visiblePassword,
+                  onChanged: _onTyped,
+                  onSubmitted: (_) {
+                    _sendKey(PortableKey.enter);
+                    _keyboardFocus.requestFocus();
+                  },
+                ),
               ),
-              onChanged: (v) {
-                if (v.isNotEmpty) {
-                  engine.sendInput(InputMsg.text(v));
-                  _textController.clear();
-                }
-              },
-              onSubmitted: (_) {
-                _sendKey(PortableKey.enter);
-                _keyboardFocus.requestFocus();
-              },
             ),
           ],
         ),
