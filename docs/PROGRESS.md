@@ -1,5 +1,30 @@
 # Tether — build progress log
 
+## 2026-07-05 (evening) — session end state, NEXT AGENT START HERE
+
+Working now: full e2e (macOS host + iPhone) incl. redesigned UI/onboarding
+on both devices. Server URL is runtime-configurable (Connect → SERVER
+SETTINGS, pref tether.signaling_url).
+
+NEXT STEPS, owner-ordered:
+1. Port signaling relay to Cloudflare Workers + Durable Objects (free, no
+   card; owner has no card, no Fly/AWS options). Protocol in
+   signaling/src/lib.rs — rooms, join, opaque relay, peer-joined/left.
+   Owner creates free CF account; wrangler deploy. Apps: just set URL.
+   (AWS client-server deploy was aborted — client DevOps visibility.
+   deploy/ assets kept for reference. Fly needs a card — also dead.)
+2. Verify stop-sharing fix on hardware (Hotstar DRM black-screen test).
+3. Agent-status heuristics vs real Claude Code TUI output.
+4. Landing page in web/ (owner will supply a polished prompt; product
+   context blurb was written this session).
+5. Parked last: Android APK (flutter_pty :jni NDK pin), Windows build doc,
+   Phase 8.
+
+Build/run quickref: macOS host build + bundle dylib into
+Contents/Frameworks/tether_core.framework/tether_core (see PROGRESS above);
+iPhone: flutter run --release -d 00008150-0004442911B8401C
+--dart-define=TETHER_SIGNALING=ws://<mac-ip>:8787.
+
 ## 2026-07-05 (afternoon) — FIRST REAL E2E ✅ + hardware-driven fix round + redesign
 
 **E2E verified on real hardware (macOS host + iPhone 17 remote, personal
