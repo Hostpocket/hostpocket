@@ -12,10 +12,21 @@ import 'ui/tether_style.dart';
 
 /// Default signaling server. Override at build time:
 ///   flutter run --dart-define=TETHER_SIGNALING=wss://your-server/ws
-const signalingUrl = String.fromEnvironment(
+/// or at runtime in the app (stored in prefs, wins over the build default —
+/// distributed builds can point at any server without a rebuild).
+const defaultSignalingUrl = String.fromEnvironment(
   'TETHER_SIGNALING',
   defaultValue: 'ws://127.0.0.1:8787',
 );
+
+const kSignalingPrefKey = 'tether.signaling_url';
+
+Future<Uri> resolveSignalingUrl() async {
+  final prefs = await SharedPreferences.getInstance();
+  final saved = prefs.getString(kSignalingPrefKey);
+  return Uri.parse(
+      (saved != null && saved.trim().isNotEmpty) ? saved.trim() : defaultSignalingUrl);
+}
 
 bool get isHostPlatform =>
     !kIsWeb && (Platform.isMacOS || Platform.isWindows);
@@ -57,11 +68,15 @@ class _RootState extends State<_Root> {
     _init();
   }
 
+  Uri? _signaling;
+
   Future<void> _init() async {
     final prefs = await SharedPreferences.getInstance();
     final done = prefs.getBool('tether.onboarded.v2') ?? false;
+    final signaling = await resolveSignalingUrl();
+    _signaling = signaling;
     if (isHostPlatform) {
-      final engine = HostEngine(signalingUrl: Uri.parse(signalingUrl));
+      final engine = HostEngine(signalingUrl: signaling);
       await engine.start();
       _hostEngine = engine;
     }
@@ -85,7 +100,7 @@ class _RootState extends State<_Root> {
         ),
       false => isHostPlatform
           ? HostHomePage(engine: _hostEngine!)
-          : ConnectPage(signalingUrl: Uri.parse(signalingUrl)),
+          : ConnectPage(signalingUrl: _signaling!),
     };
   }
 }

@@ -20,13 +20,16 @@ class ConnectPage extends StatefulWidget {
 class _ConnectPageState extends State<ConnectPage> {
   final _hostId = TextEditingController();
   final _password = TextEditingController();
+  final _server = TextEditingController();
   RemoteEngine? _engine;
   bool _busy = false;
+  bool _showServer = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _server.text = widget.signalingUrl.toString();
     _restoreLastHost();
   }
 
@@ -36,13 +39,25 @@ class _ConnectPageState extends State<ConnectPage> {
     if (last != null && mounted) setState(() => _hostId.text = last);
   }
 
+  /// Effective signaling server: the editable field wins; persisted so
+  /// distributed builds can point anywhere without a rebuild.
+  Future<Uri> _effectiveServer() async {
+    final raw = _server.text.trim();
+    final prefs = await SharedPreferences.getInstance();
+    if (raw.isEmpty || raw == widget.signalingUrl.toString()) {
+      return widget.signalingUrl;
+    }
+    await prefs.setString('tether.signaling_url', raw);
+    return Uri.parse(raw);
+  }
+
   Future<void> _connect() async {
     setState(() {
       _busy = true;
       _error = null;
     });
     final engine = RemoteEngine(
-      signalingUrl: widget.signalingUrl,
+      signalingUrl: await _effectiveServer(),
       hostDeviceId: _hostId.text.trim().toUpperCase(),
       deviceName: Platform.localHostname,
     );
@@ -151,6 +166,26 @@ class _ConnectPageState extends State<ConnectPage> {
                   const SizedBox(height: 18),
                   Text(_error!, style: T.body.copyWith(color: T.danger)),
                 ],
+                const SizedBox(height: 22),
+                if (!_showServer)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => setState(() => _showServer = true),
+                      child: Text('SERVER SETTINGS',
+                          style: T.label.copyWith(color: T.inkFaint)),
+                    ),
+                  )
+                else
+                  TextField(
+                    controller: _server,
+                    style: T.mono.copyWith(fontSize: 13),
+                    decoration: const InputDecoration(
+                      labelText: 'Signaling server',
+                      helperText:
+                          'Only introduces your devices — never sees your data.',
+                    ),
+                  ),
               ],
             ),
           ),
