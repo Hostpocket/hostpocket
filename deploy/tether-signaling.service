@@ -10,6 +10,9 @@ Wants=network-online.target
 Type=simple
 ExecStart=/usr/local/bin/tether-signaling
 Environment=PORT=8787
+# Loopback only — public side is a reverse-proxy path (Apache /tether/ws).
+# The relay is invisible to the internet and to other machines.
+Environment=TETHER_BIND=127.0.0.1
 Restart=always
 RestartSec=3
 

@@ -37,7 +37,11 @@ class SignalingClient {
     String room,
     String role,
   ) async {
-    final ws = WebSocketChannel.connect(serverUrl.replace(path: '/ws'));
+    // Bare server URLs get the default /ws route; URLs that already carry a
+    // path (e.g. behind a reverse proxy: ws://host/tether/ws) keep it.
+    final hasPath = serverUrl.path.isNotEmpty && serverUrl.path != '/';
+    final ws = WebSocketChannel.connect(
+        hasPath ? serverUrl : serverUrl.replace(path: '/ws'));
     await ws.ready;
     final client = SignalingClient._(ws);
     client._send({'type': 'join', 'room': room, 'role': role});
