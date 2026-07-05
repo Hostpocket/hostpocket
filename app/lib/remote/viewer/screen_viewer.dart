@@ -8,16 +8,18 @@ import '../remote_engine.dart';
 /// Full remote-desktop view: the host's hardware-encoded video track with a
 /// direct-touch input layer on top.
 ///
-/// Input model — DIRECT TOUCH (the real host cursor is the only cursor):
-///  - tap anywhere = move the real cursor there + left click
+/// Input modes (pill at the bottom):
+///  - TOUCH (default) — the Mac behaves like a touchscreen. Tap = click right
+///    there; one-finger drag = scroll; long-press = right click. No cursor
+///    concept at all.
+///  - CURSOR — trackpad precision. One-finger glide moves a visible pointer
+///    (relative, with gain); tap anywhere clicks AT the pointer;
+///    long-press = right click at the pointer.
+///  - DRAG — press-move-release (move windows, select text).
+/// Always available:
+///  - pinch = zoom (a Mac screen on a phone needs it), two-finger drag pans
+///    while zoomed, `Nx` chip resets
 ///  - two quick taps = two clicks = an OS double-click (no gesture delay)
-///  - long-press = right click at that point
-///  - pinch = zoom into the video (essential: a Mac screen on a phone),
-///    two-finger drag pans while zoomed; `1x` button resets
-///  - mode pill switches what a one-finger drag does:
-///      MOUSE  — glide the real cursor (hover, precise positioning)
-///      SCROLL — scroll wheel
-///      DRAG   — press-move-release (move windows, select text)
 ///  - keyboard bar: latching modifiers (⌘⌃⌥⇧) combine with typed keys,
 ///    so ⌘C is: latch ⌘, type c.
 /// Pointer traffic rides the unreliable `input` channel; never blocks video.
@@ -30,7 +32,7 @@ class ScreenViewer extends StatefulWidget {
   State<ScreenViewer> createState() => _ScreenViewerState();
 }
 
-enum _TouchMode { mouse, scroll, drag }
+enum _TouchMode { touch, cursor, drag }
 
 class _ScreenViewerState extends State<ScreenViewer> {
   RemoteEngine get engine => widget.engine;
@@ -44,9 +46,14 @@ class _ScreenViewerState extends State<ScreenViewer> {
   Size _viewSize = Size.zero;
 
   // --- input state ----------------------------------------------------------
-  _TouchMode _mode = _TouchMode.mouse;
+  _TouchMode _mode = _TouchMode.touch;
   bool _dragging = false; // DRAG mode: button currently held
   Offset? _lastDragPoint;
+
+  /// CURSOR mode: tracked pointer position in normalized video coords.
+  /// Authoritative because every move we send is absolute.
+  Offset _cursor = const Offset(0.5, 0.5);
+  static const _cursorGain = 1.4;
 
   // --- keyboard state -------------------------------------------------------
   final _keyboardFocus = FocusNode();
@@ -167,12 +174,26 @@ class _ScreenViewerState extends State<ScreenViewer> {
     }
     // One finger:
     switch (_mode) {
-      case _TouchMode.mouse:
-        final v = _toVideo(d.localFocalPoint);
-        if (v != null) engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
-      case _TouchMode.scroll:
+      case _TouchMode.touch:
+        // Touchscreen semantics: dragging a finger scrolls the content
+        // (natural direction).
         engine.sendInput(InputMsg.scroll(
             -d.focalPointDelta.dx / 8, -d.focalPointDelta.dy / 8));
+      case _TouchMode.cursor:
+        // Trackpad glide with gain, relative to the zoomed video size.
+        final r = _fittedVideoRect();
+        if (r.width == 0 || r.height == 0) return;
+        setState(() {
+          _cursor = Offset(
+            (_cursor.dx +
+                    d.focalPointDelta.dx * _cursorGain / (r.width * _scale))
+                .clamp(0.0, 1.0),
+            (_cursor.dy +
+                    d.focalPointDelta.dy * _cursorGain / (r.height * _scale))
+                .clamp(0.0, 1.0),
+          );
+        });
+        engine.sendInput(InputMsg.pointerMove(_cursor.dx, _cursor.dy));
       case _TouchMode.drag:
         if (_dragging) {
           final v = _toVideo(d.localFocalPoint);
@@ -195,16 +216,25 @@ class _ScreenViewerState extends State<ScreenViewer> {
   }
 
   void _onTapUp(TapUpDetails d) {
-    final v = _toVideo(d.localPosition);
-    if (v == null) return;
-    engine.sendInput(InputMsg.tap(v.dx, v.dy));
+    if (_mode == _TouchMode.cursor) {
+      // Trackpad semantics: tap clicks wherever the pointer is.
+      engine.sendInput(InputMsg.tap(_cursor.dx, _cursor.dy));
+    } else {
+      final v = _toVideo(d.localPosition);
+      if (v == null) return;
+      engine.sendInput(InputMsg.tap(v.dx, v.dy));
+    }
     HapticFeedback.lightImpact();
   }
 
   void _onLongPressStart(LongPressStartDetails d) {
-    final v = _toVideo(d.localPosition);
-    if (v == null) return;
-    engine.sendInput(InputMsg.tap(v.dx, v.dy, button: 2));
+    if (_mode == _TouchMode.cursor) {
+      engine.sendInput(InputMsg.tap(_cursor.dx, _cursor.dy, button: 2));
+    } else {
+      final v = _toVideo(d.localPosition);
+      if (v == null) return;
+      engine.sendInput(InputMsg.tap(v.dx, v.dy, button: 2));
+    }
     HapticFeedback.mediumImpact();
   }
 
@@ -299,6 +329,36 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         ),
                       ),
                     ),
+                    // --- CURSOR-mode pointer dot ------------------------------
+                    if (_mode == _TouchMode.cursor && engine.hasVideo)
+                      Builder(builder: (_) {
+                        final r = _fittedVideoRect();
+                        final content = Offset(
+                          r.left + _cursor.dx * r.width,
+                          r.top + _cursor.dy * r.height,
+                        );
+                        final p = _offset + content * _scale;
+                        return Positioned(
+                          left: p.dx - 11,
+                          top: p.dy - 11,
+                          child: IgnorePointer(
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border:
+                                    Border.all(color: Colors.white, width: 2),
+                                color: Colors.white24,
+                                boxShadow: const [
+                                  BoxShadow(
+                                      color: Colors.black45, blurRadius: 6)
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
                     // --- floating top bar -------------------------------------
                     Positioned(
                       top: 8,
@@ -479,8 +539,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            seg(_TouchMode.mouse, 'MOUSE'),
-            seg(_TouchMode.scroll, 'SCROLL'),
+            seg(_TouchMode.touch, 'TOUCH'),
+            seg(_TouchMode.cursor, 'CURSOR'),
             seg(_TouchMode.drag, 'DRAG'),
           ],
         ),

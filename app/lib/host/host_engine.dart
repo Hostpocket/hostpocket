@@ -186,7 +186,7 @@ class HostEngine extends ChangeNotifier {
   /// Stop screen capture immediately (user-facing "Stop sharing" control and
   /// automatic teardown on disconnect). Terminal/agent channels stay alive.
   Future<void> stopSharing() async {
-    await screen.stop();
+    await screen.stop(pc: _peer?.pc);
     notifyListeners();
   }
 

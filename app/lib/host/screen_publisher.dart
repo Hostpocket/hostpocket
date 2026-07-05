@@ -82,9 +82,22 @@ class ScreenPublisher {
   /// host — Netflix/Hotstar render black frames while the screen is captured).
   bool get active => _stream != null;
 
-  Future<void> stop() async {
+  /// Fully end the capture session. [pc] (when the connection still exists)
+  /// lets us detach the sender first — replaceTrack(null) alone left the
+  /// native ScreenCaptureKit session running (observed: DRM apps stayed
+  /// black after "Stop sharing").
+  Future<void> stop({RTCPeerConnection? pc}) async {
     final s = _sender;
-    if (s != null) await s.replaceTrack(null);
+    if (s != null && pc != null) {
+      try {
+        await pc.removeTrack(s);
+      } catch (_) {/* connection may already be closed */}
+    } else if (s != null) {
+      try {
+        await s.replaceTrack(null);
+      } catch (_) {}
+    }
+    _sender = null;
     await _disposeStream(_stream);
     _stream = null;
   }

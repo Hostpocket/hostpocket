@@ -39,9 +39,13 @@ pub fn inject_pointer_button(
 }
 
 /// Full click (down+up) at a position.
+///
+/// Move and press are separated by short settle delays: posted back-to-back,
+/// the WindowServer delivers the click before it re-targets the new cursor
+/// position — observed on hardware as "first tap only places the cursor,
+/// second tap actually clicks".
 pub fn inject_tap(nx: f64, ny: f64, dx: i32, dy: i32, dw: i32, dh: i32, button: u8) -> Result<(), String> {
-    imp::pointer_button(nx, ny, dx, dy, dw, dh, button, true)?;
-    imp::pointer_button(nx, ny, dx, dy, dw, dh, button, false)
+    imp::tap(nx, ny, dx, dy, dw, dh, button)
 }
 
 /// Scroll by lines (positive dy scrolls down).
@@ -110,8 +114,22 @@ mod imp {
         with_enigo(|e| {
             e.move_mouse(to_abs(nx, dx, dw), to_abs(ny, dy, dh), Coordinate::Abs)
                 .map_err(|e| e.to_string())?;
+            // Let the WindowServer re-target before the button event lands.
+            std::thread::sleep(std::time::Duration::from_millis(15));
             let dir = if down { Direction::Press } else { Direction::Release };
             e.button(button_of(button), dir).map_err(|e| e.to_string())
+        })
+    }
+
+    /// Move + settle + click. See `inject_tap` for why the delays exist.
+    pub fn tap(nx: f64, ny: f64, dx: i32, dy: i32, dw: i32, dh: i32, button: u8) -> Result<(), String> {
+        with_enigo(|e| {
+            e.move_mouse(to_abs(nx, dx, dw), to_abs(ny, dy, dh), Coordinate::Abs)
+                .map_err(|e| e.to_string())?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            e.button(button_of(button), Direction::Press).map_err(|e| e.to_string())?;
+            std::thread::sleep(std::time::Duration::from_millis(12));
+            e.button(button_of(button), Direction::Release).map_err(|e| e.to_string())
         })
     }
 
@@ -193,6 +211,9 @@ mod imp {
         Err("input injection unsupported on this platform".into())
     }
     pub fn pointer_button(_: f64, _: f64, _: i32, _: i32, _: i32, _: i32, _: u8, _: bool) -> Result<(), String> {
+        Err("input injection unsupported on this platform".into())
+    }
+    pub fn tap(_: f64, _: f64, _: i32, _: i32, _: i32, _: i32, _: u8) -> Result<(), String> {
         Err("input injection unsupported on this platform".into())
     }
     pub fn scroll(_: f64, _: f64) -> Result<(), String> {
