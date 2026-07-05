@@ -87,7 +87,11 @@ class HostAuth {
       return HostAuthResult(ok: false);
     }
 
-    await peer.ready(Channels.control);
+    // Bounded: if ICE never comes up the channel never opens, and an
+    // un-timed await here once wedged the host's whole accept loop.
+    await peer
+        .ready(Channels.control)
+        .timeout(const Duration(seconds: 30));
     final nonce = MasterPassword.randomBytes(32);
     peer.send(
       Channels.control,
@@ -146,7 +150,9 @@ class RemoteAuth {
   /// Answers the host's challenge with [password]. Resolves with the final
   /// auth-result message (ok / pending approval / rejected).
   Future<Map<String, dynamic>> run(PeerSession peer, String password) async {
-    await peer.ready(Channels.control);
+    await peer
+        .ready(Channels.control)
+        .timeout(const Duration(seconds: 30));
     final challenge = await peer
         .on(Channels.control)
         .firstWhere((m) => m['t'] == 'auth-challenge')

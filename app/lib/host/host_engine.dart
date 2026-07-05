@@ -74,7 +74,12 @@ class HostEngine extends ChangeNotifier {
         await for (final msg in signal.messages) {
           if (!_running) break;
           if (msg['type'] == 'peer-joined') {
-            await _serveSession(signal);
+            // NEVER await here: a session that hangs (ICE that never comes
+            // up, auth that never answers) would block this loop and make
+            // the host deaf to every later reconnect attempt.
+            unawaited(_serveSession(signal).catchError((Object e) {
+              _setStatus('session error — waiting for remote');
+            }));
           }
         }
         serverOnline = false;
@@ -106,6 +111,9 @@ class HostEngine extends ChangeNotifier {
     _peer = peer;
 
     peer.connectionState.listen((st) {
+      // Shows up in /tmp/tether-host.log when launched from a terminal —
+      // the only visibility we have into release-build session churn.
+      debugPrint('[tether-host] pc state: $st');
       switch (st) {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
           // Recovered from a blip — cancel any pending teardown.
@@ -145,10 +153,21 @@ class HostEngine extends ChangeNotifier {
         });
       },
     );
-    final result = await auth.run(peer);
+    HostAuthResult result;
+    try {
+      result = await auth.run(peer);
+    } catch (_) {
+      // Timeout or channel death mid-handshake — reap this session so the
+      // next connect starts clean.
+      _setStatus('auth timed out — waiting for remote');
+      await peer.close();
+      if (_peer == peer) _peer = null;
+      return;
+    }
     if (!result.ok) {
       _setStatus('auth failed — waiting for remote');
       await peer.close();
+      if (_peer == peer) _peer = null;
       return;
     }
     connectedDeviceName = result.deviceName;
@@ -237,6 +256,7 @@ class HostEngine extends ChangeNotifier {
   }
 
   void _setStatus(String s) {
+    debugPrint('[tether-host] status: $s');
     status = s;
     notifyListeners();
   }
