@@ -226,8 +226,8 @@ class _OnboardingFlowState extends State<OnboardingFlow>
               child: SafeArea(
                 child: TextButton(
                   onPressed: widget.onDone,
-                  child: Text('SKIP',
-                      style: T.label.copyWith(color: T.inkFaint)),
+                  child:
+                      Text('SKIP', style: T.label.copyWith(color: T.inkFaint)),
                 ),
               ),
             ),
@@ -273,54 +273,65 @@ class _BeatView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 12, 28, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Scene floats above the words, deeper in the parallax stack.
-              ParallaxLayer(
-                controller: parallax,
-                depth: 0.5,
-                child: FloatingScene(
-                  animate: !reduced,
-                  child: SizedBox(
-                      height: 210, width: double.infinity, child: beat.scene),
-                ),
-              ),
-              const SizedBox(height: 30),
-              ParallaxLayer(
-                controller: parallax,
-                depth: 0.12,
+    return LayoutBuilder(builder: (context, viewport) {
+      return SingleChildScrollView(
+        // Beats normally fit; scrolling only kicks in when setup widgets
+        // (text fields, keyboards) push past the viewport — no 1px overflows.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: viewport.maxHeight),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(beat.eyebrow, style: T.label),
-                    const SizedBox(height: 12),
-                    Text(beat.title, style: T.display(context, size: 40)),
-                    const SizedBox(height: 14),
-                    Text(beat.body, style: T.body),
-                    const SizedBox(height: 26),
-                    if (beat.builder != null)
-                      beat.builder!(context, onNext)
-                    else
-                      FilledButton(
-                        onPressed: onNext,
-                        child: Text(beat.cta ?? 'NEXT',
-                            style: const TextStyle(letterSpacing: 1.5)),
+                    // Scene floats above the words, deeper in the parallax stack.
+                    ParallaxLayer(
+                      controller: parallax,
+                      depth: 0.5,
+                      child: FloatingScene(
+                        animate: !reduced,
+                        child: SizedBox(
+                            height: 210,
+                            width: double.infinity,
+                            child: beat.scene),
                       ),
+                    ),
+                    const SizedBox(height: 30),
+                    ParallaxLayer(
+                      controller: parallax,
+                      depth: 0.12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(beat.eyebrow, style: T.label),
+                          const SizedBox(height: 12),
+                          Text(beat.title, style: T.display(context, size: 40)),
+                          const SizedBox(height: 14),
+                          Text(beat.body, style: T.body),
+                          const SizedBox(height: 26),
+                          if (beat.builder != null)
+                            beat.builder!(context, onNext)
+                          else
+                            FilledButton(
+                              onPressed: onNext,
+                              child: Text(beat.cta ?? 'NEXT',
+                                  style: const TextStyle(letterSpacing: 1.5)),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
