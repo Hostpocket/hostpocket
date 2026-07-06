@@ -14,7 +14,7 @@ app/ios/.symlinks/
 app/macos/Pods/
 app/android/.gradle/
 app/android/local.properties
-app/lib/bridge/generated/
+# app/lib/bridge/generated/ — committed: CI builds need the frb bridge output
 
 # Web
 web/node_modules/
