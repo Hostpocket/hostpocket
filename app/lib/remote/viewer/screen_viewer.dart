@@ -377,6 +377,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
                               onTap: _resetZoom,
                             ),
                           const SizedBox(width: 8),
+                          _glassButton(
+                            icon: Icons.monitor,
+                            onTap: _showScreensSheet,
+                          ),
+                          const SizedBox(width: 8),
                           _qualityMenu(),
                         ],
                       ),
@@ -474,33 +479,186 @@ class _ScreenViewerState extends State<ScreenViewer> {
         ),
       );
 
+  /// Bottom sheet: pick which physical screen to stream, and flip between
+  /// virtual desktops (macOS Spaces / Windows desktops) on the host.
+  void _showScreensSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF16181D),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => AnimatedBuilder(
+        animation: engine,
+        builder: (_, __) {
+          final displays = engine.displays;
+          final currentId = engine.currentDisplayId;
+          final isWindows = engine.hostInfo?['os'] == 'windows';
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _sheetLabel('SCREENS'),
+                  const SizedBox(height: 4),
+                  if (displays.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text('No screen info from host yet',
+                          style:
+                              TextStyle(color: Colors.white38, fontSize: 13)),
+                    )
+                  else
+                    for (final d in displays)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        leading: Icon(
+                          (d['primary'] == true)
+                              ? Icons.laptop_mac
+                              : Icons.monitor,
+                          color: d['id'] == currentId
+                              ? Colors.white
+                              : Colors.white54,
+                          size: 22,
+                        ),
+                        title: Text(
+                          '${d['name'] ?? d['id']}',
+                          style: TextStyle(
+                            color: d['id'] == currentId
+                                ? Colors.white
+                                : Colors.white70,
+                            fontSize: 14,
+                            fontWeight: d['id'] == currentId
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                          ),
+                        ),
+                        trailing: d['id'] == currentId
+                            ? const Icon(Icons.check_circle,
+                                color: Colors.greenAccent, size: 20)
+                            : null,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          engine.selectDisplay(d['id'] as String);
+                        },
+                      ),
+                  const SizedBox(height: 12),
+                  _sheetLabel(isWindows ? 'DESKTOPS' : 'DESKTOPS · SPACES'),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _desktopButton(
+                          icon: Icons.chevron_left,
+                          label: 'PREVIOUS',
+                          onTap: () => engine.switchDesktop(next: false),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _desktopButton(
+                          icon: Icons.grid_view_rounded,
+                          label: isWindows ? 'TASK VIEW' : 'MISSION CONTROL',
+                          onTap: engine.missionControl,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _desktopButton(
+                          icon: Icons.chevron_right,
+                          label: 'NEXT',
+                          onTap: () => engine.switchDesktop(next: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    isWindows
+                        ? 'Sends Win+Ctrl+←/→ — switches the active virtual desktop.'
+                        : 'Sends ⌃←/⌃→ — switches Spaces on the screen that has keyboard focus.',
+                    style: const TextStyle(color: Colors.white38, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _sheetLabel(String text) => Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white54,
+          fontSize: 11,
+          letterSpacing: 2.5,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+
+  Widget _desktopButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) =>
+      Material(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: Colors.white, size: 20),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 9,
+                    letterSpacing: 1.2,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
   Widget _qualityMenu() => _glass(
         child: PopupMenuButton<String>(
           icon: const Icon(Icons.tune, size: 20, color: Colors.white),
           color: const Color(0xFF16181D),
-          onSelected: (v) {
-            if (v.startsWith('display:')) {
-              engine.selectDisplay(v.substring('display:'.length));
-            } else {
-              engine.setQuality(v);
-            }
-          },
-          itemBuilder: (_) {
-            final displays =
-                (engine.hostInfo?['displays'] as List?) ?? const [];
-            return [
-              const PopupMenuItem(
-                  value: 'auto', child: Text('Auto quality')),
-              const PopupMenuItem(value: 'sharp', child: Text('Sharper text')),
-              const PopupMenuItem(value: 'smooth', child: Text('Smoother motion')),
-              if (displays.length > 1) const PopupMenuDivider(),
-              for (final d in displays)
-                PopupMenuItem(
-                  value: 'display:${d['id']}',
-                  child: Text('Screen: ${d['name'] ?? d['id']}'),
-                ),
-            ];
-          },
+          onSelected: engine.setQuality,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'auto', child: Text('Auto quality')),
+            PopupMenuItem(value: 'sharp', child: Text('Sharper text')),
+            PopupMenuItem(value: 'smooth', child: Text('Smoother motion')),
+          ],
         ),
       );
 

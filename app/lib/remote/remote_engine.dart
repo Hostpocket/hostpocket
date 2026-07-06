@@ -72,6 +72,22 @@ class RemoteEngine extends ChangeNotifier {
   /// Host metadata (displays for the picker, etc.).
   Map<String, dynamic>? hostInfo;
 
+  /// Displays advertised by the host (empty until host-info arrives).
+  List<Map<String, dynamic>> get displays => [
+        for (final d in (hostInfo?['displays'] as List?) ?? const [])
+          (d as Map).cast<String, dynamic>(),
+      ];
+
+  /// Id of the display currently being streamed, per the host's last
+  /// host-info (updated optimistically the moment we request a switch).
+  String? get currentDisplayId {
+    final ds = displays;
+    for (final d in ds) {
+      if (d['current'] == true) return d['id'] as String?;
+    }
+    return ds.isNotEmpty ? ds.first['id'] as String? : null;
+  }
+
   /// Measured control-channel round trip.
   Duration? lastRtt;
   Timer? _pingTimer;
@@ -280,8 +296,45 @@ class RemoteEngine extends ChangeNotifier {
   // --- screen/input ------------------------------------------------------
 
   void sendInput(Map<String, dynamic> msg) => _peer?.send(Channels.input, msg);
-  void selectDisplay(String id) =>
-      _peer?.send(Channels.control, ControlMsg.selectDisplay(id));
+
+  void selectDisplay(String id) {
+    _peer?.send(Channels.control, ControlMsg.selectDisplay(id));
+    // Optimistic highlight — the host re-sends host-info once the switch
+    // lands, which confirms (or corrects) this.
+    final info = hostInfo;
+    if (info != null) {
+      hostInfo = {
+        ...info,
+        'displays': [
+          for (final d in displays) {...d, 'current': d['id'] == id},
+        ],
+      };
+      notifyListeners();
+    }
+  }
+
+  /// Switch macOS Spaces (virtual desktops) on the host by injecting the
+  /// system shortcut: ⌃← / ⌃→. Windows hosts use ⌘⌃← / ⌘⌃→ (Win+Ctrl+arrow —
+  /// 'meta' maps to the Windows key in the shim).
+  void switchDesktop({required bool next}) {
+    final os = hostInfo?['os'] as String?;
+    final mods = os == 'windows' ? ['meta', 'ctrl'] : ['ctrl'];
+    final key = next ? PortableKey.right : PortableKey.left;
+    sendInput(InputMsg.key(key, modifiers: mods, down: true));
+    sendInput(InputMsg.key(key, modifiers: mods, down: false));
+  }
+
+  /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).
+  void missionControl() {
+    final os = hostInfo?['os'] as String?;
+    if (os == 'windows') {
+      sendInput(InputMsg.key(PortableKey.tab, modifiers: ['meta'], down: true));
+      sendInput(InputMsg.key(PortableKey.tab, modifiers: ['meta'], down: false));
+    } else {
+      sendInput(InputMsg.key(PortableKey.up, modifiers: ['ctrl'], down: true));
+      sendInput(InputMsg.key(PortableKey.up, modifiers: ['ctrl'], down: false));
+    }
+  }
   void setQuality(String tier) =>
       _peer?.send(Channels.control, ControlMsg.quality(tier));
 

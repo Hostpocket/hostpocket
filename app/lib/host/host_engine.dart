@@ -194,17 +194,7 @@ class HostEngine extends ChangeNotifier {
       await screen.publish(peer.pc,
           source: sources.isNotEmpty ? sources.first : null);
       _syncInputDisplay(sources.isNotEmpty ? 0 : null);
-      peer.send(
-        Channels.control,
-        ControlMsg.hostInfo(
-          hostName: Platform.localHostname,
-          os: Platform.operatingSystem,
-          displays: [
-            for (final (i, s) in sources.indexed)
-              {'id': s.id, 'name': s.name, 'primary': i == 0},
-          ],
-        ),
-      );
+      await _sendHostInfo(peer);
     } catch (e) {
       // No capture permission yet — session still serves terminal + agents.
       _setStatus('connected (no screen permission): $e');
@@ -224,6 +214,8 @@ class HostEngine extends ChangeNotifier {
           if (source != null) {
             await screen.selectDisplay(peer.pc, source);
             _syncInputDisplay(sources.indexOf(source));
+            // Re-announce so the remote's picker highlights the live screen.
+            await _sendHostInfo(peer);
           }
         case 'quality':
           await screen.setQuality(msg['q'] as String? ?? 'auto');
@@ -232,6 +224,30 @@ class HostEngine extends ChangeNotifier {
               ControlMsg.pong(msg['seq'] as int, msg['ts'] as int));
       }
     });
+  }
+
+  /// Announce host metadata: name, OS, and the display list with the one
+  /// currently being captured flagged (`current`) so the remote picker can
+  /// highlight it.
+  Future<void> _sendHostInfo(PeerSession peer) async {
+    final sources = await screen.listScreens();
+    final currentId = screen.currentSource?.id;
+    peer.send(
+      Channels.control,
+      ControlMsg.hostInfo(
+        hostName: Platform.localHostname,
+        os: Platform.operatingSystem,
+        displays: [
+          for (final (i, s) in sources.indexed)
+            {
+              'id': s.id,
+              'name': s.name,
+              'primary': i == 0,
+              'current': currentId == null ? i == 0 : s.id == currentId,
+            },
+        ],
+      ),
+    );
   }
 
   /// The remote is truly gone (Failed/Closed, or Disconnected past the grace
