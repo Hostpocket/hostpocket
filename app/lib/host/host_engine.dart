@@ -94,21 +94,36 @@ class HostEngine extends ChangeNotifier {
 
   Future<void> _serveSession(SignalingClient signal) async {
     _setStatus('remote connecting…');
-    // One session at a time: a reconnecting phone joins as a NEW peer while
-    // the stale session still listens on the same signal stream — its
-    // out-of-state answers/offers crash the negotiation. Kill it first.
-    _disconnectGrace?.cancel();
-    _disconnectGrace = null;
-    final stale = _peer;
-    _peer = null;
-    if (stale != null) {
-      try {
-        await stale.close();
-      } catch (_) {}
-      await screen.stop();
+    // The remote fires its offer the moment it joins — often while we're
+    // still tearing down the previous session below. Capture everything
+    // from the first instant and replay it into the new session, or the
+    // offer is lost and the session dead-ends in an auth timeout.
+    final early = <Map<String, dynamic>>[];
+    final earlySub = signal.signals.listen(early.add);
+    try {
+      // One session at a time: a reconnecting phone joins as a NEW peer
+      // while the stale session still listens on the same signal stream —
+      // its out-of-state answers/offers crash the negotiation. Kill it.
+      _disconnectGrace?.cancel();
+      _disconnectGrace = null;
+      final stale = _peer;
+      _peer = null;
+      if (stale != null) {
+        try {
+          await stale.close();
+        } catch (_) {}
+        await screen.stop();
+      }
+      final peer = await PeerSession.asHost(signal, replay: early);
+      _peer = peer;
+      await earlySub.cancel();
+      await _runSession(signal, peer);
+    } finally {
+      unawaited(earlySub.cancel());
     }
-    final peer = await PeerSession.asHost(signal);
-    _peer = peer;
+  }
+
+  Future<void> _runSession(SignalingClient signal, PeerSession peer) async {
 
     peer.connectionState.listen((st) {
       // Shows up in /tmp/tether-host.log when launched from a terminal —

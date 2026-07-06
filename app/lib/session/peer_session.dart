@@ -83,11 +83,19 @@ class PeerSession {
   }
 
   /// Host side: waits for the remote's offer (delivered via [handleSignal]).
+  ///
+  /// [replay]: signals that arrived while this session was being set up
+  /// (the remote fires its offer immediately on joining; without replay the
+  /// offer lands in the gap before we subscribe and the session dead-ends).
   static Future<PeerSession> asHost(SignalingClient signal,
-      {List<Map<String, dynamic>> iceServers = const []}) async {
+      {List<Map<String, dynamic>> iceServers = const [],
+      List<Map<String, dynamic>> replay = const []}) async {
     final pc = await createPeerConnection(rtcConfig(extraIceServers: iceServers));
     final s = PeerSession._(pc, signal, isHost: true);
     s._wire();
+    for (final p in replay) {
+      s._signalChain = s._signalChain.then((_) => s._handleSignal(p));
+    }
     return s;
   }
 
