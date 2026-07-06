@@ -1,5 +1,27 @@
 # Tether — build progress log
 
+## 2026-07-07 — Screens & Desktops picker (multi-monitor + Spaces) ✅
+
+Owner request: from the phone's screen view, choose WHICH monitor to watch
+and switch between macOS Spaces (he runs multiple desktops per screen).
+- New monitor button in ScreenViewer top bar → bottom sheet: physical
+  screens list (live checkmark on the streamed one) + desktop controls
+  (prev / Mission Control / next).
+- Spaces switching = no protocol change: injects ⌃←/⌃→ (⌃↑ Mission
+  Control) through the existing input channel + enigo shim. Windows
+  hosts get Win+Ctrl+←/→ and Win+Tab automatically (host-info os field).
+- Host flags `current` display in host-info and re-announces after every
+  select-display so the picker stays in sync; remote updates optimistically.
+- Display entries removed from the quality menu (were buried there).
+- Caveat: ⌃← ⌃→ act on the screen with keyboard focus (macOS behavior);
+  sheet hint text says so. Multi-monitor input offsets still primary-only
+  (pre-existing, see HANDOFF "What is LEFT").
+- scripts/build-macos.sh: local release build mirroring CI (rust dylib →
+  framework bundling AFTER flutter build; cleans stale framework first —
+  the Info.plist gotcha from 07-05 is now scripted away).
+- Verified: cargo test pass, flutter analyze clean, macOS release built +
+  bundled + signed, iOS release install to owner's iPhone.
+
 ## 2026-07-05 (14:35) — SIGNALING LIVE ON INTERNET ✅
 
 Owner reversed the abort: deployed to his AWS box (52.66.24.29, Amazon

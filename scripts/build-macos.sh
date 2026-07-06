@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Local macOS release build — mirrors .github/workflows/release.yml (macos job).
+#
+# Why the dance: `flutter build macos` does NOT know about the Rust shim; the
+# tether_core.framework is bundled AFTER the Flutter build. A leftover
+# framework from a previous run makes the next Xcode build fail with
+# "did not contain an Info.plist", so we always start from a clean bundle.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SIGNALING="${TETHER_SIGNALING:-ws://52.66.24.29/tether/ws}"
+APP=app/build/macos/Build/Products/Release/tether.app
+FW="$APP/Contents/Frameworks/tether_core.framework"
+
+rm -rf "$APP"
+cargo build --release -p tether-core
+(cd app && flutter build macos --release --dart-define=TETHER_SIGNALING="$SIGNALING")
+
+mkdir -p "$FW/Resources"
+cp target/release/libtether_core.dylib "$FW/tether_core"
+cat > "$FW/Resources/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.tether.core</string><key>CFBundleName</key><string>tether_core</string><key>CFBundlePackageType</key><string>FMWK</string><key>CFBundleExecutable</key><string>tether_core</string></dict></plist>
+EOF
+codesign --force -s - "$FW"
+codesign --force --deep -s - "$APP"
+codesign --verify "$APP"
+echo "Built: $APP"
