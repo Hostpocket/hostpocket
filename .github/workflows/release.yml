@@ -1,0 +1,123 @@
+# Builds downloadable apps for every desktop/mobile platform we ship and
+# attaches them to the GitHub Release for the pushed tag.
+#
+# Trigger: push a tag like v0.1.0
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# Website download buttons use the stable "latest" URLs:
+#   https://github.com/ggaryaman12/tether/releases/latest/download/tether-macos.zip
+#   https://github.com/ggaryaman12/tether/releases/latest/download/tether-windows.zip
+#   https://github.com/ggaryaman12/tether/releases/latest/download/tether-android.apk
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+env:
+  TETHER_SIGNALING: ws://52.66.24.29/tether/ws
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build tether_core.dll
+        run: cargo build --release -p tether-core
+      - name: Build Flutter Windows app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release --dart-define=TETHER_SIGNALING=$env:TETHER_SIGNALING
+      - name: Bundle DLL + zip
+        shell: pwsh
+        run: |
+          $out = "app/build/windows/x64/runner/Release"
+          Copy-Item target/release/tether_core.dll $out/
+          Compress-Archive -Path "$out/*" -DestinationPath tether-windows.zip
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: tether-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tether-windows
+          path: tether-windows.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build libtether_core.dylib
+        run: cargo build --release -p tether-core
+      - name: Build Flutter macOS app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build macos --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
+      - name: Bundle framework, sign, zip
+        run: |
+          APP=app/build/macos/Build/Products/Release/tether.app
+          FW="$APP/Contents/Frameworks/tether_core.framework"
+          mkdir -p "$FW/Resources"
+          cp target/release/libtether_core.dylib "$FW/tether_core"
+          cat > "$FW/Resources/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.tether.core</string><key>CFBundleName</key><string>tether_core</string><key>CFBundlePackageType</key><string>FMWK</string><key>CFBundleExecutable</key><string>tether_core</string></dict></plist>
+          EOF
+          codesign --force -s - "$FW"
+          codesign --force --deep -s - "$APP"
+          codesign --verify "$APP"
+          ditto -c -k --keepParent "$APP" tether-macos.zip
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: tether-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tether-macos
+          path: tether-macos.zip
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
+      - name: Rename artifact
+        run: cp app/build/app/outputs/flutter-apk/app-release.apk tether-android.apk
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: tether-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tether-android
+          path: tether-android.apk

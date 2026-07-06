@@ -3,11 +3,33 @@ import type { FormEvent } from 'react'
 import { useReveal } from '../lib/useReveal'
 import { Eyebrow, Button } from '../components/ui'
 
+const RELEASE = 'https://github.com/ggaryaman12/tether/releases/latest/download'
+
 const PLATFORMS = [
-  { role: 'HOST', os: 'macOS', note: 'Runs beside your agents' },
-  { role: 'HOST', os: 'Windows', note: 'Runs beside your agents' },
-  { role: 'REMOTE', os: 'iPhone', note: 'Sideload-friendly' },
-  { role: 'REMOTE', os: 'Android', note: 'APK direct download' },
+  {
+    role: 'HOST',
+    os: 'macOS',
+    note: 'Runs beside your agents',
+    href: `${RELEASE}/tether-macos.zip`,
+  },
+  {
+    role: 'HOST',
+    os: 'Windows',
+    note: 'Runs beside your agents',
+    href: `${RELEASE}/tether-windows.zip`,
+  },
+  {
+    role: 'REMOTE',
+    os: 'iPhone',
+    note: 'TestFlight — coming soon',
+    href: 'https://github.com/ggaryaman12/tether#ios',
+  },
+  {
+    role: 'REMOTE',
+    os: 'Android',
+    note: 'APK direct download',
+    href: `${RELEASE}/tether-android.apk`,
+  },
 ]
 
 export function GetTether({ reducedMotion }: { reducedMotion: boolean }) {
@@ -48,7 +70,7 @@ export function GetTether({ reducedMotion }: { reducedMotion: boolean }) {
                 <a
                   key={p.os}
                   className="glass dl-card"
-                  href="https://github.com/tether"
+                  href={p.href}
                   target="_blank"
                   rel="noreferrer"
                   data-reveal
