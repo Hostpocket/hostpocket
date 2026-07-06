@@ -392,3 +392,53 @@
   font-family: var(--font-mono);
   letter-spacing: 0.08em;
 }
+
+/* ---------- Install guides (beat 6) ---------- */
+
+.guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  margin-top: 1.6rem;
+  width: 100%;
+}
+
+.guide-card {
+  padding: 1.5rem 1.6rem;
+  display: grid;
+  gap: 0.9rem;
+  align-content: start;
+  text-align: left;
+}
+
+.guide-card__head {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.guide-card__steps {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.55rem;
+  counter-reset: step;
+}
+
+.guide-card__steps li {
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--ink-dim);
+}
+
+.guide-card__steps li::marker {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--signal);
+}
+
+.guide-card__note {
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+  border-top: 1px solid var(--hairline-strong);
+  padding-top: 0.8rem;
+}

@@ -8,6 +8,7 @@ import { HadToBeThere } from './sections/HadToBeThere'
 import { StayTethered } from './sections/StayTethered'
 import { PrivateByConstruction } from './sections/PrivateByConstruction'
 import { GetTether } from './sections/GetTether'
+import { InstallGuides } from './sections/InstallGuides'
 import { Footer } from './sections/Footer'
 import { initSmoothScroll, initNarrativeDriver, initPointerParallax, ScrollTrigger } from './lib/scroll'
 import { usePrefersReducedMotion } from './lib/usePrefersReducedMotion'
@@ -50,6 +51,7 @@ export default function App() {
         <StayTethered reducedMotion={reducedMotion} />
         <PrivateByConstruction reducedMotion={reducedMotion} />
         <GetTether reducedMotion={reducedMotion} />
+        <InstallGuides reducedMotion={reducedMotion} />
         <Footer />
       </div>
     </>
