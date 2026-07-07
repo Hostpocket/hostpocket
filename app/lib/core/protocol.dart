@@ -233,6 +233,27 @@ abstract final class ControlMsg {
   /// host -> remote: a control-center action failed (surfaced as a toast).
   static Map<String, dynamic> ccError(String message) =>
       {'t': 'cc-error', 'msg': message};
+
+  /// remote -> host: lock the host's screen.
+  static Map<String, dynamic> ccLock() => {'t': 'cc-lock'};
+
+  /// remote -> host: media transport. k: 'playpause' | 'next' | 'prev'.
+  static Map<String, dynamic> ccMedia(String k) => {'t': 'cc-media', 'k': k};
+
+  /// remote -> host: screenshot the whole screen (saved on the host).
+  static Map<String, dynamic> ccScreenshot() => {'t': 'cc-shot'};
+
+  /// remote -> host: start/stop a screen recording (saved on the host).
+  static Map<String, dynamic> ccRecord(bool on) => {'t': 'cc-rec', 'on': on};
+
+  /// remote -> host: open a URL in the host's default browser.
+  static Map<String, dynamic> ccOpenUrl(String url) =>
+      {'t': 'cc-url', 'u': url};
+
+  /// host -> remote: a cc action succeeded with something worth showing
+  /// (e.g. "Screenshot saved to Desktop").
+  static Map<String, dynamic> ccNotice(String message) =>
+      {'t': 'cc-notice', 'msg': message};
 }
 
 // ---------------------------------------------------------------------------

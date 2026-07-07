@@ -195,6 +195,10 @@ mod imp {
             "end" => Key::End,
             "pageup" => Key::PageUp,
             "pagedown" => Key::PageDown,
+            // Media keys (system-wide: whatever player owns Now Playing).
+            "playpause" => Key::MediaPlayPause,
+            "medianext" => Key::MediaNextTrack,
+            "mediaprev" => Key::MediaPrevTrack,
             single if single.chars().count() == 1 => {
                 Key::Unicode(single.chars().next().unwrap())
             }

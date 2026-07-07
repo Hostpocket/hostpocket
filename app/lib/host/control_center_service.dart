@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../bridge/input_shim.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
 
@@ -47,8 +48,18 @@ const kCcApps = <CcApp>[
 ///    SendKeys volume keys, WMI brightness (laptops only), rasdial VPN,
 ///    `start` for apps. Wi-Fi toggle needs admin — surfaced as an error.
 class ControlCenterService {
+  ControlCenterService(this.shim);
+
+  /// Shared with InputSink: media keys go through enigo (NX system keys on
+  /// macOS reach whatever player owns Now Playing — Spotify, Music, YouTube).
+  final InputShim shim;
+
   /// Apps found on this machine (probed once, `open -Ra` on macOS).
   List<CcApp>? _installed;
+
+  /// Live `screencapture -v` process while recording (macOS).
+  Process? _recorder;
+  String? _recorderPath;
 
   void bind(PeerSession peer) {
     peer.on(Channels.control).listen((msg) async {
@@ -74,6 +85,20 @@ class ControlCenterService {
           case 'cc-app':
             await _appAction(msg['id'] as String, msg['a'] as String);
             peer.send(Channels.control, await _snapshot());
+          case 'cc-lock':
+            await _lock();
+          case 'cc-media':
+            await _media(msg['k'] as String);
+          case 'cc-shot':
+            final path = await _screenshot();
+            peer.send(Channels.control,
+                ControlMsg.ccNotice('Screenshot saved: $path'));
+          case 'cc-rec':
+            final notice = await _record(on: msg['on'] == true);
+            peer.send(Channels.control, ControlMsg.ccNotice(notice));
+            peer.send(Channels.control, await _snapshot());
+          case 'cc-url':
+            await _openUrl(msg['u'] as String);
         }
       } catch (e) {
         peer.send(Channels.control, ControlMsg.ccError('$e'));
@@ -91,7 +116,7 @@ class ControlCenterService {
       wifiOn: await _wifiOn(),
       vpns: await _vpns(),
       apps: await _apps(),
-    );
+    )..['recording'] = _recorder != null;
   }
 
   Future<List<CcApp>> _installedApps() async {
@@ -318,6 +343,100 @@ class ControlCenterService {
         case 'quit':
           await Process.run('taskkill', ['/im', '$exe.exe']);
       }
+    }
+  }
+
+  // --- lock / media / capture / URLs -----------------------------------------
+
+  Future<void> _lock() async {
+    if (Platform.isMacOS) {
+      // CGSession is gone on modern macOS; the system lock shortcut ⌃⌘Q via
+      // System Events is the supported path (host has Accessibility).
+      await Process.run('osascript', [
+        '-e',
+        'tell application "System Events" to keystroke "q" using {control down, command down}',
+      ]);
+    } else if (Platform.isWindows) {
+      await Process.run('rundll32.exe', ['user32.dll,LockWorkStation']);
+    }
+  }
+
+  Future<void> _media(String k) async {
+    final key = switch (k) {
+      'next' => 'medianext',
+      'prev' => 'mediaprev',
+      _ => 'playpause',
+    };
+    await shim.key(key, const [], down: true);
+    await shim.key(key, const [], down: false);
+  }
+
+  String _desktopPath(String name) {
+    final home = Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'] ??
+        '.';
+    return '$home${Platform.pathSeparator}Desktop${Platform.pathSeparator}$name';
+  }
+
+  String _stamp() => DateTime.now()
+      .toIso8601String()
+      .replaceAll(':', '-')
+      .split('.')
+      .first;
+
+  Future<String> _screenshot() async {
+    if (Platform.isMacOS) {
+      final path = _desktopPath('tether-shot-${_stamp()}.png');
+      final r = await Process.run('screencapture', ['-x', path]);
+      if (r.exitCode != 0) throw (r.stderr as String).trim();
+      return path;
+    }
+    if (Platform.isWindows) {
+      final path = _desktopPath('tether-shot-${_stamp()}.png');
+      await _ps(
+          'Add-Type -AssemblyName System.Windows.Forms,System.Drawing; '
+          r'$b=[System.Windows.Forms.SystemInformation]::VirtualScreen; '
+          r'$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; '
+          r'$g=[System.Drawing.Graphics]::FromImage($bmp); '
+          r'$g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); '
+          "\$bmp.Save('$path')");
+      return path;
+    }
+    throw 'unsupported platform';
+  }
+
+  Future<String> _record({required bool on}) async {
+    if (!Platform.isMacOS) {
+      throw 'screen recording from the phone is macOS-only for now';
+    }
+    if (on) {
+      if (_recorder != null) return 'Already recording';
+      final path = _desktopPath('tether-rec-${_stamp()}.mov');
+      // screencapture -v records until SIGINT; -x mutes the shutter sound.
+      _recorder = await Process.start('screencapture', ['-v', '-x', path]);
+      _recorderPath = path;
+      return 'Recording started';
+    }
+    final rec = _recorder;
+    if (rec == null) return 'Not recording';
+    rec.kill(ProcessSignal.sigint); // graceful: finalizes the .mov
+    _recorder = null;
+    final path = _recorderPath;
+    _recorderPath = null;
+    return 'Recording saved: $path';
+  }
+
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    // Host executes remote-supplied strings — never let this become a
+    // command-injection or file:// hole. Browsers only.
+    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) {
+      throw 'only http/https URLs can be opened';
+    }
+    if (Platform.isMacOS) {
+      await Process.run('open', [uri.toString()]);
+    } else if (Platform.isWindows) {
+      await Process.run('cmd', ['/c', 'start', '', uri.toString()]);
     }
   }
 

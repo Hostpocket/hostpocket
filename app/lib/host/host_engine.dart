@@ -40,8 +40,9 @@ class HostEngine extends ChangeNotifier {
   final terminals = TerminalService();
   late final AgentService agents = AgentService(terminals);
   final screen = ScreenPublisher();
-  final controlCenter = ControlCenterService();
   late final InputSink inputSink = InputSink(createInputShim());
+  late final ControlCenterService controlCenter =
+      ControlCenterService(inputSink.shim);
 
   SignalingClient? _signal;
   PeerSession? _peer;

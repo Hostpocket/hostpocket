@@ -94,6 +94,9 @@ class RemoteEngine extends ChangeNotifier {
   /// Last control-center error (one-shot; UI shows it as a toast and clears).
   String? ccError;
 
+  /// Last control-center success notice (one-shot, e.g. "Screenshot saved").
+  String? ccNotice;
+
   /// Measured control-channel round trip.
   Duration? lastRtt;
   Timer? _pingTimer;
@@ -247,6 +250,9 @@ class RemoteEngine extends ChangeNotifier {
         case 'cc-error':
           ccError = msg['msg'] as String?;
           notifyListeners();
+        case 'cc-notice':
+          ccNotice = msg['msg'] as String?;
+          notifyListeners();
         case 'pong':
           final sent = msg['ts'] as int;
           lastRtt = Duration(
@@ -355,6 +361,16 @@ class RemoteEngine extends ChangeNotifier {
     ccError = null;
     notifyListeners();
   }
+
+  void ccLock() => _peer?.send(Channels.control, ControlMsg.ccLock());
+  void ccMedia(String k) =>
+      _peer?.send(Channels.control, ControlMsg.ccMedia(k));
+  void ccScreenshot() =>
+      _peer?.send(Channels.control, ControlMsg.ccScreenshot());
+  void ccRecord(bool on) =>
+      _peer?.send(Channels.control, ControlMsg.ccRecord(on));
+  void ccOpenUrl(String url) =>
+      _peer?.send(Channels.control, ControlMsg.ccOpenUrl(url));
 
   /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).
   void missionControl() {
