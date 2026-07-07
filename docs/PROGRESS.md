@@ -1,5 +1,43 @@
 # Tether — build progress log
 
+## 2026-07-07 (later) — Control Center + QR pairing ✅
+
+Owner request: iOS-style control center for the HOST machine, driven from
+the phone, plus QR pairing.
+
+**Control Center** (new CONTROL chip on dashboard):
+- Volume slider + mute, brightness stepper (System Events key codes 144/145
+  — no public absolute-brightness CLI on macOS), Wi-Fi toggle
+  (networksetup), VPN connect/disconnect (scutil --nc; picks up L2TP +
+  Tailscale style configs), 10-app launcher grid with live running dots:
+  tap = open, double-tap = hide, hold = quit.
+- Curated app list in host/control_center_service.dart `kCcApps` (VS Code,
+  Chrome, Warp, Compass, WhatsApp, Safari, Finder, Terminal, Arc, Notes) —
+  host probes `open -Ra` so only installed apps reach the phone. NOTE:
+  VS Code's System Events process name is "Code", handled via processName.
+- Host service shells out only (no new native code / entitlements).
+  All macOS command paths probed live on owner's machine before wiring.
+- Windows backends written (PowerShell SendKeys volume, WMI brightness,
+  rasdial VPN, tasklist/taskkill, user32 minimize) but UNTESTED — no
+  Windows hardware this session. Wi-Fi toggle needs admin: surfaced as
+  cc-error toast. Treat as experimental until run on a real PC.
+- Protocol: cc-get/cc-state/cc-volume/cc-mute/cc-brightness/cc-wifi/
+  cc-vpn/cc-app/cc-error on the control channel; snapshot re-sent after
+  every action; phone polls every 4s while the panel is open.
+
+**QR pairing:**
+- Host "Pair a phone" card → QR button → tether://pair?v=1&id=…&s=…
+  (qr_flutter). Master password deliberately NOT in the payload.
+- Phone: scan icon in the Computer ID field (mobile_scanner) fills ID +
+  server; also tolerates a bare-device-ID QR. iOS camera usage string in
+  Info.plist.
+
+Verified: flutter analyze clean; macOS release built via
+scripts/build-macos.sh and relaunched; iOS release installed on owner's
+iPhone. The underlying macOS shell commands were each exercised directly
+on the owner's MacBook; phone → host end-to-end for the new panel and QR
+scan awaits the owner's hands-on test.
+
 ## 2026-07-07 — Screens & Desktops picker (multi-monitor + Spaces) ✅
 
 Owner request: from the phone's screen view, choose WHICH monitor to watch
