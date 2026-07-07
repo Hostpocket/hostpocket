@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/protocol.dart';
 import '../../ui/tether_style.dart';
+import '../control/control_center_page.dart';
 import '../remote_engine.dart';
 import '../terminal/terminal_page.dart';
 import '../viewer/screen_viewer.dart';
@@ -168,6 +169,16 @@ class _AgentDashboardState extends State<AgentDashboard> {
                             context,
                             MaterialPageRoute(
                                 builder: (_) => TerminalPage(engine: engine))),
+                      ),
+                      const SizedBox(width: 10),
+                      _NavChip(
+                        icon: Icons.tune_rounded,
+                        label: 'CONTROL',
+                        onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) =>
+                                    ControlCenterPage(engine: engine))),
                       ),
                     ]),
                     const SizedBox(height: 10),

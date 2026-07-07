@@ -12,6 +12,7 @@ import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_service.dart';
+import 'control_center_service.dart';
 import 'input_sink.dart';
 import 'screen_publisher.dart';
 import 'terminal_service.dart';
@@ -39,6 +40,7 @@ class HostEngine extends ChangeNotifier {
   final terminals = TerminalService();
   late final AgentService agents = AgentService(terminals);
   final screen = ScreenPublisher();
+  final controlCenter = ControlCenterService();
   late final InputSink inputSink = InputSink(createInputShim());
 
   SignalingClient? _signal;
@@ -204,6 +206,7 @@ class HostEngine extends ChangeNotifier {
     inputSink.bind(peer);
     terminals.bind(peer);
     agents.bind(peer);
+    controlCenter.bind(peer);
 
     // Control odds and ends.
     peer.on(Channels.control).listen((msg) async {

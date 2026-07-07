@@ -88,6 +88,12 @@ class RemoteEngine extends ChangeNotifier {
     return ds.isNotEmpty ? ds.first['id'] as String? : null;
   }
 
+  /// Latest control-center snapshot from the host (null until first cc-get).
+  Map<String, dynamic>? ccState;
+
+  /// Last control-center error (one-shot; UI shows it as a toast and clears).
+  String? ccError;
+
   /// Measured control-channel round trip.
   Duration? lastRtt;
   Timer? _pingTimer;
@@ -235,6 +241,12 @@ class RemoteEngine extends ChangeNotifier {
         case 'host-info':
           hostInfo = msg;
           notifyListeners();
+        case 'cc-state':
+          ccState = msg;
+          notifyListeners();
+        case 'cc-error':
+          ccError = msg['msg'] as String?;
+          notifyListeners();
         case 'pong':
           final sent = msg['ts'] as int;
           lastRtt = Duration(
@@ -322,6 +334,26 @@ class RemoteEngine extends ChangeNotifier {
     final key = next ? PortableKey.right : PortableKey.left;
     sendInput(InputMsg.key(key, modifiers: mods, down: true));
     sendInput(InputMsg.key(key, modifiers: mods, down: false));
+  }
+
+  // --- control center ------------------------------------------------------
+
+  void ccRefresh() => _peer?.send(Channels.control, ControlMsg.ccGet());
+  void ccSetVolume(int v) =>
+      _peer?.send(Channels.control, ControlMsg.ccVolume(v));
+  void ccSetMuted(bool m) =>
+      _peer?.send(Channels.control, ControlMsg.ccMute(m));
+  void ccBrightness({required bool up}) =>
+      _peer?.send(Channels.control, ControlMsg.ccBrightness(up: up));
+  void ccSetWifi(bool on) =>
+      _peer?.send(Channels.control, ControlMsg.ccWifi(on));
+  void ccSetVpn(String name, bool on) =>
+      _peer?.send(Channels.control, ControlMsg.ccVpn(name, on));
+  void ccApp(String id, String action) =>
+      _peer?.send(Channels.control, ControlMsg.ccApp(id, action));
+  void ccClearError() {
+    ccError = null;
+    notifyListeners();
   }
 
   /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).

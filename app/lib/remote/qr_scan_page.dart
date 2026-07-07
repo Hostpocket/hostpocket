@@ -1,0 +1,95 @@
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../ui/tether_style.dart';
+
+/// A parsed `tether://pair` QR payload.
+class PairPayload {
+  const PairPayload({required this.hostId, this.signalingUrl});
+
+  final String hostId;
+  final String? signalingUrl;
+
+  /// Accepts `tether://pair?v=1&id=THR-XXXX-XXXX&s=<url-encoded ws url>`.
+  /// Also tolerates a bare device ID (someone QR-encoding just the ID).
+  static PairPayload? parse(String raw) {
+    final text = raw.trim();
+    final uri = Uri.tryParse(text);
+    if (uri != null && uri.scheme == 'tether' && uri.host == 'pair') {
+      final id = uri.queryParameters['id'];
+      if (id == null || id.isEmpty) return null;
+      return PairPayload(
+        hostId: id.toUpperCase(),
+        signalingUrl: uri.queryParameters['s'],
+      );
+    }
+    // Bare ID fallback: looks like THR-XXXX-XXXX.
+    if (RegExp(r'^[A-Za-z0-9]{2,4}(-[A-Za-z0-9]{3,6}){1,3}$').hasMatch(text)) {
+      return PairPayload(hostId: text.toUpperCase());
+    }
+    return null;
+  }
+}
+
+/// Full-screen camera scanner for the host's pairing QR.
+/// Pops with a [PairPayload] on success.
+class QrScanPage extends StatefulWidget {
+  const QrScanPage({super.key});
+
+  @override
+  State<QrScanPage> createState() => _QrScanPageState();
+}
+
+class _QrScanPageState extends State<QrScanPage> {
+  bool _done = false; // debounce: detector fires many times per second
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_done) return;
+    for (final barcode in capture.barcodes) {
+      final payload = PairPayload.parse(barcode.rawValue ?? '');
+      if (payload != null) {
+        _done = true;
+        Navigator.of(context).pop(payload);
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: const Text('SCAN PAIRING CODE', style: T.label),
+        centerTitle: false,
+      ),
+      body: Stack(
+        children: [
+          MobileScanner(onDetect: _onDetect),
+          // Viewfinder frame.
+          Center(
+            child: Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                border: Border.all(color: T.signal, width: 2),
+                borderRadius: BorderRadius.circular(24),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 48,
+            left: 0,
+            right: 0,
+            child: Text(
+              'Point at the QR code on your computer\n(Tether → Pair a phone → QR)',
+              textAlign: TextAlign.center,
+              style: T.body.copyWith(color: Colors.white70),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:qr_flutter/qr_flutter.dart';
+
 import '../core/auth.dart';
 import '../ui/tether_style.dart';
 import 'host_engine.dart';
@@ -67,6 +69,58 @@ class _HostHomePageState extends State<HostHomePage> {
     await engine.trust.setMasterVerifier(
         saltB64: base64Encode(salt), keyB64: base64Encode(key));
     setState(() {});
+  }
+
+  /// Pairing QR: device ID + signaling server. The master password is NOT in
+  /// the QR — anyone who can photograph the screen shouldn't get the secret.
+  void _showPairQr() {
+    final payload = Uri(
+      scheme: 'tether',
+      host: 'pair',
+      queryParameters: {
+        'v': '1',
+        'id': engine.identity.deviceId,
+        's': engine.signalingUrl.toString(),
+      },
+    ).toString();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: T.surface,
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('SCAN FROM YOUR PHONE', style: T.label),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: QrImageView(
+                  data: payload,
+                  version: QrVersions.auto,
+                  size: 220,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(engine.identity.deviceId,
+                  style: T.mono.copyWith(fontSize: 16, letterSpacing: 2)),
+              const SizedBox(height: 6),
+              Text('Fills the ID and server on the phone.\nYour master password is never in the QR.',
+                  textAlign: TextAlign.center, style: T.body),
+              const SizedBox(height: 12),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('DONE')),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   bool get _online => engine.connectedDeviceName != null;
@@ -145,6 +199,12 @@ class _HostHomePageState extends State<HostHomePage> {
                         content: Text('Device ID copied'),
                         duration: Duration(seconds: 1)));
                   },
+                ),
+                IconButton(
+                  tooltip: 'Show pairing QR',
+                  icon: const Icon(Icons.qr_code_2_rounded,
+                      size: 20, color: T.inkDim),
+                  onPressed: _showPairQr,
                 ),
               ],
             ),

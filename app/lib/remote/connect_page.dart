@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/tether_style.dart';
 import 'dashboard/agent_dashboard.dart';
+import 'qr_scan_page.dart';
 import 'remote_engine.dart';
 
 /// Remote mode entry: host device ID + master password -> Agent Dashboard.
@@ -78,6 +79,22 @@ class _ConnectPageState extends State<ConnectPage> {
     final prefs = await SharedPreferences.getInstance();
     final last = prefs.getString('tether.last_host');
     if (last != null && mounted) setState(() => _hostId.text = last);
+  }
+
+  /// Scan the host's pairing QR: fills the Computer ID (and signaling server
+  /// when the QR carries one). Password stays manual — it's the secret; the
+  /// QR only saves typing the public bits.
+  Future<void> _scanQr() async {
+    final payload = await Navigator.push<PairPayload>(
+        context, MaterialPageRoute(builder: (_) => const QrScanPage()));
+    if (payload == null || !mounted) return;
+    setState(() {
+      _hostId.text = payload.hostId;
+      final s = payload.signalingUrl;
+      if (s != null && s.isNotEmpty) _server.text = s;
+      _error = null;
+    });
+    _probeServer();
   }
 
   /// Effective signaling server: the editable field wins; persisted so
@@ -167,9 +184,15 @@ class _ConnectPageState extends State<ConnectPage> {
                   controller: _hostId,
                   textCapitalization: TextCapitalization.characters,
                   style: T.mono.copyWith(fontSize: 18),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Computer ID',
                     hintText: 'THR-XXXX-XXXX',
+                    suffixIcon: IconButton(
+                      tooltip: 'Scan QR on your computer',
+                      icon: const Icon(Icons.qr_code_scanner_rounded,
+                          color: T.inkDim),
+                      onPressed: _scanQr,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),

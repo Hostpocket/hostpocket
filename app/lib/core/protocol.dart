@@ -187,6 +187,52 @@ abstract final class ControlMsg {
 
   static Map<String, dynamic> pong(int seq, int sentAtMicros) =>
       {'t': 'pong', 'seq': seq, 'ts': sentAtMicros};
+
+  // --- control center (remote-controlled host system settings + apps) ---
+
+  /// remote -> host: request a fresh control-center snapshot.
+  static Map<String, dynamic> ccGet() => {'t': 'cc-get'};
+
+  /// host -> remote: full control-center state.
+  /// apps: [{id, name, installed, running}], vpns: [{name, connected}]
+  static Map<String, dynamic> ccState({
+    required int volume, // 0-100, -1 if unknown
+    required bool muted,
+    required bool wifiOn,
+    required List<Map<String, dynamic>> vpns,
+    required List<Map<String, dynamic>> apps,
+  }) =>
+      {
+        't': 'cc-state',
+        'volume': volume,
+        'muted': muted,
+        'wifi': wifiOn,
+        'vpns': vpns,
+        'apps': apps,
+      };
+
+  /// remote -> host: set absolute output volume (0-100).
+  static Map<String, dynamic> ccVolume(int v) => {'t': 'cc-volume', 'v': v};
+
+  static Map<String, dynamic> ccMute(bool muted) =>
+      {'t': 'cc-mute', 'on': muted};
+
+  /// remote -> host: step display brightness up/down (no absolute API on mac).
+  static Map<String, dynamic> ccBrightness({required bool up, int steps = 1}) =>
+      {'t': 'cc-brightness', 'up': up, 'n': steps};
+
+  static Map<String, dynamic> ccWifi(bool on) => {'t': 'cc-wifi', 'on': on};
+
+  static Map<String, dynamic> ccVpn(String name, bool connect) =>
+      {'t': 'cc-vpn', 'name': name, 'on': connect};
+
+  /// remote -> host: act on an app. action: 'open' | 'hide' | 'quit'.
+  static Map<String, dynamic> ccApp(String id, String action) =>
+      {'t': 'cc-app', 'id': id, 'a': action};
+
+  /// host -> remote: a control-center action failed (surfaced as a toast).
+  static Map<String, dynamic> ccError(String message) =>
+      {'t': 'cc-error', 'msg': message};
 }
 
 // ---------------------------------------------------------------------------
