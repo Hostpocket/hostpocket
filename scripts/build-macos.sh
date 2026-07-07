@@ -12,6 +12,15 @@ SIGNALING="${TETHER_SIGNALING:-ws://52.66.24.29/tether/ws}"
 APP=app/build/macos/Build/Products/Release/tether.app
 FW="$APP/Contents/Frameworks/tether_core.framework"
 
+# Sign with a STABLE identity, not ad-hoc ('-'). macOS TCC ties the Screen
+# Recording / Accessibility grants to the signing identity; an ad-hoc
+# signature changes every rebuild, so the OS treats each build as a brand-new
+# app and re-prompts forever. Any Apple Development cert fixes it.
+SIGN_ID="${TETHER_SIGN_ID:-$(security find-identity -v -p codesigning \
+  | grep -m1 -o '"Apple Development: [^"]*"' | tr -d '"' || true)}"
+SIGN_ID="${SIGN_ID:--}"
+echo "Signing as: $SIGN_ID"
+
 rm -rf "$APP"
 cargo build --release -p tether-core
 (cd app && flutter build macos --release --dart-define=TETHER_SIGNALING="$SIGNALING")
@@ -23,7 +32,7 @@ cat > "$FW/Resources/Info.plist" <<'EOF'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.tether.core</string><key>CFBundleName</key><string>tether_core</string><key>CFBundlePackageType</key><string>FMWK</string><key>CFBundleExecutable</key><string>tether_core</string></dict></plist>
 EOF
-codesign --force -s - "$FW"
-codesign --force --deep -s - "$APP"
+codesign --force -s "$SIGN_ID" "$FW"
+codesign --force --deep -s "$SIGN_ID" "$APP"
 codesign --verify "$APP"
 echo "Built: $APP"
