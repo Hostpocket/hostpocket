@@ -36,3 +36,13 @@ codesign --force -s "$SIGN_ID" "$FW"
 codesign --force --deep -s "$SIGN_ID" "$APP"
 codesign --verify "$APP"
 echo "Built: $APP"
+
+# Install to /Applications (skip with TETHER_NO_INSTALL=1). The host app is
+# meant to run from /Applications, not the build directory.
+if [ -z "${TETHER_NO_INSTALL:-}" ]; then
+  osascript -e 'tell application "tether" to quit' >/dev/null 2>&1 || true
+  sleep 1
+  rm -rf /Applications/tether.app
+  ditto "$APP" /Applications/tether.app
+  echo "Installed: /Applications/tether.app"
+fi
