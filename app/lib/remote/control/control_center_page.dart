@@ -27,9 +27,15 @@ const _siteTemplates = <_Site>[
   _Site('YouTube', 'https://www.youtube.com'),
 ];
 
-/// iOS-Control-Center-style panel for the HOST machine: volume, brightness,
-/// Wi-Fi, VPN, and a curated app launcher (tap = open, double-tap = hide,
-/// long-press = quit).
+/// iOS-Control-Center-style mosaic for the HOST machine.
+///
+/// Layout (deliberately mirrors the phone's own Control Center):
+///   [Wi-Fi] [Lock] [Shot] [Rec]      — square glass toggles
+///   [ mute ──────volume────── ]      — slim slider
+///   [ ◀ ▶ media ]  [ − ☀ + ]         — half-width tiles
+///   VPN pills                        — compact, only if configured
+///   WEB  → horizontal swipe row
+///   APPS → horizontal swipe row
 class ControlCenterPage extends StatefulWidget {
   const ControlCenterPage({super.key, required this.engine});
 
@@ -71,8 +77,8 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     engine.ccRefresh();
     _loadSites();
     // Refresh while open: another hand on the Mac can change any of this.
-    _poll = Timer.periodic(
-        const Duration(seconds: 4), (_) => engine.ccRefresh());
+    _poll =
+        Timer.periodic(const Duration(seconds: 4), (_) => engine.ccRefresh());
   }
 
   void _onEngine() {
@@ -88,8 +94,8 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     if (notice != null && mounted) {
       engine.ccNotice = null;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(notice,
-            style: const TextStyle(fontSize: 13, color: T.signal)),
+        content:
+            Text(notice, style: const TextStyle(fontSize: 13, color: T.signal)),
         backgroundColor: T.surfaceRaised,
       ));
     }
@@ -131,186 +137,178 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         title: const Text('CONTROL CENTER', style: T.label),
         centerTitle: false,
       ),
-      extendBodyBehindAppBar: false,
       body: LiquidBackdrop(
-          child: cc == null
-          ? const Center(
-              child: SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: _wifiTile(cc)),
-                    const SizedBox(width: 12),
+        child: cc == null
+            ? const Center(
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+                children: [
+                  // --- square toggles ------------------------------------
+                  Row(children: [
+                    _square(
+                      icon: cc['wifi'] == true
+                          ? Icons.wifi_rounded
+                          : Icons.wifi_off_rounded,
+                      label: 'WI-FI',
+                      tint: cc['wifi'] == true ? T.signal : null,
+                      onTap: () => engine.ccSetWifi(cc['wifi'] != true),
+                    ),
+                    const SizedBox(width: 10),
+                    _square(
+                      icon: Icons.lock_rounded,
+                      label: 'LOCK',
+                      onTap: _confirmLock,
+                    ),
+                    const SizedBox(width: 10),
+                    _square(
+                      icon: Icons.camera_alt_rounded,
+                      label: 'SHOT',
+                      onTap: engine.ccScreenshot,
+                    ),
+                    const SizedBox(width: 10),
+                    _square(
+                      icon: cc['recording'] == true
+                          ? Icons.stop_rounded
+                          : Icons.fiber_manual_record_rounded,
+                      label: cc['recording'] == true ? 'STOP' : 'REC',
+                      tint: cc['recording'] == true ? T.danger : null,
+                      onTap: () => engine.ccRecord(cc['recording'] != true),
+                    ),
+                  ]),
+                  const SizedBox(height: 10),
+
+                  // --- volume --------------------------------------------
+                  _volumeTile(cc),
+                  const SizedBox(height: 10),
+
+                  // --- media + brightness --------------------------------
+                  Row(children: [
+                    Expanded(child: _mediaTile()),
+                    const SizedBox(width: 10),
                     Expanded(child: _brightnessTile()),
+                  ]),
+
+                  // --- VPN pills ------------------------------------------
+                  if ((cc['vpns'] as List?)?.isNotEmpty ?? false) ...[
+                    const SizedBox(height: 18),
+                    _eyebrow('VPN'),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final v in cc['vpns'] as List)
+                          _vpnPill((v as Map).cast()),
+                      ],
+                    ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                _volumeTile(cc),
-                const SizedBox(height: 12),
-                _mediaTile(),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: _actionTile(
-                    icon: Icons.lock_rounded,
-                    label: 'LOCK',
-                    onTap: _confirmLock,
-                  )),
-                  const SizedBox(width: 12),
-                  Expanded(child: _actionTile(
-                    icon: Icons.camera_alt_rounded,
-                    label: 'SCREENSHOT',
-                    onTap: () => engine.ccScreenshot(),
-                  )),
-                  const SizedBox(width: 12),
-                  Expanded(child: _actionTile(
-                    icon: cc['recording'] == true
-                        ? Icons.stop_circle_rounded
-                        : Icons.fiber_manual_record_rounded,
-                    label: cc['recording'] == true ? 'STOP REC' : 'RECORD',
-                    active: cc['recording'] == true,
-                    onTap: () => engine.ccRecord(cc['recording'] != true),
-                  )),
-                ]),
-                if ((cc['vpns'] as List?)?.isNotEmpty ?? false) ...[
-                  const SizedBox(height: 20),
-                  const Text('VPN', style: T.label),
-                  const SizedBox(height: 8),
-                  for (final v in cc['vpns'] as List) _vpnTile((v as Map).cast()),
-                ],
-                const SizedBox(height: 20),
-                const Text('WEBSITES', style: T.label),
-                const SizedBox(height: 4),
-                const Text(
-                  'Opens in the default browser on your computer · hold a custom site to remove it',
-                  style: TextStyle(color: T.inkFaint, fontSize: 12),
-                ),
-                const SizedBox(height: 12),
-                GridView.count(
-                  crossAxisCount: 4,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  children: [
+
+                  // --- launch rows ----------------------------------------
+                  const SizedBox(height: 22),
+                  _eyebrow('WEB', hint: 'opens on your computer'),
+                  const SizedBox(height: 10),
+                  _hRow([
                     for (final site in _siteTemplates) _siteTile(site),
                     for (final site in _customSites) _siteTile(site),
                     _addSiteTile(),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                const Text('APPS', style: T.label),
-                const SizedBox(height: 4),
-                const Text(
-                  'Tap to open · double-tap to hide · hold to quit',
-                  style: TextStyle(color: T.inkFaint, fontSize: 12),
-                ),
-                const SizedBox(height: 12),
-                GridView.count(
-                  crossAxisCount: 4,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  children: [
+                  ]),
+                  const SizedBox(height: 20),
+                  _eyebrow('APPS', hint: 'tap open · 2×tap hide · hold quit'),
+                  const SizedBox(height: 10),
+                  _hRow([
                     for (final a in cc['apps'] as List? ?? const [])
                       _appTile((a as Map).cast()),
-                  ],
-                ),
-              ],
-            )),
-    );
-  }
-
-  // --- tiles -----------------------------------------------------------------
-
-  Widget _card({required Widget child, VoidCallback? onTap, Color? tint}) =>
-      LiquidGlass(
-        radius: 20,
-        padding: const EdgeInsets.all(16),
-        onTap: onTap,
-        tint: tint,
-        child: child,
-      );
-
-  Widget _wifiTile(Map<String, dynamic> cc) {
-    final on = cc['wifi'] == true;
-    return _card(
-      tint: on ? const Color(0xFF62E88B) : null,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        engine.ccSetWifi(!on);
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(on ? Icons.wifi_rounded : Icons.wifi_off_rounded,
-              color: on ? T.signal : T.inkFaint, size: 26),
-          const SizedBox(height: 10),
-          Text('WI-FI', style: T.label.copyWith(fontSize: 10)),
-          Text(on ? 'On' : 'Off',
-              style: TextStyle(
-                  color: on ? T.ink : T.inkDim,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700)),
-        ],
+                  ]),
+                ],
+              ),
       ),
     );
   }
 
-  Widget _brightnessTile() => _card(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.brightness_6_rounded, color: T.ink, size: 26),
-            const SizedBox(height: 10),
-            Text('BRIGHTNESS', style: T.label.copyWith(fontSize: 10)),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                _stepBtn(Icons.remove_rounded,
-                    () => engine.ccBrightness(up: false)),
-                const SizedBox(width: 8),
-                _stepBtn(
-                    Icons.add_rounded, () => engine.ccBrightness(up: true)),
-              ],
+  // --- building blocks -------------------------------------------------------
+
+  Widget _eyebrow(String text, {String? hint}) => Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(text, style: T.label),
+          if (hint != null) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(hint,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: T.inkFaint, fontSize: 10.5)),
             ),
           ],
+        ],
+      );
+
+  /// Horizontal swipe row of fixed-size tiles (kills the tall grids).
+  Widget _hRow(List<Widget> tiles) => SizedBox(
+        height: 86,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          itemCount: tiles.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (_, i) => SizedBox(width: 86, child: tiles[i]),
         ),
       );
 
-  Widget _stepBtn(IconData icon, VoidCallback onTap) => LiquidGlass(
-        radius: 12,
-        blur: 14,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: Icon(icon, color: T.ink, size: 20),
+  Widget _square({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    Color? tint,
+  }) =>
+      Expanded(
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: LiquidGlass(
+            radius: 20,
+            blur: 18,
+            tint: tint,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: tint ?? T.ink, size: 24),
+                const SizedBox(height: 7),
+                Text(label,
+                    style: T.label
+                        .copyWith(fontSize: 8.5, color: tint ?? T.inkDim)),
+              ],
+            ),
+          ),
+        ),
       );
 
   Widget _volumeTile(Map<String, dynamic> cc) {
     final hostVolume = (cc['volume'] as num?)?.toInt() ?? -1;
     final muted = cc['muted'] == true;
     final value = _volumeDrag ?? (hostVolume < 0 ? 0.0 : hostVolume / 100.0);
-    return _card(
+    return LiquidGlass(
+      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       child: Row(
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(20),
+          GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
               engine.ccSetMuted(!muted);
             },
             child: Padding(
-              padding: const EdgeInsets.all(4),
+              padding: const EdgeInsets.all(6),
               child: Icon(
                 muted
                     ? Icons.volume_off_rounded
@@ -318,33 +316,43 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                         ? Icons.volume_up_rounded
                         : Icons.volume_down_rounded),
                 color: muted ? T.inkFaint : T.ink,
-                size: 26,
+                size: 24,
               ),
             ),
           ),
-          const SizedBox(width: 8),
           Expanded(
             child: hostVolume < 0
-                // Host can't read absolute volume (Windows): steppers.
                 ? Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      _stepBtn(Icons.remove_rounded,
-                          () => engine.ccSetVolume(30)),
-                      const SizedBox(width: 8),
-                      _stepBtn(
-                          Icons.add_rounded, () => engine.ccSetVolume(70)),
+                      IconButton(
+                        icon: const Icon(Icons.remove_rounded, color: T.ink),
+                        onPressed: () => engine.ccSetVolume(30),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.add_rounded, color: T.ink),
+                        onPressed: () => engine.ccSetVolume(70),
+                      ),
                     ],
                   )
-                : Slider(
-                    value: value.clamp(0.0, 1.0),
-                    activeColor: T.signal,
-                    inactiveColor: T.surfaceRaised,
-                    onChanged: (v) => setState(() => _volumeDrag = v),
-                    onChangeEnd: (v) {
-                      _volumeDrag = null;
-                      engine.ccSetVolume((v * 100).round());
-                    },
+                : SliderTheme(
+                    data: SliderThemeData(
+                      trackHeight: 5,
+                      thumbShape:
+                          const RoundSliderThumbShape(enabledThumbRadius: 8),
+                      overlayShape:
+                          const RoundSliderOverlayShape(overlayRadius: 16),
+                    ),
+                    child: Slider(
+                      value: value.clamp(0.0, 1.0),
+                      activeColor: T.ink,
+                      inactiveColor: Colors.white.withValues(alpha: 0.14),
+                      onChanged: (v) => setState(() => _volumeDrag = v),
+                      onChangeEnd: (v) {
+                        _volumeDrag = null;
+                        engine.ccSetVolume((v * 100).round());
+                      },
+                    ),
                   ),
           ),
         ],
@@ -352,135 +360,80 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     );
   }
 
-  Widget _vpnTile(Map<String, dynamic> vpn) {
-    final connected = vpn['connected'] == true;
-    final name = vpn['name'] as String? ?? '?';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: _card(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          engine.ccSetVpn(name, !connected);
-        },
+  Widget _mediaTile() => LiquidGlass(
+        radius: 20,
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            Icon(Icons.vpn_key_rounded,
-                color: connected ? T.signal : T.inkFaint, size: 22),
-            const SizedBox(width: 12),
-            Expanded(child: Text(name, style: T.bodyInk)),
-            Text(connected ? 'CONNECTED' : 'OFF',
-                style: T.label.copyWith(
-                    fontSize: 10, color: connected ? T.signal : T.inkFaint)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _appTile(Map<String, dynamic> app) {
-    final id = app['id'] as String? ?? '';
-    final running = app['running'] == true;
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        engine.ccApp(id, 'open');
-      },
-      onDoubleTap: () {
-        HapticFeedback.mediumImpact();
-        engine.ccApp(id, 'hide');
-      },
-      onLongPress: () {
-        HapticFeedback.heavyImpact();
-        engine.ccApp(id, 'quit');
-      },
-      child: LiquidGlass(
-        radius: 18,
-        blur: 16,
-        tint: running ? const Color(0xFF62E88B) : null,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(_appIcons[id] ?? Icons.apps_rounded,
-                color: running ? T.ink : T.inkDim, size: 26),
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                _shortName(app['name'] as String? ?? id),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: running ? T.ink : T.inkFaint,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Container(
-              width: 4,
-              height: 4,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: running ? T.signal : Colors.transparent,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _mediaTile() => _card(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('MEDIA', style: T.label.copyWith(fontSize: 10)),
-            Row(children: [
-              _mediaBtn(Icons.skip_previous_rounded, 'prev'),
-              const SizedBox(width: 10),
-              _mediaBtn(Icons.play_arrow_rounded, 'playpause', big: true),
-              const SizedBox(width: 10),
-              _mediaBtn(Icons.skip_next_rounded, 'next'),
-            ]),
+            _bareBtn(Icons.skip_previous_rounded, () => engine.ccMedia('prev')),
+            _bareBtn(
+                Icons.play_arrow_rounded, () => engine.ccMedia('playpause'),
+                size: 30),
+            _bareBtn(Icons.skip_next_rounded, () => engine.ccMedia('next')),
           ],
         ),
       );
 
-  Widget _mediaBtn(IconData icon, String action, {bool big = false}) =>
-      LiquidGlass(
-        radius: big ? 26 : 20,
-        blur: 14,
-        padding: EdgeInsets.all(big ? 12 : 8),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          engine.ccMedia(action);
-        },
-        child: Icon(icon, color: T.ink, size: big ? 26 : 22),
+  Widget _brightnessTile() => LiquidGlass(
+        radius: 20,
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            _bareBtn(Icons.remove_rounded, () => engine.ccBrightness(up: false)),
+            const Icon(Icons.brightness_6_rounded, color: T.inkDim, size: 20),
+            _bareBtn(Icons.add_rounded, () => engine.ccBrightness(up: true)),
+          ],
+        ),
       );
 
-  Widget _actionTile({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-    bool active = false,
-  }) =>
-      LiquidGlass(
-        radius: 18,
-        tint: active ? T.danger : null,
-        padding: const EdgeInsets.symmetric(vertical: 14),
+  Widget _bareBtn(IconData icon, VoidCallback onTap, {double size = 24}) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           HapticFeedback.selectionClick();
           onTap();
         },
-        child: Column(children: [
-          Icon(icon, color: active ? T.danger : T.ink, size: 22),
-          const SizedBox(height: 6),
-          Text(label,
-              style: T.label.copyWith(
-                  fontSize: 9, color: active ? T.danger : T.inkDim)),
-        ]),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Icon(icon, color: T.ink, size: size),
+        ),
       );
+
+  Widget _vpnPill(Map<String, dynamic> vpn) {
+    final connected = vpn['connected'] == true;
+    final name = vpn['name'] as String? ?? '?';
+    return LiquidGlass(
+      radius: 18,
+      blur: 14,
+      tint: connected ? T.signal : null,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        engine.ccSetVpn(name, !connected);
+      },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: connected ? T.signal : T.inkFaint,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(name,
+              style: TextStyle(
+                  color: connected ? T.ink : T.inkDim,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
 
   /// Locking kicks you back to the Mac's login screen — confirm, because
   /// there is no way to unlock remotely.
@@ -495,8 +448,7 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
             style: T.body),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('CANCEL')),
+              onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
@@ -509,7 +461,9 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     );
   }
 
-  Widget _siteTile(_Site site) => GestureDetector(
+  Widget _siteTile(_Site site) => LiquidGlass(
+        radius: 18,
+        blur: 16,
         onTap: () {
           HapticFeedback.selectionClick();
           engine.ccOpenUrl(site.url);
@@ -517,68 +471,101 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         onLongPress: site.custom
             ? () {
                 HapticFeedback.heavyImpact();
-                setState(() => _customSites
-                    .removeWhere((c) => c.url == site.url));
+                setState(
+                    () => _customSites.removeWhere((c) => c.url == site.url));
                 _saveSites();
               }
             : null,
-        child: LiquidGlass(
-          radius: 18,
-          blur: 16,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(7),
-                child: Image.network(
-                  'https://www.google.com/s2/favicons?domain=${site.domain}&sz=64',
-                  width: 28,
-                  height: 28,
-                  errorBuilder: (_, __, ___) => const Icon(
-                      Icons.public_rounded,
-                      color: T.inkDim,
-                      size: 26),
-                ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.network(
+                'https://www.google.com/s2/favicons?domain=${site.domain}&sz=64',
+                width: 26,
+                height: 26,
+                errorBuilder: (_, __, ___) =>
+                    const Icon(Icons.public_rounded, color: T.inkDim, size: 24),
               ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  site.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: T.inkDim,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600),
-                ),
+            ),
+            const SizedBox(height: 7),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                site.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: T.inkDim, fontSize: 10, fontWeight: FontWeight.w600),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
 
-  Widget _addSiteTile() => GestureDetector(
+  Widget _addSiteTile() => LiquidGlass(
+        radius: 18,
+        blur: 10,
         onTap: _addSiteDialog,
-        child: LiquidGlass(
-          radius: 18,
-          blur: 10,
-          child: const Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.add_rounded, color: T.inkDim, size: 26),
-              SizedBox(height: 8),
-              Text('ADD',
-                  style: TextStyle(
-                      color: T.inkFaint,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1.5)),
-            ],
-          ),
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.add_rounded, color: T.inkDim, size: 24),
+            SizedBox(height: 7),
+            Text('ADD',
+                style: TextStyle(
+                    color: T.inkFaint,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.5)),
+          ],
         ),
       );
+
+  Widget _appTile(Map<String, dynamic> app) {
+    final id = app['id'] as String? ?? '';
+    final running = app['running'] == true;
+    return LiquidGlass(
+      radius: 18,
+      blur: 16,
+      tint: running ? T.signal : null,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        engine.ccApp(id, 'open');
+      },
+      onDoubleTap: () {
+        HapticFeedback.mediumImpact();
+        engine.ccApp(id, 'hide');
+      },
+      onLongPress: () {
+        HapticFeedback.heavyImpact();
+        engine.ccApp(id, 'quit');
+      },
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(_appIcons[id] ?? Icons.apps_rounded,
+              color: running ? T.ink : T.inkDim, size: 24),
+          const SizedBox(height: 7),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(
+              _shortName(app['name'] as String? ?? id),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: running ? T.ink : T.inkFaint,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _addSiteDialog() async {
     final name = TextEditingController();
@@ -617,7 +604,9 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     );
     if (added != true) return;
     final u = Uri.tryParse(url.text.trim());
-    if (u == null || !(u.scheme == 'https' || u.scheme == 'http') || u.host.isEmpty) {
+    if (u == null ||
+        !(u.scheme == 'https' || u.scheme == 'http') ||
+        u.host.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Enter a full URL like https://example.com')));

@@ -53,6 +53,8 @@ class LiquidGlass extends StatelessWidget {
             ),
           ),
           child: Stack(
+            alignment: Alignment.center, // content centers; rows with
+            // Expanded still take full width
             children: [
               // Specular sheen top-left — the "liquid" glint.
               Positioned.fill(
@@ -87,8 +89,7 @@ class LiquidGlass extends StatelessWidget {
     }
 
     if (onTap != null || onDoubleTap != null || onLongPress != null) {
-      core = GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      core = _Pressable(
         onTap: onTap,
         onDoubleTap: onDoubleTap,
         onLongPress: onLongPress,
@@ -96,6 +97,42 @@ class LiquidGlass extends StatelessWidget {
       );
     }
     return core;
+  }
+}
+
+/// Springy press feedback: the tile dips to 94% while touched and pops back.
+class _Pressable extends StatefulWidget {
+  const _Pressable(
+      {required this.child, this.onTap, this.onDoubleTap, this.onLongPress});
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onDoubleTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) => setState(() => _down = false),
+      onTapCancel: () => setState(() => _down = false),
+      onTap: widget.onTap,
+      onDoubleTap: widget.onDoubleTap,
+      onLongPress: widget.onLongPress,
+      child: AnimatedScale(
+        scale: _down ? 0.94 : 1.0,
+        duration: const Duration(milliseconds: 130),
+        curve: Curves.easeOutBack,
+        child: widget.child,
+      ),
+    );
   }
 }
 
