@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/protocol.dart';
+import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../control/control_center_page.dart';
 import '../remote_engine.dart';
@@ -73,7 +74,8 @@ class _AgentDashboardState extends State<AgentDashboard> {
         label: const Text('LAUNCH AGENT',
             style: TextStyle(letterSpacing: 1.2, fontWeight: FontWeight.w700)),
       ),
-      body: SafeArea(
+      body: LiquidBackdrop(
+          child: SafeArea(
         child: Column(
           children: [
             if (engine.phase == RemotePhase.reconnecting)
@@ -100,7 +102,7 @@ class _AgentDashboardState extends State<AgentDashboard> {
             Expanded(child: _content(context)),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -258,23 +260,17 @@ class _NavChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
+    return LiquidGlass(
+      radius: 12,
+      blur: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: T.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: T.line),
-        ),
-        child: Row(children: [
-          Icon(icon, size: 16, color: T.ink),
-          const SizedBox(width: 8),
-          Text(label,
-              style: T.label.copyWith(color: T.ink, letterSpacing: 1.6)),
-        ]),
-      ),
+      child: Row(children: [
+        Icon(icon, size: 16, color: T.ink),
+        const SizedBox(width: 8),
+        Text(label,
+            style: T.label.copyWith(color: T.ink, letterSpacing: 1.6)),
+      ]),
     );
   }
 }

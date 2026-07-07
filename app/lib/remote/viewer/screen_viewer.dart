@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../core/protocol.dart';
+import '../../ui/liquid_glass.dart';
 import '../remote_engine.dart';
 
 /// Full remote-desktop view: the host's hardware-encoded video track with a
@@ -446,12 +447,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   // --- controls --------------------------------------------------------------
 
-  Widget _glass({required Widget child}) => Container(
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white12),
-        ),
+  Widget _glass({required Widget child}) => LiquidGlass(
+        radius: 24,
+        blur: 20,
         child: child,
       );
 
@@ -484,17 +482,17 @@ class _ScreenViewerState extends State<ScreenViewer> {
   void _showScreensSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF16181D),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (sheetCtx) => AnimatedBuilder(
         animation: engine,
         builder: (_, __) {
           final displays = engine.displays;
           final currentId = engine.currentDisplayId;
           final isWindows = engine.hostInfo?['os'] == 'windows';
-          return SafeArea(
+          return LiquidGlass(
+            radius: 26,
+            blur: 30,
+            child: SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
               child: Column(
@@ -596,7 +594,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                 ],
               ),
             ),
-          );
+          ));
         },
       ),
     );
@@ -617,18 +615,15 @@ class _ScreenViewerState extends State<ScreenViewer> {
     required String label,
     required VoidCallback onTap,
   }) =>
-      Material(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Column(
+      LiquidGlass(
+        radius: 12,
+        blur: 12,
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(icon, color: Colors.white, size: 20),
@@ -645,8 +640,6 @@ class _ScreenViewerState extends State<ScreenViewer> {
                 ),
               ],
             ),
-          ),
-        ),
       );
 
   Widget _qualityMenu() => _glass(

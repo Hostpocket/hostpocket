@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
 
@@ -126,11 +127,13 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     return Scaffold(
       backgroundColor: T.bg,
       appBar: AppBar(
-        backgroundColor: T.bg,
+        backgroundColor: Colors.transparent,
         title: const Text('CONTROL CENTER', style: T.label),
         centerTitle: false,
       ),
-      body: cc == null
+      extendBodyBehindAppBar: false,
+      body: LiquidBackdrop(
+          child: cc == null
           ? const Center(
               child: SizedBox(
                 width: 28,
@@ -221,25 +224,25 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                   ],
                 ),
               ],
-            ),
+            )),
     );
   }
 
   // --- tiles -----------------------------------------------------------------
 
-  Widget _card({required Widget child, VoidCallback? onTap}) => Material(
-        color: T.surface,
-        borderRadius: T.br,
-        child: InkWell(
-          borderRadius: T.br,
-          onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(16), child: child),
-        ),
+  Widget _card({required Widget child, VoidCallback? onTap, Color? tint}) =>
+      LiquidGlass(
+        radius: 20,
+        padding: const EdgeInsets.all(16),
+        onTap: onTap,
+        tint: tint,
+        child: child,
       );
 
   Widget _wifiTile(Map<String, dynamic> cc) {
     final on = cc['wifi'] == true;
     return _card(
+      tint: on ? const Color(0xFF62E88B) : null,
       onTap: () {
         HapticFeedback.selectionClick();
         engine.ccSetWifi(!on);
@@ -282,21 +285,15 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         ),
       );
 
-  Widget _stepBtn(IconData icon, VoidCallback onTap) => Material(
-        color: T.surfaceRaised,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          child: Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: Icon(icon, color: T.ink, size: 20),
-          ),
-        ),
+  Widget _stepBtn(IconData icon, VoidCallback onTap) => LiquidGlass(
+        radius: 12,
+        blur: 14,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Icon(icon, color: T.ink, size: 20),
       );
 
   Widget _volumeTile(Map<String, dynamic> cc) {
@@ -396,12 +393,10 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         HapticFeedback.heavyImpact();
         engine.ccApp(id, 'quit');
       },
-      child: Container(
-        decoration: BoxDecoration(
-          color: T.surface,
-          borderRadius: T.br,
-          border: Border.all(color: running ? T.signal : T.line, width: 1),
-        ),
+      child: LiquidGlass(
+        radius: 18,
+        blur: 16,
+        tint: running ? const Color(0xFF62E88B) : null,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -453,20 +448,15 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
       );
 
   Widget _mediaBtn(IconData icon, String action, {bool big = false}) =>
-      Material(
-        color: T.surfaceRaised,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            engine.ccMedia(action);
-          },
-          child: Padding(
-            padding: EdgeInsets.all(big ? 12 : 8),
-            child: Icon(icon, color: T.ink, size: big ? 26 : 22),
-          ),
-        ),
+      LiquidGlass(
+        radius: big ? 26 : 20,
+        blur: 14,
+        padding: EdgeInsets.all(big ? 12 : 8),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          engine.ccMedia(action);
+        },
+        child: Icon(icon, color: T.ink, size: big ? 26 : 22),
       );
 
   Widget _actionTile({
@@ -475,26 +465,21 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     required VoidCallback onTap,
     bool active = false,
   }) =>
-      Material(
-        color: active ? const Color(0xFF2A1414) : T.surface,
-        borderRadius: T.br,
-        child: InkWell(
-          borderRadius: T.br,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Column(children: [
-              Icon(icon, color: active ? T.danger : T.ink, size: 22),
-              const SizedBox(height: 6),
-              Text(label,
-                  style: T.label.copyWith(
-                      fontSize: 9, color: active ? T.danger : T.inkDim)),
-            ]),
-          ),
-        ),
+      LiquidGlass(
+        radius: 18,
+        tint: active ? T.danger : null,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Column(children: [
+          Icon(icon, color: active ? T.danger : T.ink, size: 22),
+          const SizedBox(height: 6),
+          Text(label,
+              style: T.label.copyWith(
+                  fontSize: 9, color: active ? T.danger : T.inkDim)),
+        ]),
       );
 
   /// Locking kicks you back to the Mac's login screen — confirm, because
@@ -537,12 +522,9 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                 _saveSites();
               }
             : null,
-        child: Container(
-          decoration: BoxDecoration(
-            color: T.surface,
-            borderRadius: T.br,
-            border: Border.all(color: T.line),
-          ),
+        child: LiquidGlass(
+          radius: 18,
+          blur: 16,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -579,11 +561,9 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
 
   Widget _addSiteTile() => GestureDetector(
         onTap: _addSiteDialog,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: T.br,
-            border: Border.all(color: T.line, width: 1.4),
-          ),
+        child: LiquidGlass(
+          radius: 18,
+          blur: 10,
           child: const Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
