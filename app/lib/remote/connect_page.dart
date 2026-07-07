@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../core/update_check.dart';
 import '../ui/tether_style.dart';
 import 'dashboard/agent_dashboard.dart';
 import 'qr_scan_page.dart';
@@ -28,6 +30,7 @@ class _ConnectPageState extends State<ConnectPage> {
   bool _showServer = false;
   String? _error;
 
+  String? _updateVersion;
   bool? _serverOk; // null = probing
   Timer? _probeTimer;
 
@@ -37,6 +40,9 @@ class _ConnectPageState extends State<ConnectPage> {
     _server.text = widget.signalingUrl.toString();
     _restoreLastHost();
     _probeServer();
+    checkForUpdate().then((v) {
+      if (v != null && mounted) setState(() => _updateVersion = v);
+    });
     _probeTimer =
         Timer.periodic(const Duration(seconds: 12), (_) => _probeServer());
   }
@@ -166,6 +172,29 @@ class _ConnectPageState extends State<ConnectPage> {
                 const SizedBox(height: 8),
                 Text('Direct, end-to-end encrypted. No cloud in the middle.',
                     style: T.body),
+                if (_updateVersion != null) ...[
+                  const SizedBox(height: 14),
+                  InkWell(
+                    onTap: () => launchUrl(Uri.parse(kReleasesPage),
+                        mode: LaunchMode.externalApplication),
+                    borderRadius: T.br,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                          color: const Color(0xFF0F231A), borderRadius: T.br),
+                      child: Row(children: [
+                        const Icon(Icons.arrow_circle_up_rounded,
+                            color: T.signal, size: 18),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: Text('Update $_updateVersion available',
+                                style: T.bodyInk.copyWith(fontSize: 13))),
+                        Text('GET', style: T.label.copyWith(color: T.signal)),
+                      ]),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 TStatus(
                   switch (_serverOk) {

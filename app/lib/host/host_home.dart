@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/auth.dart';
+import '../core/update_check.dart';
 import '../ui/tether_style.dart';
 import 'host_engine.dart';
 
@@ -28,6 +30,9 @@ class _HostHomePageState extends State<HostHomePage> {
   void initState() {
     super.initState();
     engine.addListener(_onEngine);
+    checkForUpdate().then((v) {
+      if (v != null && mounted) setState(() => _updateVersion = v);
+    });
   }
 
   void _onEngine() => setState(() {});
@@ -123,6 +128,8 @@ class _HostHomePageState extends State<HostHomePage> {
     );
   }
 
+  String? _updateVersion;
+
   bool get _online => engine.connectedDeviceName != null;
 
   @override
@@ -169,6 +176,26 @@ class _HostHomePageState extends State<HostHomePage> {
             ]),
           ],
           const SizedBox(height: 36),
+
+          if (_updateVersion != null) ...[
+            TCard(
+              label: 'Update available',
+              tint: const Color(0xFF0F231A),
+              child: Row(children: [
+                Expanded(
+                  child: Text(
+                      'Tether $_updateVersion is out — you have $kTetherVersion.',
+                      style: T.bodyInk),
+                ),
+                TextButton(
+                  onPressed: () => launchUrl(Uri.parse(kReleasesPage)),
+                  child: const Text('DOWNLOAD',
+                      style: TextStyle(
+                          color: T.signal, letterSpacing: 1, fontSize: 12)),
+                ),
+              ]),
+            ),
+          ],
 
           // --- pairing id -----------------------------------------------------
           TCard(
