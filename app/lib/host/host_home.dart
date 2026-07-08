@@ -9,6 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/auth.dart';
 import '../core/update_check.dart';
+import '../main.dart' show resolveSignalingUrl;
+import '../remote/connect_page.dart';
 import '../ui/tether_style.dart';
 import 'host_engine.dart';
 
@@ -235,6 +237,34 @@ class _HostHomePageState extends State<HostHomePage> {
                 ),
               ],
             ),
+          ),
+
+          // --- outbound: this desktop as the REMOTE (Mac-to-Mac support) -----
+          TCard(
+            label: 'Connect to another computer',
+            child: Row(children: [
+              const Expanded(
+                child: Text(
+                  'Control a friend\u2019s or your other machine — they just need Tether running.',
+                  style: T.body,
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                icon: const Icon(Icons.arrow_outward_rounded, size: 16),
+                label: const Text('CONNECT',
+                    style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
+                onPressed: () async {
+                  final url = await resolveSignalingUrl();
+                  if (!context.mounted) return;
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => ConnectPage(signalingUrl: url)),
+                  );
+                },
+              ),
+            ]),
           ),
 
           if (approval != null)
