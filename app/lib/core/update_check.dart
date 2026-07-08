@@ -3,7 +3,7 @@ import 'dart:io';
 
 /// The running app's version. Bump together with pubspec.yaml `version:` —
 /// release tags are `v<this>`.
-const kTetherVersion = '0.2.0';
+const kTetherVersion = '0.3.0';
 
 /// Where updates live.
 const kReleasesPage = 'https://github.com/ggaryaman12/tether/releases/latest';
