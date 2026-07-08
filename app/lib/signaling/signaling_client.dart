@@ -4,6 +4,15 @@ import 'dart:convert';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+/// The signaling server refused us (room full, malformed, ack timeout).
+/// Not a transport failure — retrying immediately won't help.
+class SignalingRejected implements Exception {
+  SignalingRejected(this.reason);
+  final String reason;
+  @override
+  String toString() => 'signaling rejected: $reason';
+}
+
 /// Client for the Tether signaling server (signaling/ crate).
 ///
 /// The server is a blind relay: it forwards opaque `payload` objects between
@@ -50,7 +59,22 @@ class SignalingClient {
     );
     await ws.ready;
     final client = SignalingClient._(ws);
+    // Subscribe BEFORE sending join — the ack can beat a later listener.
+    final ackFuture = client.messages.first.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () => {'type': 'error', 'message': 'join ack timeout'},
+    );
     client._send({'type': 'join', 'room': room, 'role': role});
+    final ack = await ackFuture;
+    if (ack['type'] == 'error') {
+      await client.close();
+      throw SignalingRejected('${ack['message']}');
+    }
+    // Anything other than 'joined' here is a protocol bug — surface it.
+    if (ack['type'] != 'joined') {
+      await client.close();
+      throw SignalingRejected('unexpected ack: ${ack['type']}');
+    }
     return client;
   }
 

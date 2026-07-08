@@ -66,32 +66,56 @@ class HostEngine extends ChangeNotifier {
   }
 
   Future<void> _loop() async {
+    var lastConnectedAt = DateTime.fromMillisecondsSinceEpoch(0);
     while (_running) {
       try {
         final signal =
             await SignalingClient.connect(signalingUrl, identity.deviceId, 'host');
         _signal = signal;
         serverOnline = true;
+        lastConnectedAt = DateTime.now();
         _setStatus('waiting for remote');
 
         await for (final msg in signal.messages) {
           if (!_running) break;
-          if (msg['type'] == 'peer-joined') {
-            // NEVER await here: a session that hangs (ICE that never comes
-            // up, auth that never answers) would block this loop and make
-            // the host deaf to every later reconnect attempt.
-            unawaited(_serveSession(signal).catchError((Object e) {
-              _setStatus('session error — waiting for remote');
-            }));
+          switch (msg['type']) {
+            case 'peer-joined':
+              // NEVER await here: a session that hangs (ICE that never comes
+              // up, auth that never answers) would block this loop and make
+              // the host deaf to every later reconnect attempt.
+              unawaited(_serveSession(signal).catchError((Object e) {
+                _setStatus('session error — waiting for remote');
+              }));
+            case 'error':
+              // Relay refused something — show the actual reason instead of
+              // leaving people (and us) guessing on remote machines.
+              _setStatus('signaling error: ${msg['message']}');
           }
         }
-        serverOnline = false;
+        // Stream ended: the connection dropped (network blip, proxy reap,
+        // server restart). A quick reconnect usually succeeds — only show
+        // the red state when drops come fast (a genuinely unstable path).
+        final upFor = DateTime.now().difference(lastConnectedAt);
+        if (upFor < const Duration(seconds: 10)) {
+          serverOnline = false;
+          _setStatus('signaling unstable (dropped after ${upFor.inSeconds}s) — retrying');
+        } else {
+          _setStatus('signaling dropped — reconnecting');
+        }
         notifyListeners();
+      } on SignalingRejected catch (e) {
+        serverOnline = false;
+        _setStatus('$e — retrying'); // e.g. "signaling rejected: room full"
       } catch (e) {
         serverOnline = false;
-        _setStatus('signaling offline — retrying');
+        // Trim noisy socket exceptions to their first line.
+        final msg = '$e'.split('\n').first;
+        _setStatus('signaling offline ($msg) — retrying');
       }
-      if (_running) await Future.delayed(const Duration(seconds: 3));
+      if (_running) {
+        await Future.delayed(
+            serverOnline ? const Duration(milliseconds: 400) : const Duration(seconds: 3));
+      }
     }
   }
 
