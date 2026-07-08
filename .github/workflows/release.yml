@@ -17,7 +17,7 @@ on:
   workflow_dispatch: {}
 
 env:
-  TETHER_SIGNALING: ws://52.66.24.29/tether/ws
+  TETHER_SIGNALING: wss://52-66-24-29.sslip.io/tether/ws
 
 permissions:
   contents: write

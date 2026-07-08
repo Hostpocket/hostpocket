@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SIGNALING="${TETHER_SIGNALING:-ws://52.66.24.29/tether/ws}"
+SIGNALING="${TETHER_SIGNALING:-wss://52-66-24-29.sslip.io/tether/ws}"
 APP=app/build/macos/Build/Products/Release/tether.app
 FW="$APP/Contents/Frameworks/tether_core.framework"
 

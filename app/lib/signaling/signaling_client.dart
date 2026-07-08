@@ -4,6 +4,15 @@ import 'dart:convert';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+/// Primary public endpoint: TLS on 443 — passes corporate middleboxes and
+/// endpoint agents that kill cleartext ws:// (field-verified: a managed
+/// MacBook ate every ws:// connection on any network, wss:// sails through).
+const kDefaultSignalingUrl = 'wss://52-66-24-29.sslip.io/tether/ws';
+
+/// Legacy cleartext endpoint (pre-0.3.1 default). Kept as automatic
+/// fallback so the app still connects if TLS/DNS ever breaks.
+const kLegacySignalingUrl = 'ws://52.66.24.29/tether/ws';
+
 /// The signaling server refused us (room full, malformed, ack timeout).
 /// Not a transport failure — retrying immediately won't help.
 class SignalingRejected implements Exception {
@@ -42,7 +51,29 @@ class SignalingClient {
       .map((m) => (m['payload'] as Map).cast<String, dynamic>());
 
   /// Connect and join [room] as [role] ('host' | 'remote').
+  ///
+  /// When [serverUrl] is the built-in default and the transport fails,
+  /// automatically retries the legacy cleartext endpoint once — new wss
+  /// infra can break (cert, DNS) without stranding users. Custom URLs
+  /// never fall back: the user asked for that server specifically.
   static Future<SignalingClient> connect(
+    Uri serverUrl,
+    String room,
+    String role,
+  ) async {
+    try {
+      return await _connectOnce(serverUrl, room, role);
+    } on SignalingRejected {
+      rethrow; // real server answered; falling back can't help
+    } catch (_) {
+      if (serverUrl.toString() == kDefaultSignalingUrl) {
+        return _connectOnce(Uri.parse(kLegacySignalingUrl), room, role);
+      }
+      rethrow;
+    }
+  }
+
+  static Future<SignalingClient> _connectOnce(
     Uri serverUrl,
     String room,
     String role,

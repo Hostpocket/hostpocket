@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'host/host_engine.dart';
+import 'signaling/signaling_client.dart';
 import 'host/host_home.dart';
 import 'onboarding/onboarding_flow.dart';
 import 'remote/connect_page.dart';
@@ -16,7 +17,7 @@ import 'ui/tether_style.dart';
 /// distributed builds can point at any server without a rebuild).
 const defaultSignalingUrl = String.fromEnvironment(
   'TETHER_SIGNALING',
-  defaultValue: 'ws://127.0.0.1:8787',
+  defaultValue: kDefaultSignalingUrl,
 );
 
 const kSignalingPrefKey = 'tether.signaling_url';
