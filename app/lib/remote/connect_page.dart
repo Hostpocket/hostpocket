@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,10 @@ class _ConnectPageState extends State<ConnectPage> {
 
   String? _updateVersion;
   bool? _serverOk; // null = probing
+
+  /// Recently connected hosts (AnyDesk-style address-book-lite),
+  /// newest first, capped at 6. Stored as JSON in prefs.
+  var _recents = <Map<String, dynamic>>[];
   Timer? _probeTimer;
 
   @override
@@ -84,7 +89,31 @@ class _ConnectPageState extends State<ConnectPage> {
   Future<void> _restoreLastHost() async {
     final prefs = await SharedPreferences.getInstance();
     final last = prefs.getString('tether.last_host');
-    if (last != null && mounted) setState(() => _hostId.text = last);
+    final recentsRaw = prefs.getString('tether.recent_hosts');
+    if (!mounted) return;
+    setState(() {
+      if (last != null) _hostId.text = last;
+      if (recentsRaw != null) {
+        _recents = [
+          for (final e in jsonDecode(recentsRaw) as List)
+            (e as Map).cast<String, dynamic>(),
+        ];
+      }
+    });
+  }
+
+  /// Record a successful connection: bubble the host to the top of recents.
+  Future<void> _rememberHost(String id, {String? name}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('tether.last_host', id);
+    _recents.removeWhere((r) => r['id'] == id);
+    _recents.insert(0, {
+      'id': id,
+      'name': name ?? id,
+      'at': DateTime.now().toIso8601String(),
+    });
+    if (_recents.length > 6) _recents = _recents.sublist(0, 6);
+    await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
   }
 
   /// Scan the host's pairing QR: fills the Computer ID (and signaling server
@@ -131,9 +160,8 @@ class _ConnectPageState extends State<ConnectPage> {
       if (!mounted) return;
       switch (engine.phase) {
         case RemotePhase.connected:
-          final prefs = SharedPreferences.getInstance();
-          prefs.then(
-              (p) => p.setString('tether.last_host', _hostId.text.trim()));
+          _rememberHost(_hostId.text.trim().toUpperCase(),
+              name: engine.hostInfo?['name'] as String?);
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => AgentDashboard(engine: engine)),
@@ -208,6 +236,39 @@ class _ConnectPageState extends State<ConnectPage> {
                     false => T.danger,
                   },
                 ),
+                if (_recents.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  const Text('RECENT', style: T.label),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 40,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _recents.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final r = _recents[i];
+                        return ActionChip(
+                          backgroundColor: T.surface,
+                          side: const BorderSide(color: T.line),
+                          avatar: const Icon(Icons.computer_rounded,
+                              size: 15, color: T.inkDim),
+                          label: Text(
+                            (r['name'] as String?) ?? (r['id'] as String? ?? '?'),
+                            style: const TextStyle(
+                                color: T.ink, fontSize: 12.5),
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _hostId.text = r['id'] as String? ?? '';
+                              _error = null;
+                            });
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 18),
                 TextField(
                   controller: _hostId,
