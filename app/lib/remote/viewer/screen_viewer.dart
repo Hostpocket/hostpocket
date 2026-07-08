@@ -1,3 +1,7 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -67,6 +71,162 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// (field text shrinking below the sentinel == backspace pressed).
   static const _kSentinel = '​';
 
+  // --- desktop (Mac-to-Mac) input -------------------------------------------
+
+  /// Desktop remote: real mouse + physical keyboard instead of the touch
+  /// gesture stack. The touch path is untouched — this is a parallel branch.
+  static final bool _desktop =
+      !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+  final _desktopFocus = FocusNode(debugLabel: 'tether-desktop-keys');
+
+  /// Keys currently held (avoid duplicate downs from OS auto-repeat).
+  final _heldKeys = <String>{};
+
+  /// Map a physical key event onto the wire protocol. Text characters ride
+  /// InputMsg.text (IME-correct); control/navigation/shortcut keys ride
+  /// InputMsg.key with live modifiers.
+  KeyEventResult _onDesktopKey(FocusNode node, KeyEvent event) {
+    if (event is KeyRepeatEvent) {
+      // Let the HOST's own auto-repeat handle held keys for nav keys, but
+      // repeat characters explicitly (host never sees our key-down long
+      // enough to repeat).
+      final ch = event.character;
+      if (ch != null && ch.isNotEmpty && !_desktopModsActive) {
+        engine.sendInput(InputMsg.text(ch));
+      }
+      return KeyEventResult.handled;
+    }
+    final down = event is KeyDownEvent;
+    final key = event.logicalKey;
+
+    // Pure modifier presses: nothing to send — modifiers are attached to the
+    // next real key from HardwareKeyboard state.
+    if (_modifierKeys.contains(key)) return KeyEventResult.handled;
+
+    final portable = _portableOf(key);
+    if (portable != null) {
+      final name = _heldName(key, portable);
+      if (down) {
+        if (!_heldKeys.add(name)) return KeyEventResult.handled;
+      } else {
+        _heldKeys.remove(name);
+      }
+      engine.sendInput(
+          InputMsg.key(portable, modifiers: _desktopMods, down: down));
+      return KeyEventResult.handled;
+    }
+
+    // Printable characters. With modifiers held (⌘C etc) send as key events;
+    // otherwise as text so the host IME composes correctly.
+    final ch = event.character;
+    if (down && ch != null && ch.isNotEmpty) {
+      if (_desktopModsActive) {
+        final k = ch.toLowerCase();
+        engine.sendInput(InputMsg.key(k, modifiers: _desktopMods, down: true));
+        engine.sendInput(InputMsg.key(k, modifiers: _desktopMods, down: false));
+      } else {
+        engine.sendInput(InputMsg.text(ch));
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.handled;
+  }
+
+  String _heldName(LogicalKeyboardKey key, String portable) =>
+      '${key.keyId}:$portable';
+
+  static final _modifierKeys = <LogicalKeyboardKey>{
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+  };
+
+  List<String> get _desktopMods {
+    final p = HardwareKeyboard.instance;
+    return [
+      if (p.isControlPressed) 'ctrl',
+      if (p.isAltPressed) 'alt',
+      if (p.isShiftPressed) 'shift',
+      if (p.isMetaPressed) 'meta',
+    ];
+  }
+
+  /// Shift alone shouldn't force key-event mode (it's how you type capitals).
+  bool get _desktopModsActive {
+    final p = HardwareKeyboard.instance;
+    return p.isControlPressed || p.isAltPressed || p.isMetaPressed;
+  }
+
+  static String? _portableOf(LogicalKeyboardKey k) {
+    if (k == LogicalKeyboardKey.enter) return PortableKey.enter;
+    if (k == LogicalKeyboardKey.escape) return PortableKey.escape;
+    if (k == LogicalKeyboardKey.backspace) return PortableKey.backspace;
+    if (k == LogicalKeyboardKey.delete) return PortableKey.delete;
+    if (k == LogicalKeyboardKey.tab) return PortableKey.tab;
+    if (k == LogicalKeyboardKey.arrowUp) return PortableKey.up;
+    if (k == LogicalKeyboardKey.arrowDown) return PortableKey.down;
+    if (k == LogicalKeyboardKey.arrowLeft) return PortableKey.left;
+    if (k == LogicalKeyboardKey.arrowRight) return PortableKey.right;
+    if (k == LogicalKeyboardKey.home) return PortableKey.home;
+    if (k == LogicalKeyboardKey.end) return PortableKey.end;
+    if (k == LogicalKeyboardKey.pageUp) return PortableKey.pageUp;
+    if (k == LogicalKeyboardKey.pageDown) return PortableKey.pageDown;
+    return null;
+  }
+
+  // --- desktop mouse ---------------------------------------------------------
+
+  void _onDesktopPointerHover(PointerHoverEvent e) {
+    final v = _toVideo(e.localPosition);
+    if (v != null) engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
+  }
+
+  void _onDesktopPointerDown(PointerDownEvent e) {
+    _desktopFocus.requestFocus();
+    final v = _toVideo(e.localPosition);
+    if (v == null) return;
+    engine.sendInput(
+        InputMsg.pointerButton(v.dx, v.dy, _wireButton(e.buttons), down: true));
+  }
+
+  void _onDesktopPointerMoveDragging(PointerMoveEvent e) {
+    final v = _toVideo(e.localPosition);
+    if (v != null) engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
+  }
+
+  void _onDesktopPointerUp(PointerUpEvent e) {
+    final v = _toVideo(e.localPosition);
+    if (v == null) return;
+    // e.buttons is 0 by the time up fires; remember nothing — release all
+    // three is wasteful, releasing left is wrong for right-drags. Track it:
+    engine.sendInput(
+        InputMsg.pointerButton(v.dx, v.dy, _lastWireButton, down: false));
+  }
+
+  int _lastWireButton = 0;
+
+  int _wireButton(int flutterButtons) {
+    final b = (flutterButtons & kSecondaryMouseButton) != 0
+        ? 2
+        : (flutterButtons & kMiddleMouseButton) != 0
+            ? 1
+            : 0;
+    _lastWireButton = b;
+    return b;
+  }
+
+  void _onDesktopScroll(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent) return;
+    engine.sendInput(
+        InputMsg.scroll(e.scrollDelta.dx / 12, e.scrollDelta.dy / 12));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +239,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
   void dispose() {
     engine.removeListener(_refresh);
     _keyboardFocus.dispose();
+    _desktopFocus.dispose();
     _textController.dispose();
     super.dispose();
   }
@@ -290,6 +451,39 @@ class _ScreenViewerState extends State<ScreenViewer> {
   // UI
   // ---------------------------------------------------------------------------
 
+  /// Touch devices keep the gesture stack (modes, pinch zoom); desktop gets
+  /// a 1:1 mouse + physical-keyboard layer — what you expect from AnyDesk.
+  Widget _inputLayer({required Widget child}) {
+    if (!_desktop) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onScaleStart: _onScaleStart,
+        onScaleUpdate: _onScaleUpdate,
+        onScaleEnd: _onScaleEnd,
+        onTapUp: _onTapUp,
+        onLongPressStart: _onLongPressStart,
+        child: child,
+      );
+    }
+    return Focus(
+      focusNode: _desktopFocus,
+      autofocus: true,
+      onKeyEvent: _onDesktopKey,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.none, // host renders the real cursor
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerHover: _onDesktopPointerHover,
+          onPointerDown: _onDesktopPointerDown,
+          onPointerMove: _onDesktopPointerMoveDragging,
+          onPointerUp: _onDesktopPointerUp,
+          onPointerSignal: _onDesktopScroll,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -306,13 +500,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                     // --- video, zoom/pan transformed --------------------------
                     Positioned.fill(
                       child: ClipRect(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onScaleStart: _onScaleStart,
-                          onScaleUpdate: _onScaleUpdate,
-                          onScaleEnd: _onScaleEnd,
-                          onTapUp: _onTapUp,
-                          onLongPressStart: _onLongPressStart,
+                        child: _inputLayer(
                           child: Transform(
                             transform:
                                 Matrix4.translationValues(
@@ -395,8 +583,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          _modePill(),
-                          const SizedBox(width: 12),
+                          if (!_desktop) _modePill(),
+                          if (!_desktop) const SizedBox(width: 12),
+                          if (!_desktop)
                           _glassButton(
                             icon: _keyboardVisible
                                 ? Icons.keyboard_hide
