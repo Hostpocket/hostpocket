@@ -48,6 +48,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
+          repository: ggaryaman12/tether-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
           files: tether-windows.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -88,6 +90,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
+          repository: ggaryaman12/tether-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
           files: tether-macos.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -118,6 +122,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
+          repository: ggaryaman12/tether-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
           files: tether-android.apk
       - uses: actions/upload-artifact@v4
         with:

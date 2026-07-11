@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { useReveal } from '../lib/useReveal'
 import { Eyebrow, Button } from '../components/ui'
 
-const RELEASE = 'https://github.com/ggaryaman12/tether/releases/latest/download'
+const RELEASE = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download'
 
 const PLATFORMS = [
   {
@@ -22,7 +22,7 @@ const PLATFORMS = [
     role: 'REMOTE',
     os: 'iPhone',
     note: 'TestFlight — coming soon',
-    href: 'https://github.com/ggaryaman12/tether#ios',
+    href: 'https://github.com/ggaryaman12/tether-releases#ios',
   },
   {
     role: 'REMOTE',
