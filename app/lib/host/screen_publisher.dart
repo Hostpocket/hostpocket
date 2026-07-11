@@ -88,16 +88,54 @@ class ScreenPublisher {
 
   bool _paused = false;
   bool get paused => _paused;
+  DesktopCapturerSource? _pausedSource; // remember what to re-capture
 
-  /// Pause/resume ENCODING without tearing down the session. Disabling the
-  /// video track stops VideoToolbox H.264 encoding (the dominant battery
-  /// cost); the capture session stays alive so resume is instant — no
-  /// renegotiation, no black-screen. Drives the idle auto-pause.
-  void setPaused(bool paused) {
+  /// Pause/resume by fully STOPPING vs re-acquiring the capture.
+  ///
+  /// Disabling the track alone was not enough: ScreenCaptureKit keeps the
+  /// capture session ALIVE, and macOS then blocks DRM playback (Hotstar/
+  /// Netflix render black) the whole time Tether is connected. So pause
+  /// genuinely stops the capturer (track.stop + dispose) — DRM unblocks —
+  /// and resume re-acquires getDisplayMedia and swaps it in with
+  /// replaceTrack, which needs NO renegotiation (seamless, no black frame).
+  Future<void> setPaused(bool paused) async {
     if (_paused == paused) return;
     _paused = paused;
-    final tracks = _stream?.getVideoTracks() ?? const [];
-    if (tracks.isNotEmpty) tracks.first.enabled = !paused;
+    if (paused) {
+      _pausedSource = _source;
+      final old = _stream;
+      _stream = null;
+      await _disposeStream(old); // ends SCK capture -> DRM works again
+    } else {
+      final pc = _pc;
+      if (pc == null) return;
+      await _acquireAndSwap(pc, _pausedSource);
+    }
+  }
+
+  /// Re-acquire a capture stream and swap it into the existing sender without
+  /// renegotiation.
+  Future<void> _acquireAndSwap(
+      RTCPeerConnection pc, DesktopCapturerSource? source) async {
+    _source = source;
+    final constraints = <String, dynamic>{
+      'audio': false,
+      'video': {
+        if (source != null) 'deviceId': {'exact': source.id},
+        'mandatory': {'frameRate': 60.0},
+      },
+    };
+    final stream = await navigator.mediaDevices.getDisplayMedia(constraints);
+    _liveStreams.add(stream);
+    _stream = stream;
+    final track = stream.getVideoTracks().first;
+    final sender = _sender;
+    if (sender != null) {
+      await sender.replaceTrack(track);
+    } else {
+      _sender = await pc.addTrack(track, stream);
+      await _tuneEncoding();
+    }
   }
 
   /// Switch captured display mid-session.

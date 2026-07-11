@@ -245,12 +245,14 @@ class _ScreenViewerState extends State<ScreenViewer> {
   void initState() {
     super.initState();
     engine.addListener(_refresh);
+    engine.setScreenView(true); // start capture — we're watching now
   }
 
   void _refresh() => setState(() {});
 
   @override
   void dispose() {
+    engine.setScreenView(false); // stop capture so host DRM playback works
     engine.removeListener(_refresh);
     _keyboardFocus.dispose();
     _desktopFocus.dispose();

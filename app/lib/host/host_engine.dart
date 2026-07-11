@@ -242,6 +242,9 @@ class HostEngine extends ChangeNotifier {
       final sources = await screen.listScreens();
       await screen.publish(peer.pc,
           source: sources.isNotEmpty ? sources.first : null);
+      // Start PAUSED (capture stopped) so DRM playback works until the phone
+      // actually opens the live screen view (screen-view message resumes it).
+      await screen.setPaused(true);
       await _syncInputDisplay(sources.isNotEmpty ? 0 : null,
           sourceId: sources.isNotEmpty ? sources.first.id : null);
       await _sendHostInfo(peer);
@@ -327,6 +330,13 @@ class HostEngine extends ChangeNotifier {
           }
         case 'quality':
           await screen.setQuality(msg['q'] as String? ?? 'auto');
+        case 'screen-view':
+          // Capture only while the phone is actually watching — otherwise
+          // stop it so DRM playback (Hotstar/Netflix) works on the Mac.
+          final open = msg['open'] == true;
+          if (open) _touchActivity();
+          await screen.setPaused(!open);
+          _setStatus(open ? 'connected — screen live' : 'connected');
         case 'ping':
           peer.send(Channels.control,
               ControlMsg.pong(msg['seq'] as int, msg['ts'] as int));

@@ -194,6 +194,12 @@ abstract final class ControlMsg {
   /// remote -> host: ask for a video quality tier ('auto'|'sharp'|'smooth').
   static Map<String, dynamic> quality(String tier) => {'t': 'quality', 'q': tier};
 
+  /// remote -> host: the phone's live screen view opened (true) or closed
+  /// (false). Capture only runs while it's open — otherwise ScreenCaptureKit
+  /// stays active and macOS blocks DRM playback (Hotstar/Netflix go black).
+  static Map<String, dynamic> screenView(bool open) =>
+      {'t': 'screen-view', 'open': open};
+
   static Map<String, dynamic> clipboard(String text) => {'t': 'clip', 's': text};
 
   static Map<String, dynamic> ping(int seq, int sentAtMicros) =>

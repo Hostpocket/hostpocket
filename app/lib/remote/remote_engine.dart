@@ -473,6 +473,11 @@ class RemoteEngine extends ChangeNotifier {
     }
   }
 
+  /// Tell the host the live screen view opened/closed so it only captures
+  /// while you're watching (keeps DRM playback working otherwise).
+  void setScreenView(bool open) =>
+      _peer?.send(Channels.control, ControlMsg.screenView(open));
+
   void setQuality(String tier) =>
       _peer?.send(Channels.control, ControlMsg.quality(tier));
 
