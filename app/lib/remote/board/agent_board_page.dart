@@ -1,0 +1,257 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/protocol.dart';
+import '../../ui/liquid_glass.dart';
+import '../../ui/tether_style.dart';
+import '../remote_engine.dart';
+import '../terminal/terminal_page.dart';
+
+/// Parallel agent board — every agent session at once, grouped into status
+/// columns you swipe between: which is working, which needs you, which is
+/// idle, which finished. Built for running many agents at the same time.
+class AgentBoardPage extends StatefulWidget {
+  const AgentBoardPage({super.key, required this.engine});
+  final RemoteEngine engine;
+
+  @override
+  State<AgentBoardPage> createState() => _AgentBoardPageState();
+}
+
+class _Column {
+  const _Column(this.title, this.statuses, this.accent);
+  final String title;
+  final Set<AgentStatus> statuses;
+  final Color accent;
+}
+
+class _AgentBoardPageState extends State<AgentBoardPage> {
+  RemoteEngine get engine => widget.engine;
+
+  static final _columns = <_Column>[
+    _Column('NEEDS YOU', {AgentStatus.waitingForApproval}, T.amber),
+    _Column('WORKING', {AgentStatus.running}, T.signal),
+    _Column('IDLE', {AgentStatus.idle}, T.inkDim),
+    _Column('DONE', {AgentStatus.exited, AgentStatus.errored}, T.inkFaint),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    engine.addListener(_refresh);
+    // Subscribe to tails for every session so cards show live previews.
+    for (final s in engine.agentSessions.values) {
+      engine.subscribeTail(s.id);
+    }
+  }
+
+  void _refresh() => setState(() {});
+
+  @override
+  void dispose() {
+    for (final s in engine.agentSessions.values) {
+      engine.unsubscribeTail(s.id);
+    }
+    engine.removeListener(_refresh);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = engine.agentSessions.values.toList();
+    return Scaffold(
+      backgroundColor: T.bg,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: const Text('AGENT BOARD', style: T.label),
+        centerTitle: false,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(
+              child: Text('${all.length} AGENTS',
+                  style: T.label.copyWith(color: T.inkFaint)),
+            ),
+          ),
+        ],
+      ),
+      body: LiquidBackdrop(
+        child: all.isEmpty
+            ? const Center(
+                child: Text('No agents yet.\nLaunch one from the dashboard.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: T.inkFaint, height: 1.6)))
+            : ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                children: [
+                  for (final col in _columns)
+                    _columnView(col, all
+                        .where((s) => col.statuses.contains(s.status))
+                        .toList()),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _columnView(_Column col, List<AgentSessionInfo> items) {
+    return Container(
+      width: 300,
+      margin: const EdgeInsets.only(right: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration:
+                      BoxDecoration(shape: BoxShape.circle, color: col.accent),
+                ),
+                const SizedBox(width: 8),
+                Text(col.title, style: T.label.copyWith(color: col.accent)),
+                const SizedBox(width: 8),
+                Text('${items.length}',
+                    style: T.label.copyWith(color: T.inkFaint)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: items.isEmpty
+                ? const SizedBox()
+                : ListView(
+                    children: [for (final s in items) _card(s, col.accent)],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(AgentSessionInfo s, Color accent) {
+    final tail = engine.agentTails[s.id];
+    final needs = s.status == AgentStatus.waitingForApproval;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: LiquidGlass(
+        radius: 16,
+        tint: needs ? T.amber : null,
+        padding: const EdgeInsets.all(14),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) =>
+                      TerminalPage(engine: engine, attachTo: s.id)));
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(s.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.bodyInk
+                          .copyWith(fontSize: 14, fontWeight: FontWeight.w700)),
+                ),
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration:
+                      BoxDecoration(shape: BoxShape.circle, color: accent),
+                ),
+              ],
+            ),
+            if (s.cwd != null) ...[
+              const SizedBox(height: 2),
+              Text(s.cwd!.split('/').last,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: T.inkFaint, fontSize: 11, fontFamily: 'monospace')),
+            ],
+            if (s.pendingPrompt != null) ...[
+              const SizedBox(height: 10),
+              Text(s.pendingPrompt!,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.bodyInk.copyWith(fontSize: 12, height: 1.4)),
+            ] else if (tail != null && tail.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(8)),
+                child: Text(
+                  _lastLines(tail, 3),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: T.inkDim,
+                      fontSize: 10.5,
+                      height: 1.35,
+                      fontFamily: 'monospace'),
+                ),
+              ),
+            ],
+            if (needs) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: _btn('APPROVE', T.signal, () {
+                    HapticFeedback.mediumImpact();
+                    engine.approve(s.id);
+                  }),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _btn('DENY', T.danger, () {
+                    HapticFeedback.mediumImpact();
+                    engine.deny(s.id);
+                  }),
+                ),
+              ]),
+            ] else if (s.status == AgentStatus.running) ...[
+              const SizedBox(height: 12),
+              _btn('INTERRUPT', T.amber, () {
+                HapticFeedback.mediumImpact();
+                engine.interrupt(s.id);
+              }),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _btn(String label, Color color, VoidCallback onTap) => Material(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            child: Center(
+              child: Text(label,
+                  style: T.label.copyWith(color: color, fontSize: 11)),
+            ),
+          ),
+        ),
+      );
+
+  String _lastLines(String s, int n) {
+    final lines =
+        s.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return lines.length <= n ? lines.join('\n') : lines.sublist(lines.length - n).join('\n');
+  }
+}

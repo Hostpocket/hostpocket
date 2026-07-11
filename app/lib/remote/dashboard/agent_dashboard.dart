@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
+import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
 import '../monitor/system_monitor_page.dart';
 import '../remote_engine.dart';
@@ -199,6 +200,16 @@ class _AgentDashboardState extends State<AgentDashboard> {
                               MaterialPageRoute(
                                   builder: (_) =>
                                       SystemMonitorPage(engine: engine))),
+                        ),
+                        const SizedBox(width: 10),
+                        _NavChip(
+                          icon: Icons.view_column_rounded,
+                          label: 'BOARD',
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      AgentBoardPage(engine: engine))),
                         ),
                       ]),
                     ),
