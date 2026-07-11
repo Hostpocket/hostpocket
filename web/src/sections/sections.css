@@ -442,3 +442,68 @@
   border-top: 1px solid var(--hairline-strong);
   padding-top: 0.8rem;
 }
+
+/* ---------- Capabilities (full feature matrix) ---------- */
+#capabilities {
+  padding: clamp(6rem, 12vh, 10rem) 0;
+}
+.cap-head {
+  max-width: 56ch;
+  margin-bottom: clamp(2.5rem, 6vw, 4rem);
+}
+.cap-head .lede { margin-top: 1.2rem; }
+
+.cap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: clamp(0.9rem, 1.6vw, 1.25rem);
+}
+.cap-card {
+  height: 100%;
+  padding: clamp(1.5rem, 2.4vw, 1.9rem);
+  display: flex;
+  flex-direction: column;
+}
+.cap-card__tag {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.22em;
+  color: var(--signal);
+  text-transform: uppercase;
+}
+.cap-card__title {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  margin: 0.6rem 0 1.2rem;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.cap-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.cap-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--hairline);
+  transition: border-color 0.25s ease;
+}
+.cap-list li:hover { border-left-color: var(--signal); }
+.cap-list__name {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cap-list__body {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}

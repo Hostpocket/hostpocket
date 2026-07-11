@@ -3,6 +3,7 @@ import './Nav.css'
 
 const LINKS = [
   { href: '#dashboard', label: 'Dashboard' },
+  { href: '#capabilities', label: 'Features' },
   { href: '#privacy', label: 'Privacy' },
   { href: '#download', label: 'Download' },
 ]

@@ -6,6 +6,7 @@ import { Hero } from './sections/Hero'
 import { AgentNeverSleeps } from './sections/AgentNeverSleeps'
 import { HadToBeThere } from './sections/HadToBeThere'
 import { StayTethered } from './sections/StayTethered'
+import { Capabilities } from './sections/Capabilities'
 import { PrivateByConstruction } from './sections/PrivateByConstruction'
 import { GetTether } from './sections/GetTether'
 import { InstallGuides } from './sections/InstallGuides'
@@ -49,6 +50,7 @@ export default function App() {
         <AgentNeverSleeps reducedMotion={reducedMotion} />
         <HadToBeThere reducedMotion={reducedMotion} />
         <StayTethered reducedMotion={reducedMotion} />
+        <Capabilities reducedMotion={reducedMotion} />
         <PrivateByConstruction reducedMotion={reducedMotion} />
         <GetTether reducedMotion={reducedMotion} />
         <InstallGuides reducedMotion={reducedMotion} />
