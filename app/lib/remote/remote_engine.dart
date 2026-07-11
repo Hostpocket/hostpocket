@@ -76,6 +76,10 @@ class RemoteEngine extends ChangeNotifier {
   /// vitals messages. Drives the dashboard status row.
   Map<String, dynamic>? vitals;
 
+  /// Latest real-time system-monitor frame (CPU, RAM, top procs, fan, temp).
+  /// Only flows while the monitor screen is open (subscribed).
+  Map<String, dynamic>? sysmon;
+
   /// Displays advertised by the host (empty until host-info arrives).
   List<Map<String, dynamic>> get displays => [
         for (final d in (hostInfo?['displays'] as List?) ?? const [])
@@ -254,6 +258,9 @@ class RemoteEngine extends ChangeNotifier {
         case 'vitals':
           vitals = (msg['v'] as Map).cast<String, dynamic>();
           notifyListeners();
+        case 'cc-sysmon-frame':
+          sysmon = (msg['f'] as Map).cast<String, dynamic>();
+          notifyListeners();
         case 'cc-state':
           ccState = msg;
           notifyListeners();
@@ -384,6 +391,12 @@ class RemoteEngine extends ChangeNotifier {
   void ccAwake(bool on) =>
       _peer?.send(Channels.control, ControlMsg.ccAwake(on));
   void ccSleep() => _peer?.send(Channels.control, ControlMsg.ccSleep());
+  void ccSysmon(bool on) =>
+      _peer?.send(Channels.control, ControlMsg.ccSysmon(on));
+  void ccEnableSensors() =>
+      _peer?.send(Channels.control, ControlMsg.ccEnableSensors());
+  void ccKillProcess(String name) =>
+      _peer?.send(Channels.control, ControlMsg.ccKillProcess(name));
 
   /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).
   void missionControl() {

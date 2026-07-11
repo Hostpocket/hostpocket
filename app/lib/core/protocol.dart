@@ -276,6 +276,24 @@ abstract final class ControlMsg {
   /// remote -> host: sleep the machine immediately (panic sleep from
   /// anywhere). Turns keep-awake off first so it actually sleeps.
   static Map<String, dynamic> ccSleep() => {'t': 'cc-sleep'};
+
+  /// remote -> host: subscribe/unsubscribe to the real-time system monitor
+  /// (CPU, RAM, top processes, fan, temp). Host streams frames only while
+  /// subscribed — no cost when the monitor screen is closed.
+  static Map<String, dynamic> ccSysmon(bool on) => {'t': 'cc-sysmon', 'on': on};
+
+  /// host -> remote: one system-monitor frame.
+  static Map<String, dynamic> ccSysmonFrame(Map<String, dynamic> f) =>
+      {'t': 'cc-sysmon-frame', 'f': f};
+
+  /// remote -> host: install the one-time sudo rule for hardware sensors
+  /// (fan rpm + die temp via powermetrics). Admin prompt appears on the Mac.
+  static Map<String, dynamic> ccEnableSensors() => {'t': 'cc-sensors'};
+
+  /// remote -> host: force-kill a process by its (pretty) name, from the
+  /// system monitor's top-memory list.
+  static Map<String, dynamic> ccKillProcess(String name) =>
+      {'t': 'cc-killproc', 'name': name};
 }
 
 // ---------------------------------------------------------------------------

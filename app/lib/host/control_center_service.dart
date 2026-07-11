@@ -70,12 +70,25 @@ class ControlCenterService {
   /// don't pile up behind the user's back.
   String? _fullscreenApp;
 
+  Timer? _sysmon;
+
   void bind(PeerSession peer) {
     peer.on(Channels.control).listen((msg) async {
       try {
         switch (msg['t']) {
           case 'cc-get':
             peer.send(Channels.control, await _snapshot());
+          case 'cc-sysmon':
+            _setSysmon(peer, msg['on'] == true);
+          case 'cc-sensors':
+            final notice = await _enableSensors();
+            peer.send(Channels.control, ControlMsg.ccNotice(notice));
+          case 'cc-killproc':
+            await _killProcess(msg['name'] as String);
+            peer.send(Channels.control,
+                ControlMsg.ccSysmonFrame(await _sysmonFrame()));
+          case 'cc-sleep':
+            await _sleepNow();
           case 'cc-volume':
             await _setVolume((msg['v'] as num).round());
             peer.send(Channels.control, await _snapshot());
@@ -112,8 +125,6 @@ class ControlCenterService {
             final notice = await _setAwake(msg['on'] == true);
             peer.send(Channels.control, ControlMsg.ccNotice(notice));
             peer.send(Channels.control, await _snapshot());
-          case 'cc-sleep':
-            await _sleepNow();
         }
       } catch (e) {
         peer.send(Channels.control, ControlMsg.ccError('$e'));
@@ -243,6 +254,111 @@ class ControlCenterService {
 
   /// App ids currently SIGSTOP-frozen (zero CPU) to save battery.
   final _frozen = <String>{};
+
+  // --- real-time system monitor (streamed only while the screen is open) -----
+
+  void _setSysmon(PeerSession peer, bool on) {
+    _sysmon?.cancel();
+    _sysmon = null;
+    if (!on) return;
+    // Push a frame immediately, then every 2s while the monitor is open.
+    unawaited(_sysmonFrame().then(
+        (f) => peer.send(Channels.control, ControlMsg.ccSysmonFrame(f))));
+    _sysmon = Timer.periodic(const Duration(seconds: 2), (_) async {
+      try {
+        peer.send(Channels.control,
+            ControlMsg.ccSysmonFrame(await _sysmonFrame()));
+      } catch (_) {}
+    });
+  }
+
+  Future<Map<String, dynamic>> _sysmonFrame() async {
+    final base = await vitals(); // cpu, ram, battery, thermal
+    // Top processes by RAM (cheap; no sudo). RSS is in KB.
+    final procs = <Map<String, dynamic>>[];
+    try {
+      final r = await Process.run(
+          'ps', ['-Aro', 'rss,pcpu,comm']); // sorted desc by rss
+      final lines = (r.stdout as String).split('\n').skip(1);
+      for (final l in lines) {
+        final m = RegExp(r'^\s*(\d+)\s+([\d.]+)\s+(.+)$').firstMatch(l);
+        if (m == null) continue;
+        procs.add({
+          'rssMb': (int.parse(m.group(1)!) / 1024).round(),
+          'cpu': double.tryParse(m.group(2)!) ?? 0,
+          'name': _prettyProc(m.group(3)!),
+        });
+        if (procs.length >= 12) break;
+      }
+    } catch (_) {}
+
+    // Fan + die temp (needs the sensors sudo rule; best-effort).
+    int? fan;
+    double? temp;
+    try {
+      final r = await Process.run('sudo',
+          ['-n', '/usr/bin/powermetrics', '-n', '1', '-i', '200', '-s', 'smc']);
+      final out = r.stdout as String;
+      fan = int.tryParse(
+          RegExp(r'Fan:\s*(\d+)').firstMatch(out)?.group(1) ?? '');
+      temp = double.tryParse(
+          RegExp(r'CPU die temperature:\s*([\d.]+)').firstMatch(out)?.group(1) ??
+              '');
+    } catch (_) {}
+
+    return {
+      ...base,
+      'procs': procs,
+      'fan': fan,
+      'temp': temp,
+      'sensors': temp != null, // whether hardware sensors are readable
+    };
+  }
+
+  /// Force-kill by pretty name (matches the sysmon list). Uses pkill -f so
+  /// the .app bundle name or comm both match; never touches our own process.
+  Future<void> _killProcess(String name) async {
+    if (name.isEmpty || name.toLowerCase().contains('tether')) return;
+    if (Platform.isMacOS) {
+      await Process.run('pkill', ['-9', '-f', name]);
+    } else if (Platform.isWindows) {
+      await Process.run('taskkill', ['/f', '/im', '$name.exe']);
+    }
+  }
+
+  /// Shorten a ps COMM path to an app-ish name.
+  String _prettyProc(String comm) {
+    var s = comm.trim();
+    final app = RegExp(r'/([^/]+)\.app/').firstMatch(s);
+    if (app != null) return app.group(1)!;
+    if (s.contains('/')) s = s.split('/').last;
+    return s;
+  }
+
+  /// Install the sudo rule for powermetrics (fan/temp), same one-prompt
+  /// pattern as keep-awake. visudo-validated before install.
+  Future<String> _enableSensors() async {
+    if (!Platform.isMacOS) throw 'sensors are macOS-only';
+    const rule =
+        '%admin ALL=(root) NOPASSWD: /usr/bin/powermetrics -n 1 -i 200 -s smc';
+    final sh = [
+      'set -e',
+      r'TMP=$(mktemp)',
+      "printf '%s\\n' '" + rule + "' > \"\$TMP\"",
+      r'/usr/sbin/visudo -cf "$TMP"',
+      r'install -m 440 -o root -g wheel "$TMP" /etc/sudoers.d/tether-sensors',
+      r'rm -f "$TMP"',
+    ].join(' ; ');
+    final escaped = sh.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    final osa = await Process.run('osascript', [
+      '-e',
+      'do shell script "' + escaped + '" with administrator privileges',
+    ]);
+    if (osa.exitCode != 0) {
+      throw 'Sensor access needs one-time approval at the Mac.';
+    }
+    return 'Fan + temperature sensors enabled.';
+  }
 
   Future<List<Map<String, dynamic>>> _apps() async {
     final installed = await _installedApps();
@@ -639,6 +755,7 @@ end tell''',
   /// Restore normal sleep if WE disabled it. Called on graceful host quit.
   Future<void> dispose() async {
     _battWatch?.cancel();
+    _sysmon?.cancel();
     _caffeinate?.kill();
     if (Platform.isMacOS && _awakeMarker.existsSync()) {
       await Process.run(

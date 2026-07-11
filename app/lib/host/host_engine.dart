@@ -41,7 +41,8 @@ class HostEngine extends ChangeNotifier {
   final terminals = TerminalService();
   late final AgentService agents = AgentService(terminals);
   final screen = ScreenPublisher();
-  late final InputSink inputSink = InputSink(createInputShim());
+  late final InputSink inputSink =
+      InputSink(createInputShim(), onActivity: _touchActivity);
   late final ControlCenterService controlCenter =
       ControlCenterService(inputSink.shim);
 
@@ -50,6 +51,23 @@ class HostEngine extends ChangeNotifier {
   bool _running = false;
   Timer? _disconnectGrace;
   Timer? _vitalsTimer;
+  Timer? _idleTimer;
+
+  /// Last time the remote did anything (input, control, agent action). Drives
+  /// the idle auto-pause that stops H.264 encoding after inactivity to save
+  /// the host's battery.
+  DateTime _lastActivity = DateTime.now();
+  static const _idleThreshold = Duration(minutes: 10);
+
+  /// Remote activity happened — refresh the idle clock and, if we auto-paused
+  /// the screen encoder, resume it instantly.
+  void _touchActivity() {
+    _lastActivity = DateTime.now();
+    if (screen.paused) {
+      screen.setPaused(false);
+      _setStatus('resumed (activity)');
+    }
+  }
 
   String status = 'stopped';
   ApprovalRequest? pendingApproval;
@@ -249,8 +267,26 @@ class HostEngine extends ChangeNotifier {
       } catch (_) {/* peer gone; next tick cancels */}
     });
 
+    // Idle auto-pause: after 10 min with no remote activity, stop encoding
+    // the screen (saves the host's battery). Instantly resumes on activity.
+    _lastActivity = DateTime.now();
+    _idleTimer?.cancel();
+    _idleTimer = Timer.periodic(const Duration(minutes: 1), (t) {
+      if (_peer != peer) {
+        t.cancel();
+        return;
+      }
+      final idle = DateTime.now().difference(_lastActivity);
+      if (idle >= _idleThreshold && screen.active && !screen.paused) {
+        screen.setPaused(true);
+        _setStatus('screen paused — idle ${idle.inMinutes}m (saving battery)');
+      }
+    });
+
     // Control odds and ends.
     peer.on(Channels.control).listen((msg) async {
+      // Any control traffic except our own periodic pings counts as activity.
+      if (msg['t'] != 'ping') _touchActivity();
       switch (msg['t']) {
         case 'select-display':
           final sources = await screen.listScreens();
@@ -301,6 +337,8 @@ class HostEngine extends ChangeNotifier {
   /// returns to "waiting". The signaling loop stays up for the next connect.
   void _teardownRemote() {
     connectedDeviceName = null;
+    _vitalsTimer?.cancel();
+    _idleTimer?.cancel();
     unawaited(stopSharing());
     _setStatus('waiting for remote');
   }

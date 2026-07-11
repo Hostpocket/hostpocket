@@ -86,6 +86,20 @@ class ScreenPublisher {
 
   Future<void> setQuality(String tier) => _tuneEncoding(tier: tier);
 
+  bool _paused = false;
+  bool get paused => _paused;
+
+  /// Pause/resume ENCODING without tearing down the session. Disabling the
+  /// video track stops VideoToolbox H.264 encoding (the dominant battery
+  /// cost); the capture session stays alive so resume is instant — no
+  /// renegotiation, no black-screen. Drives the idle auto-pause.
+  void setPaused(bool paused) {
+    if (_paused == paused) return;
+    _paused = paused;
+    final tracks = _stream?.getVideoTracks() ?? const [];
+    if (tracks.isNotEmpty) tracks.first.enabled = !paused;
+  }
+
   /// Switch captured display mid-session.
   Future<void> selectDisplay(RTCPeerConnection pc, DesktopCapturerSource source) async {
     final old = _stream;

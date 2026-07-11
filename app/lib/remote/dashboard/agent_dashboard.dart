@@ -4,6 +4,7 @@ import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../control/control_center_page.dart';
+import '../monitor/system_monitor_page.dart';
 import '../remote_engine.dart';
 import '../terminal/terminal_page.dart';
 import '../viewer/screen_viewer.dart';
@@ -157,35 +158,50 @@ class _AgentDashboardState extends State<AgentDashboard> {
                       style: T.display(context, size: 44),
                     ),
                     const SizedBox(height: 18),
-                    Row(children: [
-                      _NavChip(
-                        icon: Icons.desktop_windows_outlined,
-                        label: 'SCREEN',
-                        onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => ScreenViewer(engine: engine))),
-                      ),
-                      const SizedBox(width: 10),
-                      _NavChip(
-                        icon: Icons.terminal_rounded,
-                        label: 'TERMINAL',
-                        onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => TerminalPage(engine: engine))),
-                      ),
-                      const SizedBox(width: 10),
-                      _NavChip(
-                        icon: Icons.tune_rounded,
-                        label: 'CONTROL',
-                        onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) =>
-                                    ControlCenterPage(engine: engine))),
-                      ),
-                    ]),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        _NavChip(
+                          icon: Icons.desktop_windows_outlined,
+                          label: 'SCREEN',
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      ScreenViewer(engine: engine))),
+                        ),
+                        const SizedBox(width: 10),
+                        _NavChip(
+                          icon: Icons.terminal_rounded,
+                          label: 'TERMINAL',
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      TerminalPage(engine: engine))),
+                        ),
+                        const SizedBox(width: 10),
+                        _NavChip(
+                          icon: Icons.tune_rounded,
+                          label: 'CONTROL',
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      ControlCenterPage(engine: engine))),
+                        ),
+                        const SizedBox(width: 10),
+                        _NavChip(
+                          icon: Icons.monitor_heart_rounded,
+                          label: 'MONITOR',
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      SystemMonitorPage(engine: engine))),
+                        ),
+                      ]),
+                    ),
                     const SizedBox(height: 10),
                   ],
                 ),

@@ -5,15 +5,19 @@ import '../session/peer_session.dart';
 /// Applies `input` channel events to the OS via the native shim, mapping
 /// normalized [0,1] coordinates onto the currently-captured display.
 class InputSink {
-  InputSink(this.shim);
+  InputSink(this.shim, {this.onActivity});
 
   final InputShim shim;
+
+  /// Called on every inbound input event (drives the idle auto-pause).
+  final void Function()? onActivity;
 
   /// Bounds of the display currently being streamed (logical coordinates).
   DisplayRect display = const DisplayRect(0, 0, 1920, 1080);
 
   void bind(PeerSession peer) {
     peer.on(Channels.input).listen((msg) async {
+      onActivity?.call();
       switch (msg['t']) {
         case 'ptr':
           await shim.pointerMove(
