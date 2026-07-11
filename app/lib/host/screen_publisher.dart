@@ -67,13 +67,17 @@ class ScreenPublisher {
       e.maxBitrate = switch (tier) {
         'sharp' => 12_000_000,
         'smooth' => 6_000_000,
+        // Lower bitrate + smaller frames = smaller encode/decode/send
+        // pipeline for the touchscreen-overlay use case.
+        'latency' => 4_000_000,
         _ => 10_000_000,
       };
       e.maxFramerate = 60;
+      e.scaleResolutionDownBy = tier == 'latency' ? 1.5 : 1.0;
     }
     params.encodings = encodings;
     params.degradationPreference = switch (tier) {
-      'smooth' => RTCDegradationPreference.MAINTAIN_FRAMERATE,
+      'smooth' || 'latency' => RTCDegradationPreference.MAINTAIN_FRAMERATE,
       'sharp' => RTCDegradationPreference.MAINTAIN_RESOLUTION,
       _ => RTCDegradationPreference.BALANCED,
     };

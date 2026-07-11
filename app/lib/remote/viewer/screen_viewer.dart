@@ -52,6 +52,16 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   // --- input state ----------------------------------------------------------
   _TouchMode _mode = _TouchMode.touch;
+
+  /// Apple Pencil / stylus: id of the active stylus pointer. While set, the
+  /// finger-gesture stack stands down — the pen IS the pointer (absolute,
+  /// press = click at the tip, drag = real drag; the touchscreen contract).
+  int? _stylusPointer;
+  bool _stylusRightClick = false; // barrel button held at contact
+
+  /// Floating controls visibility. Auto-hides when a stylus takes the
+  /// canvas (full-bleed touchscreen feel); chevron handle brings it back.
+  bool _chromeVisible = true;
   bool _dragging = false; // DRAG mode: button currently held
   Offset? _lastDragPoint;
 
@@ -307,6 +317,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
   // ---------------------------------------------------------------------------
 
   void _onScaleStart(ScaleStartDetails d) {
+    if (_stylusPointer != null) return; // pen owns the canvas
     _startScale = _scale;
     _startOffset = _offset;
     _startFocal = d.localFocalPoint;
@@ -322,6 +333,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
   }
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (_stylusPointer != null) return;
     if (d.pointerCount >= 2) {
       // Pinch zoom + pan, focal-anchored (Photos-app feel).
       setState(() {
@@ -451,18 +463,72 @@ class _ScreenViewerState extends State<ScreenViewer> {
   // UI
   // ---------------------------------------------------------------------------
 
+  // --- stylus (Apple Pencil & friends) ---------------------------------------
+
+  bool _isStylus(PointerEvent e) =>
+      e.kind == PointerDeviceKind.stylus ||
+      e.kind == PointerDeviceKind.invertedStylus;
+
+  void _onStylusDown(PointerDownEvent e) {
+    if (!_isStylus(e)) return;
+    final v = _toVideo(e.localPosition);
+    if (v == null) return;
+    _stylusPointer = e.pointer;
+    // Barrel button (Pencil Pro squeeze / USI side button) = right click.
+    _stylusRightClick = (e.buttons & kSecondaryButton) != 0 ||
+        (e.buttons & kPrimaryStylusButton) != 0 ||
+        e.kind == PointerDeviceKind.invertedStylus;
+    setState(() => _chromeVisible = false); // pen in hand: full canvas
+    engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
+    engine.sendInput(InputMsg.pointerButton(
+        v.dx, v.dy, _stylusRightClick ? 2 : 0,
+        down: true));
+  }
+
+  void _onStylusMove(PointerMoveEvent e) {
+    if (e.pointer != _stylusPointer) return;
+    final v = _toVideo(e.localPosition);
+    if (v == null) return;
+    engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
+  }
+
+  void _onStylusUp(PointerUpEvent e) {
+    if (e.pointer != _stylusPointer) return;
+    _stylusPointer = null;
+    final v = _toVideo(e.localPosition);
+    if (v != null) {
+      engine.sendInput(InputMsg.pointerButton(
+          v.dx, v.dy, _stylusRightClick ? 2 : 0,
+          down: false));
+    }
+    _stylusRightClick = false;
+  }
+
+  void _onStylusCancel(PointerCancelEvent e) {
+    if (e.pointer != _stylusPointer) return;
+    _stylusPointer = null;
+    _stylusRightClick = false;
+  }
+
   /// Touch devices keep the gesture stack (modes, pinch zoom); desktop gets
   /// a 1:1 mouse + physical-keyboard layer — what you expect from AnyDesk.
   Widget _inputLayer({required Widget child}) {
     if (!_desktop) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onScaleStart: _onScaleStart,
-        onScaleUpdate: _onScaleUpdate,
-        onScaleEnd: _onScaleEnd,
-        onTapUp: _onTapUp,
-        onLongPressStart: _onLongPressStart,
-        child: child,
+      return Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _onStylusDown,
+        onPointerMove: _onStylusMove,
+        onPointerUp: _onStylusUp,
+        onPointerCancel: _onStylusCancel,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onScaleStart: _onScaleStart,
+          onScaleUpdate: _onScaleUpdate,
+          onScaleEnd: _onScaleEnd,
+          onTapUp: _onTapUp,
+          onLongPressStart: _onLongPressStart,
+          child: child,
+        ),
       );
     }
     return Focus(
@@ -553,7 +619,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                       top: 8,
                       left: 8,
                       right: 8,
-                      child: Row(
+                      child: _chrome(Row(
                         children: [
                           _glassButton(
                             icon: Icons.arrow_back,
@@ -573,14 +639,40 @@ class _ScreenViewerState extends State<ScreenViewer> {
                           const SizedBox(width: 8),
                           _qualityMenu(),
                         ],
-                      ),
+                      )),
                     ),
+                    // --- chrome reveal handle ---------------------------------
+                    if (!_chromeVisible)
+                      Positioned(
+                        top: 4,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () =>
+                                setState(() => _chromeVisible = true),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 22, vertical: 8),
+                              child: Container(
+                                width: 44,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     // --- floating bottom controls -----------------------------
                     Positioned(
                       bottom: 12,
                       left: 0,
                       right: 0,
-                      child: Row(
+                      child: _chrome(Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           if (!_desktop) _modePill(),
@@ -601,7 +693,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                             },
                           ),
                         ],
-                      ),
+                      )),
                     ),
                   ],
                 );
@@ -635,6 +727,16 @@ class _ScreenViewerState extends State<ScreenViewer> {
       );
 
   // --- controls --------------------------------------------------------------
+
+  /// Fade + disable wrapper for floating controls.
+  Widget _chrome(Widget child) => IgnorePointer(
+        ignoring: !_chromeVisible,
+        child: AnimatedOpacity(
+          opacity: _chromeVisible ? 1 : 0,
+          duration: const Duration(milliseconds: 180),
+          child: child,
+        ),
+      );
 
   Widget _glass({required Widget child}) => LiquidGlass(
         radius: 24,
@@ -840,6 +942,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
             PopupMenuItem(value: 'auto', child: Text('Auto quality')),
             PopupMenuItem(value: 'sharp', child: Text('Sharper text')),
             PopupMenuItem(value: 'smooth', child: Text('Smoother motion')),
+            PopupMenuItem(value: 'latency', child: Text('Lowest latency')),
           ],
         ),
       );

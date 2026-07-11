@@ -219,7 +219,8 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     _addSiteTile(),
                   ]),
                   const SizedBox(height: 20),
-                  _eyebrow('APPS', hint: 'tap open · 2×tap hide · hold quit'),
+                  _eyebrow('APPS',
+                      hint: 'tap opens fullscreen · 2×tap hide · hold quit'),
                   const SizedBox(height: 10),
                   _hRow([
                     for (final a in cc['apps'] as List? ?? const [])
@@ -533,7 +534,9 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
       tint: running ? T.signal : null,
       onTap: () {
         HapticFeedback.selectionClick();
-        engine.ccApp(id, 'open');
+        // Tap = open FULLSCREEN (own Space): one app, no desktop clutter —
+        // the touchscreen contract. Double-tap hides, hold quits.
+        engine.ccApp(id, 'openfull');
       },
       onDoubleTap: () {
         HapticFeedback.mediumImpact();

@@ -61,6 +61,11 @@ class ControlCenterService {
   Process? _recorder;
   String? _recorderPath;
 
+  /// Process name of the app WE put into fullscreen (macOS). One at a time:
+  /// opening the next fullscreen app first restores this one, so Spaces
+  /// don't pile up behind the user's back.
+  String? _fullscreenApp;
+
   void bind(PeerSession peer) {
     peer.on(Channels.control).listen((msg) async {
       try {
@@ -319,12 +324,47 @@ class ControlCenterService {
       switch (action) {
         case 'open':
           await Process.run('open', ['-a', app.name]);
+        case 'openfull':
+          // Open + native fullscreen (own Space, zero clutter) — built for
+          // the touchscreen-overlay flow: one app, whole screen. Only one
+          // tether-fullscreened app at a time (owner rule): restore the
+          // previous one first so Spaces don't accumulate.
+          final prev = _fullscreenApp;
+          if (prev != null && prev != app.processName) {
+            await _exitFullscreen(prev);
+          }
+          _fullscreenApp = app.processName;
+          await Process.run('open', ['-a', app.name]);
+          await Process.run('osascript', [
+            '-e', 'tell application "${app.name}" to activate',
+            '-e', 'delay 0.6',
+            '-e', '''
+tell application "System Events"
+  repeat 25 times
+    if exists (window 1 of process "${app.processName}") then exit repeat
+    delay 0.2
+  end repeat
+  try
+    if value of attribute "AXFullScreen" of window 1 of process "${app.processName}" is false then
+      keystroke "f" using {control down, command down}
+    end if
+  on error
+    keystroke "f" using {control down, command down}
+  end try
+end tell''',
+          ]);
         case 'hide':
+          // A fullscreen app can't hide — leave its Space first.
+          if (_fullscreenApp == app.processName) {
+            await _exitFullscreen(app.processName);
+            _fullscreenApp = null;
+          }
           await Process.run('osascript', [
             '-e',
             'tell application "System Events" to set visible of process "${app.processName}" to false',
           ]);
         case 'quit':
+          if (_fullscreenApp == app.processName) _fullscreenApp = null;
           await Process.run(
               'osascript', ['-e', 'tell application "${app.name}" to quit']);
       }
@@ -334,6 +374,8 @@ class ControlCenterService {
       switch (action) {
         case 'open':
           await Process.run('cmd', ['/c', 'start', '', exe]);
+        case 'openfull':
+          await Process.run('cmd', ['/c', 'start', '/max', '', exe]);
         case 'hide':
           // Minimize all of the exe's windows via user32.
           await _ps('Add-Type -Name W -Namespace U -MemberDefinition '
@@ -438,6 +480,25 @@ class ControlCenterService {
     } else if (Platform.isWindows) {
       await Process.run('cmd', ['/c', 'start', '', uri.toString()]);
     }
+  }
+
+  /// Take [processName] out of native fullscreen if (and only if) it is in
+  /// it right now — checked via AXFullScreen so we never toggle INTO
+  /// fullscreen by mistake.
+  Future<void> _exitFullscreen(String processName) async {
+    await Process.run('osascript', [
+      '-e', '''
+tell application "System Events"
+  try
+    if value of attribute "AXFullScreen" of window 1 of process "$processName" is true then
+      set frontmost of process "$processName" to true
+      delay 0.4
+      keystroke "f" using {control down, command down}
+      delay 0.6
+    end if
+  end try
+end tell''',
+    ]);
   }
 
   // --- helpers -------------------------------------------------------------
