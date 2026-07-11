@@ -28,6 +28,11 @@ class _TerminalPageState extends State<TerminalPage> {
   late final String sessionId;
   bool spawned = false;
 
+  /// Send raw bytes straight to the host PTY (the key accessory bar uses this
+  /// for keys the iOS soft keyboard can't produce: Esc, arrows, Tab, Ctrl-C).
+  void Function(List<int> bytes)? _sendBytes;
+  bool _ctrl = false; // Ctrl is armed for the next letter
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +62,8 @@ class _TerminalPageState extends State<TerminalPage> {
       peer.send(Channels.terminal,
           TerminalMsg.data(sessionId, base64Encode(utf8.encode(data))));
     };
+    _sendBytes = (bytes) => peer.send(Channels.terminal,
+        TerminalMsg.data(sessionId, base64Encode(bytes)));
     terminal.onResize = (cols, rows, _, __) {
       peer.send(Channels.terminal, TerminalMsg.resize(sessionId, cols, rows));
     };
@@ -318,12 +325,107 @@ class _TerminalPageState extends State<TerminalPage> {
         ],
       ),
       body: SafeArea(
-        child: TerminalView(
-          terminal,
-          autofocus: true,
-          backgroundOpacity: 1,
+        child: Column(
+          children: [
+            Expanded(
+              child: TerminalView(
+                terminal,
+                autofocus: true,
+                backgroundOpacity: 1,
+              ),
+            ),
+            _keyBar(),
+          ],
         ),
       ),
     );
   }
+
+  /// Key accessory bar — the sequences a phone soft-keyboard can't send but a
+  /// terminal TUI (claude, vim, menus) needs. This is what makes prompts like
+  /// "Enter to confirm" actually work from the phone.
+  Widget _keyBar() {
+    return Container(
+      height: 48,
+      decoration: const BoxDecoration(
+        color: Color(0xFF16181D),
+        border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
+      ),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        children: [
+          _key('esc', () => _raw([0x1b])),
+          _key('tab', () => _raw([0x09])),
+          _keyToggle('ctrl', _ctrl, () => setState(() => _ctrl = !_ctrl)),
+          _key('↑', () => _raw([0x1b, 0x5b, 0x41])),
+          _key('↓', () => _raw([0x1b, 0x5b, 0x42])),
+          _key('←', () => _raw([0x1b, 0x5b, 0x44])),
+          _key('→', () => _raw([0x1b, 0x5b, 0x43])),
+          _key('⌫', () => _raw([0x7f])),
+          _key('⏎ enter', () => _raw([0x0d]), wide: true, accent: true),
+        ],
+      ),
+    );
+  }
+
+  /// Send bytes; if Ctrl is armed and this is a plain letter, send the control
+  /// code instead (Ctrl-C = 0x03 etc), then disarm.
+  void _raw(List<int> bytes) {
+    HapticFeedback.selectionClick();
+    if (_ctrl && bytes.length == 1) {
+      final b = bytes.first;
+      if (b >= 0x61 && b <= 0x7a) bytes = [b - 0x60]; // ctrl-a..z
+      setState(() => _ctrl = false);
+    }
+    _sendBytes?.call(bytes);
+  }
+
+  Widget _key(String label, VoidCallback onTap,
+          {bool wide = false, bool accent = false}) =>
+      Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Material(
+          color: accent ? const Color(0xFF1F4A32) : const Color(0xFF23262C),
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTap,
+            child: Container(
+              alignment: Alignment.center,
+              padding: EdgeInsets.symmetric(horizontal: wide ? 18 : 13),
+              child: Text(label,
+                  style: TextStyle(
+                      color: accent
+                          ? const Color(0xFF62E88B)
+                          : Colors.white70,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: 'monospace')),
+            ),
+          ),
+        ),
+      );
+
+  Widget _keyToggle(String label, bool on, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Material(
+          color: on ? const Color(0xFF3A2A10) : const Color(0xFF23262C),
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTap,
+            child: Container(
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              child: Text(label,
+                  style: TextStyle(
+                      color: on ? const Color(0xFFE8C662) : Colors.white70,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: 'monospace')),
+            ),
+          ),
+        ),
+      );
 }
