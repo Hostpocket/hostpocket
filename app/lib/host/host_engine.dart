@@ -49,6 +49,7 @@ class HostEngine extends ChangeNotifier {
   PeerSession? _peer;
   bool _running = false;
   Timer? _disconnectGrace;
+  Timer? _vitalsTimer;
 
   String status = 'stopped';
   ApprovalRequest? pendingApproval;
@@ -235,6 +236,19 @@ class HostEngine extends ChangeNotifier {
     agents.bind(peer);
     controlCenter.bind(peer);
 
+    // Live vitals (battery, awake) to the dashboard every 30s while connected.
+    _vitalsTimer?.cancel();
+    _vitalsTimer = Timer.periodic(const Duration(seconds: 30), (t) async {
+      if (_peer != peer) {
+        t.cancel();
+        return;
+      }
+      try {
+        peer.send(Channels.control,
+            ControlMsg.vitals(await controlCenter.vitals()));
+      } catch (_) {/* peer gone; next tick cancels */}
+    });
+
     // Control odds and ends.
     peer.on(Channels.control).listen((msg) async {
       switch (msg['t']) {
@@ -268,6 +282,7 @@ class HostEngine extends ChangeNotifier {
       ControlMsg.hostInfo(
         hostName: Platform.localHostname,
         os: Platform.operatingSystem,
+        vitals: await controlCenter.vitals(),
         displays: [
           for (final (i, s) in sources.indexed)
             {

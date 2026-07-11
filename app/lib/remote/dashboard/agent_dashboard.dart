@@ -135,12 +135,15 @@ class _AgentDashboardState extends State<AgentDashboard> {
                         Expanded(
                             child:
                                 Text(hostName.toUpperCase(), style: T.label)),
-                        if (engine.lastRtt != null)
+                        _VitalsRow(engine: engine),
+                        if (engine.lastRtt != null) ...[
+                          const SizedBox(width: 10),
                           Text('${engine.lastRtt!.inMilliseconds} MS',
                               style: T.label.copyWith(
                                   color: engine.lastRtt!.inMilliseconds < 120
                                       ? T.signal
                                       : T.amber)),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -247,6 +250,58 @@ class _ConnBanner extends StatelessWidget {
           trailing,
         ],
       ),
+    );
+  }
+}
+
+/// Compact live-vitals cluster in the dashboard header: battery (+charge/
+/// awake state). Grows naturally as more host stats arrive.
+class _VitalsRow extends StatelessWidget {
+  const _VitalsRow({required this.engine});
+  final RemoteEngine engine;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = engine.vitals;
+    if (v == null) return const SizedBox.shrink();
+    final children = <Widget>[];
+
+    final batt = v['battery'] as int?;
+    if (batt != null) {
+      final charging = v['charging'] == true;
+      final low = batt <= 20 && !charging;
+      children.add(Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(
+          charging
+              ? Icons.battery_charging_full_rounded
+              : (batt >= 90
+                  ? Icons.battery_full_rounded
+                  : batt >= 30
+                      ? Icons.battery_5_bar_rounded
+                      : Icons.battery_2_bar_rounded),
+          size: 15,
+          color: low ? T.danger : (charging ? T.signal : T.inkDim),
+        ),
+        const SizedBox(width: 3),
+        Text('$batt%',
+            style: T.label.copyWith(
+                color: low ? T.danger : (charging ? T.signal : T.inkDim))),
+      ]));
+    }
+
+    if (v['awake'] == true) {
+      children.add(const Icon(Icons.coffee_rounded, size: 14, color: T.signal));
+    }
+
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          children[i],
+        ],
+      ],
     );
   }
 }

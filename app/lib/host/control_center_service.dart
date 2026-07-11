@@ -149,6 +149,52 @@ class ControlCenterService {
     return _installed = found;
   }
 
+  /// Live machine vitals for the remote dashboard. Cheap; safe to poll.
+  Future<Map<String, dynamic>> vitals() async {
+    if (Platform.isMacOS) {
+      int? pct;
+      var charging = false;
+      var onBattery = false;
+      try {
+        final r = await Process.run('pmset', ['-g', 'batt']);
+        final out = r.stdout as String;
+        pct = int.tryParse(RegExp(r'(\d+)%').firstMatch(out)?.group(1) ?? '');
+        charging = out.contains('charging') || out.contains('charged') ||
+            out.contains('AC Power');
+        onBattery = out.contains("'Battery Power'");
+      } catch (_) {}
+      return {
+        'battery': pct,
+        'charging': charging,
+        'onBattery': onBattery,
+        'awake': await _awakeOn(),
+        'frozen': _frozen.toList(),
+      };
+    }
+    if (Platform.isWindows) {
+      int? pct;
+      var charging = false;
+      try {
+        final r = await _ps(
+            r'$b=Get-CimInstance Win32_Battery; "$($b.EstimatedChargeRemaining)|$($b.BatteryStatus)"');
+        final parts = r.trim().split('|');
+        pct = int.tryParse(parts.first.trim());
+        charging = parts.length > 1 && parts[1].trim() == '2';
+      } catch (_) {}
+      return {
+        'battery': pct,
+        'charging': charging,
+        'onBattery': !charging,
+        'awake': false,
+        'frozen': _frozen.toList(),
+      };
+    }
+    return {'battery': null, 'frozen': _frozen.toList()};
+  }
+
+  /// App ids currently SIGSTOP-frozen (zero CPU) to save battery.
+  final _frozen = <String>{};
+
   Future<List<Map<String, dynamic>>> _apps() async {
     final installed = await _installedApps();
     var running = <String>{};
@@ -176,6 +222,7 @@ class ControlCenterService {
               ? running.any(
                   (p) => p.toLowerCase().startsWith(a.winExe!.toLowerCase()))
               : running.contains(a.processName),
+          'frozen': _frozen.contains(a.id),
         },
     ];
   }
@@ -376,8 +423,18 @@ end tell''',
           ]);
         case 'quit':
           if (_fullscreenApp == app.processName) _fullscreenApp = null;
+          _frozen.remove(app.id);
           await Process.run(
               'osascript', ['-e', 'tell application "${app.name}" to quit']);
+        case 'freeze':
+          // SIGSTOP: freeze the app to ZERO cpu (battery saver for lid-closed
+          // 24/7). It stays in RAM, resumes instantly. Signal by app bundle
+          // name — pkill matches the running process.
+          await Process.run('pkill', ['-STOP', '-x', app.processName]);
+          _frozen.add(app.id);
+        case 'resume':
+          await Process.run('pkill', ['-CONT', '-x', app.processName]);
+          _frozen.remove(app.id);
       }
     } else if (Platform.isWindows) {
       final exe = app.winExe;
@@ -394,7 +451,25 @@ end tell''',
               "Get-Process | Where-Object { \$_.ProcessName -like '$exe*' -and \$_.MainWindowHandle -ne 0 } | "
               r'ForEach-Object { [U.W]::ShowWindowAsync($_.MainWindowHandle, 6) }');
         case 'quit':
+          _frozen.remove(app.id);
           await Process.run('taskkill', ['/im', '$exe.exe']);
+        case 'freeze':
+          // PsSuspend-free approach: suspend every thread via .NET.
+          await _ps('Get-Process -Name $exe -ErrorAction SilentlyContinue | '
+              r'ForEach-Object { $_.Threads | ForEach-Object { '
+              r'$h=[Tether.Native]::OpenThread(2,$false,$_.Id); '
+              r'if($h -ne 0){[Tether.Native]::SuspendThread($h)|Out-Null;'
+              r'[Tether.Native]::CloseHandle($h)|Out-Null} } }',
+              typedef: true);
+          _frozen.add(app.id);
+        case 'resume':
+          await _ps('Get-Process -Name $exe -ErrorAction SilentlyContinue | '
+              r'ForEach-Object { $_.Threads | ForEach-Object { '
+              r'$h=[Tether.Native]::OpenThread(2,$false,$_.Id); '
+              r'if($h -ne 0){[Tether.Native]::ResumeThread($h)|Out-Null;'
+              r'[Tether.Native]::CloseHandle($h)|Out-Null} } }',
+              typedef: true);
+          _frozen.remove(app.id);
       }
     }
   }
@@ -628,9 +703,18 @@ end tell''',
 
   // --- helpers -------------------------------------------------------------
 
-  Future<String> _ps(String script) async {
+  Future<String> _ps(String script, {bool typedef = false}) async {
+    // Win32 thread suspend/resume needs a P/Invoke typedef prepended.
+    const pinvoke = 'Add-Type -Namespace Tether -Name Native -MemberDefinition '
+        r'''@"
+[DllImport("kernel32.dll")] public static extern IntPtr OpenThread(int a,bool b,int c);
+[DllImport("kernel32.dll")] public static extern uint SuspendThread(IntPtr h);
+[DllImport("kernel32.dll")] public static extern int ResumeThread(IntPtr h);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+"@;''';
+    final full = typedef ? '$pinvoke\n$script' : script;
     final r = await Process.run(
-        'powershell', ['-NoProfile', '-NonInteractive', '-Command', script]);
+        'powershell', ['-NoProfile', '-NonInteractive', '-Command', full]);
     if (r.exitCode != 0) throw (r.stderr as String).trim();
     return r.stdout as String;
   }

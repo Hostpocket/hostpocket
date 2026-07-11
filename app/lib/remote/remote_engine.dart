@@ -72,6 +72,10 @@ class RemoteEngine extends ChangeNotifier {
   /// Host metadata (displays for the picker, etc.).
   Map<String, dynamic>? hostInfo;
 
+  /// Live host vitals (battery, charging, awake) — from host-info + periodic
+  /// vitals messages. Drives the dashboard status row.
+  Map<String, dynamic>? vitals;
+
   /// Displays advertised by the host (empty until host-info arrives).
   List<Map<String, dynamic>> get displays => [
         for (final d in (hostInfo?['displays'] as List?) ?? const [])
@@ -243,6 +247,12 @@ class RemoteEngine extends ChangeNotifier {
       switch (msg['t']) {
         case 'host-info':
           hostInfo = msg;
+          if (msg['vitals'] is Map) {
+            vitals = (msg['vitals'] as Map).cast<String, dynamic>();
+          }
+          notifyListeners();
+        case 'vitals':
+          vitals = (msg['v'] as Map).cast<String, dynamic>();
           notifyListeners();
         case 'cc-state':
           ccState = msg;

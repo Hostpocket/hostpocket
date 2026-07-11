@@ -166,12 +166,26 @@ abstract final class ControlMsg {
   // --- session housekeeping ---
 
   /// host -> remote: describes what's available to view/control.
+  /// [vitals] carries live machine stats for the dashboard: battery percent,
+  /// charging, awake state (see host/vitals). Refreshed periodically.
   static Map<String, dynamic> hostInfo({
     required String hostName,
     required String os,
     required List<Map<String, dynamic>> displays, // {id, w, h, scale, primary}
+    Map<String, dynamic>? vitals,
   }) =>
-      {'t': 'host-info', 'name': hostName, 'os': os, 'displays': displays};
+      {
+        't': 'host-info',
+        'name': hostName,
+        'os': os,
+        'displays': displays,
+        if (vitals != null) 'vitals': vitals,
+      };
+
+  /// host -> remote: periodic vitals-only update (battery, etc.) without a
+  /// full host-info round.
+  static Map<String, dynamic> vitals(Map<String, dynamic> v) =>
+      {'t': 'vitals', 'v': v};
 
   /// remote -> host: switch captured display.
   static Map<String, dynamic> selectDisplay(String displayId) =>

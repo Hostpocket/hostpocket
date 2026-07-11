@@ -623,49 +623,127 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
   Widget _appTile(Map<String, dynamic> app) {
     final id = app['id'] as String? ?? '';
     final running = app['running'] == true;
+    final frozen = app['frozen'] == true;
     return LiquidGlass(
       radius: 18,
       blur: 16,
-      tint: running ? T.signal : null,
+      tint: frozen
+          ? const Color(0xFF5B8CFF)
+          : (running ? T.signal : null),
       onTap: () {
         HapticFeedback.selectionClick();
-        // Tap = open FULLSCREEN (own Space): one app, no desktop clutter —
-        // the touchscreen contract. Double-tap hides, hold quits.
+        if (frozen) {
+          engine.ccApp(id, 'resume'); // thaw a frozen app on tap
+          return;
+        }
+        // Tap = open FULLSCREEN (own Space): one app, no desktop clutter.
         engine.ccApp(id, 'openfull');
-        // Optionally follow it onto the live screen (SHOW ON PHONE toggle).
         if (_jumpToScreen) _openScreen();
       },
-      onDoubleTap: () {
-        HapticFeedback.mediumImpact();
-        engine.ccApp(id, 'hide');
-      },
+      onDoubleTap: frozen
+          ? null
+          : () {
+              HapticFeedback.mediumImpact();
+              engine.ccApp(id, 'hide');
+            },
       onLongPress: () {
         HapticFeedback.heavyImpact();
-        engine.ccApp(id, 'quit');
+        _appMenu(app);
       },
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Stack(
         children: [
-          Icon(_appIcons[id] ?? Icons.apps_rounded,
-              color: running ? T.ink : T.inkDim, size: 24),
-          const SizedBox(height: 7),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              _shortName(app['name'] as String? ?? id),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: running ? T.ink : T.inkFaint,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600),
-            ),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(_appIcons[id] ?? Icons.apps_rounded,
+                  color: frozen
+                      ? const Color(0xFF5B8CFF)
+                      : (running ? T.ink : T.inkDim),
+                  size: 24),
+              const SizedBox(height: 7),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
+                  _shortName(app['name'] as String? ?? id),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: running || frozen ? T.ink : T.inkFaint,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
+          if (frozen)
+            const Positioned(
+              top: 4,
+              right: 4,
+              child: Icon(Icons.ac_unit_rounded,
+                  size: 12, color: Color(0xFF5B8CFF)),
+            ),
         ],
       ),
     );
   }
+
+  /// Long-press menu: freeze (battery saver) / hide / quit.
+  void _appMenu(Map<String, dynamic> app) {
+    final id = app['id'] as String? ?? '';
+    final running = app['running'] == true;
+    final frozen = app['frozen'] == true;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => LiquidGlass(
+        radius: 24,
+        blur: 30,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              Text(_shortName(app['name'] as String? ?? id),
+                  style: T.bodyInk.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              if (running && !frozen)
+                _menuRow(Icons.ac_unit_rounded, 'Freeze (0% CPU, saves battery)',
+                    const Color(0xFF5B8CFF), () {
+                  engine.ccApp(id, 'freeze');
+                  Navigator.pop(ctx);
+                }),
+              if (frozen)
+                _menuRow(Icons.play_arrow_rounded, 'Resume', T.signal, () {
+                  engine.ccApp(id, 'resume');
+                  Navigator.pop(ctx);
+                }),
+              if (running && !frozen)
+                _menuRow(Icons.visibility_off_rounded, 'Hide', T.ink, () {
+                  engine.ccApp(id, 'hide');
+                  Navigator.pop(ctx);
+                }),
+              _menuRow(Icons.power_settings_new_rounded, 'Quit', T.danger, () {
+                engine.ccApp(id, 'quit');
+                Navigator.pop(ctx);
+              }),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _menuRow(IconData icon, String label, Color color, VoidCallback onTap) =>
+      ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(label, style: TextStyle(color: color, fontSize: 15)),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+      );
 
   Future<void> _addSiteDialog() async {
     final name = TextEditingController();
