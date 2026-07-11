@@ -59,6 +59,10 @@ class _ScreenViewerState extends State<ScreenViewer> {
   int? _stylusPointer;
   bool _stylusRightClick = false; // barrel button held at contact
 
+  // 3+ finger system-nav gesture accumulator (Spaces / Mission Control).
+  Offset _navAccum = Offset.zero;
+  bool _navFired = false;
+
   /// Floating controls visibility. Auto-hides when a stylus takes the
   /// canvas (full-bleed touchscreen feel); chevron handle brings it back.
   bool _chromeVisible = true;
@@ -233,8 +237,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   void _onDesktopScroll(PointerSignalEvent e) {
     if (e is! PointerScrollEvent) return;
-    engine.sendInput(
-        InputMsg.scroll(e.scrollDelta.dx / 12, e.scrollDelta.dy / 12));
+    // Wheel delta is already in logical pixels; host scrolls pixel-precise.
+    engine.sendInput(InputMsg.scroll(e.scrollDelta.dx, e.scrollDelta.dy));
   }
 
   @override
@@ -318,6 +322,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   void _onScaleStart(ScaleStartDetails d) {
     if (_stylusPointer != null) return; // pen owns the canvas
+    _navAccum = Offset.zero;
+    _navFired = false;
     _startScale = _scale;
     _startOffset = _offset;
     _startFocal = d.localFocalPoint;
@@ -334,7 +340,31 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
     if (_stylusPointer != null) return;
-    if (d.pointerCount >= 2) {
+
+    // 3+ fingers: system navigation gestures (macOS Spaces / Mission
+    // Control), NOT pinch. Accumulate travel, fire once per gesture.
+    if (d.pointerCount >= 3) {
+      _navAccum += d.focalPointDelta;
+      if (!_navFired) {
+        const thresh = 60.0;
+        if (d.pointerCount == 3 && _navAccum.dx.abs() > thresh) {
+          engine.switchDesktop(next: _navAccum.dx < 0); // swipe left = next
+          _navFired = true;
+          HapticFeedback.mediumImpact();
+        } else if (d.pointerCount >= 4 && _navAccum.dy.abs() > thresh) {
+          if (_navAccum.dy < 0) {
+            engine.missionControl(); // 4-finger up
+          } else {
+            engine.showAppWindows(); // 4-finger down
+          }
+          _navFired = true;
+          HapticFeedback.mediumImpact();
+        }
+      }
+      return;
+    }
+
+    if (d.pointerCount == 2) {
       // Pinch zoom + pan, focal-anchored (Photos-app feel).
       setState(() {
         final newScale = (_startScale * d.scale).clamp(1.0, 6.0);
@@ -349,10 +379,19 @@ class _ScreenViewerState extends State<ScreenViewer> {
     // One finger:
     switch (_mode) {
       case _TouchMode.touch:
-        // Touchscreen semantics: dragging a finger scrolls the content
-        // (natural direction).
-        engine.sendInput(InputMsg.scroll(
-            -d.focalPointDelta.dx / 8, -d.focalPointDelta.dy / 8));
+        // Touchscreen scroll, 1:1 with content: map finger travel (widget px)
+        // to real screen pixels via the video scale, so the page tracks the
+        // finger exactly. Host injects PIXEL-unit scroll (not wheel notches),
+        // killing the old dead-zone / overshoot feel.
+        final r = _fittedVideoRect();
+        final vw = engine.renderer.videoWidth.toDouble();
+        final vh = engine.renderer.videoHeight.toDouble();
+        if (r.width > 0 && r.height > 0 && vw > 0 && vh > 0) {
+          final kx = vw / (r.width * _scale);
+          final ky = vh / (r.height * _scale);
+          engine.sendInput(InputMsg.scroll(
+              -d.focalPointDelta.dx * kx, -d.focalPointDelta.dy * ky));
+        }
       case _TouchMode.cursor:
         // Trackpad glide with gain, relative to the zoomed video size.
         final r = _fittedVideoRect();

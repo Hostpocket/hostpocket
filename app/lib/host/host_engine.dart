@@ -52,6 +52,8 @@ class HostEngine extends ChangeNotifier {
   Timer? _disconnectGrace;
   Timer? _vitalsTimer;
   Timer? _idleTimer;
+  Timer? _clipTimer;
+  String? _lastClip; // last clipboard text seen (either direction) — dedupe
 
   /// Last time the remote did anything (input, control, agent action). Drives
   /// the idle auto-pause that stops H.264 encoding after inactivity to save
@@ -267,6 +269,24 @@ class HostEngine extends ChangeNotifier {
       } catch (_) {/* peer gone; next tick cancels */}
     });
 
+    // Clipboard sync (Mac -> phone): watch the host clipboard while connected
+    // and push changes to the phone. Cheap pbpaste poll; only while paired.
+    _clipTimer?.cancel();
+    _lastClip = null;
+    _clipTimer = Timer.periodic(const Duration(milliseconds: 1200), (t) async {
+      if (_peer != peer) {
+        t.cancel();
+        return;
+      }
+      final clip = await controlCenter.getClipboard();
+      if (clip != null && clip.isNotEmpty && clip != _lastClip) {
+        _lastClip = clip;
+        try {
+          peer.send(Channels.control, ControlMsg.clipboard(clip));
+        } catch (_) {}
+      }
+    });
+
     // Idle auto-pause: after 10 min with no remote activity, stop encoding
     // the screen (saves the host's battery). Instantly resumes on activity.
     _lastActivity = DateTime.now();
@@ -288,6 +308,13 @@ class HostEngine extends ChangeNotifier {
       // Any control traffic except our own periodic pings counts as activity.
       if (msg['t'] != 'ping') _touchActivity();
       switch (msg['t']) {
+        case 'clip':
+          // Phone -> Mac clipboard. Dedupe so our own watcher doesn't echo.
+          final text = msg['s'] as String?;
+          if (text != null && text.isNotEmpty && text != _lastClip) {
+            _lastClip = text;
+            await controlCenter.setClipboard(text);
+          }
         case 'select-display':
           final sources = await screen.listScreens();
           final source = sources.where((s) => s.id == msg['id']).firstOrNull;
@@ -339,6 +366,7 @@ class HostEngine extends ChangeNotifier {
     connectedDeviceName = null;
     _vitalsTimer?.cancel();
     _idleTimer?.cancel();
+    _clipTimer?.cancel();
     unawaited(stopSharing());
     _setStatus('waiting for remote');
   }

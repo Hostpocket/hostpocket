@@ -19,3 +19,8 @@ flutter_rust_bridge = "=2.12.0"
 # Host-only: mouse/keyboard injection. Not pulled in for iOS/Android/Linux.
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 enigo = "0.6"
+
+# macOS: pixel-precise scroll via CGEvent (enigo only does coarse wheel
+# lines, which feels laggy/notchy — trackpad-smooth scroll needs pixel units).
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = { version = "0.24", features = ["highsierra"] }

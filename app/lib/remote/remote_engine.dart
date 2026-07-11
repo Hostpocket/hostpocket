@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/auth.dart';
@@ -79,6 +80,22 @@ class RemoteEngine extends ChangeNotifier {
   /// Latest real-time system-monitor frame (CPU, RAM, top procs, fan, temp).
   /// Only flows while the monitor screen is open (subscribed).
   Map<String, dynamic>? sysmon;
+
+  /// Last clipboard text synced in either direction (dedupe).
+  String? _lastClip;
+  Timer? _clipPushTimer;
+
+  /// Push the phone's clipboard to the Mac if it changed. Called on a light
+  /// timer while connected + on app resume — so copying on the phone lands on
+  /// the Mac. (Mac -> phone is handled by the host watcher + inbound 'clip'.)
+  Future<void> pushClipboard() async {
+    final data = await Clipboard.getData('text/plain');
+    final text = data?.text;
+    if (text != null && text.isNotEmpty && text != _lastClip) {
+      _lastClip = text;
+      _peer?.send(Channels.control, ControlMsg.clipboard(text));
+    }
+  }
 
   /// Displays advertised by the host (empty until host-info arrives).
   List<Map<String, dynamic>> get displays => [
@@ -170,6 +187,10 @@ class RemoteEngine extends ChangeNotifier {
     _lastPong = DateTime.now();
     _setPhase(RemotePhase.connected);
     _startPing(peer);
+    // Phone -> Mac clipboard: poll the phone clipboard while connected.
+    _clipPushTimer?.cancel();
+    _clipPushTimer = Timer.periodic(
+        const Duration(milliseconds: 1500), (_) => unawaited(pushClipboard()));
   }
 
   /// Kick off the background reconnect loop (idempotent). Called when the
@@ -261,6 +282,14 @@ class RemoteEngine extends ChangeNotifier {
         case 'cc-sysmon-frame':
           sysmon = (msg['f'] as Map).cast<String, dynamic>();
           notifyListeners();
+        case 'clip':
+          // Mac -> phone clipboard. Remember it so our own push loop doesn't
+          // bounce it straight back.
+          final text = msg['s'] as String?;
+          if (text != null && text.isNotEmpty && text != _lastClip) {
+            _lastClip = text;
+            Clipboard.setData(ClipboardData(text: text));
+          }
         case 'cc-state':
           ccState = msg;
           notifyListeners();
@@ -409,6 +438,20 @@ class RemoteEngine extends ChangeNotifier {
       sendInput(InputMsg.key(PortableKey.up, modifiers: ['ctrl'], down: false));
     }
   }
+
+  /// Show all windows of the current app — macOS App Exposé (⌃↓) /
+  /// Windows: Win+Tab as a reasonable analogue.
+  void showAppWindows() {
+    final os = hostInfo?['os'] as String?;
+    if (os == 'windows') {
+      sendInput(InputMsg.key(PortableKey.tab, modifiers: ['meta'], down: true));
+      sendInput(InputMsg.key(PortableKey.tab, modifiers: ['meta'], down: false));
+    } else {
+      sendInput(InputMsg.key(PortableKey.down, modifiers: ['ctrl'], down: true));
+      sendInput(InputMsg.key(PortableKey.down, modifiers: ['ctrl'], down: false));
+    }
+  }
+
   void setQuality(String tier) =>
       _peer?.send(Channels.control, ControlMsg.quality(tier));
 
@@ -424,6 +467,7 @@ class RemoteEngine extends ChangeNotifier {
   Future<void> disconnect() async {
     _disposed = true;
     _pingTimer?.cancel();
+    _clipPushTimer?.cancel();
     _discTimer?.cancel();
     await _peer?.close();
     await _signal?.close();

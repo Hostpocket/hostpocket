@@ -764,6 +764,35 @@ end tell''',
     }
   }
 
+  // --- clipboard (bidirectional, only while connected) -----------------------
+
+  Future<String?> getClipboard() async {
+    try {
+      if (Platform.isMacOS) {
+        final r = await Process.run('pbpaste', []);
+        return r.stdout as String;
+      }
+      if (Platform.isWindows) {
+        return (await _ps('Get-Clipboard -Raw')).replaceAll('\r\n', '\n');
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> setClipboard(String text) async {
+    try {
+      if (Platform.isMacOS) {
+        final p = await Process.start('pbcopy', []);
+        p.stdin.write(text);
+        await p.stdin.close();
+      } else if (Platform.isWindows) {
+        final p = await Process.start('clip', []);
+        p.stdin.write(text);
+        await p.stdin.close();
+      }
+    } catch (_) {}
+  }
+
   /// Panic sleep: sleep the machine right now, from anywhere. Disables
   /// keep-awake first (otherwise disablesleep would block the sleep).
   Future<void> _sleepNow() async {

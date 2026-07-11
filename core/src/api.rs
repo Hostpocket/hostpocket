@@ -134,6 +134,31 @@ mod imp {
     }
 
     pub fn scroll(dx: f64, dy: f64) -> Result<(), String> {
+        // macOS: pixel-precise scroll via CGEvent. enigo's line-based scroll
+        // rounds small deltas to 0 (dead zone) and larger ones to whole
+        // wheel notches (overshoot) — the "scroll a little = nothing, a bit
+        // more = jumps" feel. Pixel units are 1:1 and trackpad-smooth.
+        #[cfg(target_os = "macos")]
+        {
+            use core_graphics::event::{CGEvent, CGEventTapLocation, ScrollEventUnit};
+            use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+            // dy>0 scrolls content down. CGEvent wheel1 positive scrolls UP,
+            // so negate to match our convention (and dx on wheel2).
+            let src = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
+                .map_err(|_| "cg source".to_string())?;
+            let ev = CGEvent::new_scroll_event(
+                src,
+                ScrollEventUnit::PIXEL,
+                2,
+                (-dy).round() as i32,
+                (-dx).round() as i32,
+                0,
+            )
+            .map_err(|_| "cg scroll".to_string())?;
+            ev.post(CGEventTapLocation::HID);
+            return Ok(());
+        }
+        #[cfg(not(target_os = "macos"))]
         with_enigo(|e| {
             if dy.abs() >= 0.5 {
                 e.scroll(dy.round() as i32, Axis::Vertical).map_err(|e| e.to_string())?;
