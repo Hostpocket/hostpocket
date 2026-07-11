@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -34,10 +36,15 @@ class _ConnectPageState extends State<ConnectPage> {
   String? _updateVersion;
   bool? _serverOk; // null = probing
 
-  /// Recently connected hosts (AnyDesk-style address-book-lite),
-  /// newest first, capped at 6. Stored as JSON in prefs.
+  /// Saved hosts (AnyDesk-style address book), newest first, capped at 8.
+  /// Stored as JSON in prefs; passwords held separately in secure storage
+  /// keyed by host id, so tapping a saved host reconnects in one tap.
   var _recents = <Map<String, dynamic>>[];
   Timer? _probeTimer;
+
+  bool _rememberPassword = false;
+  static const _secure = FlutterSecureStorage();
+  String _pwKey(String id) => 'tether.pw.$id';
 
   @override
   void initState() {
@@ -102,18 +109,94 @@ class _ConnectPageState extends State<ConnectPage> {
     });
   }
 
-  /// Record a successful connection: bubble the host to the top of recents.
+  /// Record a successful connection: bubble the host to the top of the saved
+  /// list and, if opted in, stash the password in secure storage for
+  /// one-tap reconnect.
   Future<void> _rememberHost(String id, {String? name}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('tether.last_host', id);
+    final existing =
+        _recents.where((r) => r['id'] == id).firstOrNull;
     _recents.removeWhere((r) => r['id'] == id);
     _recents.insert(0, {
       'id': id,
-      'name': name ?? id,
+      'name': name ?? existing?['name'] ?? id,
+      'saved': _rememberPassword || (existing?['saved'] == true),
       'at': DateTime.now().toIso8601String(),
     });
-    if (_recents.length > 6) _recents = _recents.sublist(0, 6);
+    if (_recents.length > 8) _recents = _recents.sublist(0, 8);
     await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
+    if (_rememberPassword && _password.text.isNotEmpty) {
+      await _secure.write(key: _pwKey(id), value: _password.text);
+    }
+  }
+
+  /// Tap a saved host: fill it, and if its password is stored, connect at
+  /// once — the multi-host switch.
+  Future<void> _useHost(Map<String, dynamic> r) async {
+    final id = r['id'] as String? ?? '';
+    setState(() {
+      _hostId.text = id;
+      _error = null;
+    });
+    final pw = await _secure.read(key: _pwKey(id));
+    if (pw != null && pw.isNotEmpty) {
+      _password.text = pw;
+      _rememberPassword = true;
+      _connect();
+    }
+  }
+
+  Future<void> _manageHost(Map<String, dynamic> r) async {
+    final id = r['id'] as String? ?? '';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: T.surface,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline_rounded,
+                color: T.ink),
+            title: const Text('Rename', style: TextStyle(color: T.ink)),
+            onTap: () => Navigator.pop(ctx, 'rename'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded, color: T.danger),
+            title: const Text('Forget this computer',
+                style: TextStyle(color: T.danger)),
+            onTap: () => Navigator.pop(ctx, 'forget'),
+          ),
+        ]),
+      ),
+    );
+    if (action == 'forget') {
+      await _secure.delete(key: _pwKey(id));
+      setState(() => _recents.removeWhere((h) => h['id'] == id));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
+    } else if (action == 'rename') {
+      final ctrl = TextEditingController(text: r['name'] as String? ?? id);
+      final name = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: T.surface,
+          title: const Text('Rename computer', style: TextStyle(color: T.ink)),
+          content: TextField(controller: ctrl, autofocus: true),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, ctrl.text),
+                child: const Text('SAVE')),
+          ],
+        ),
+      );
+      if (name != null && name.trim().isNotEmpty) {
+        setState(() => r['name'] = name.trim());
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
+      }
+    }
   }
 
   /// Scan the host's pairing QR: fills the Computer ID (and signaling server
@@ -238,32 +321,43 @@ class _ConnectPageState extends State<ConnectPage> {
                 ),
                 if (_recents.isNotEmpty) ...[
                   const SizedBox(height: 18),
-                  const Text('RECENT', style: T.label),
+                  Row(children: [
+                    const Text('MY COMPUTERS', style: T.label),
+                    const SizedBox(width: 8),
+                    Text('tap to connect · hold to manage',
+                        style: T.label.copyWith(
+                            fontSize: 9, color: T.inkFaint)),
+                  ]),
                   const SizedBox(height: 8),
                   SizedBox(
-                    height: 40,
+                    height: 44,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: _recents.length,
                       separatorBuilder: (_, __) => const SizedBox(width: 8),
                       itemBuilder: (_, i) {
                         final r = _recents[i];
-                        return ActionChip(
-                          backgroundColor: T.surface,
-                          side: const BorderSide(color: T.line),
-                          avatar: const Icon(Icons.computer_rounded,
-                              size: 15, color: T.inkDim),
-                          label: Text(
-                            (r['name'] as String?) ?? (r['id'] as String? ?? '?'),
-                            style: const TextStyle(
-                                color: T.ink, fontSize: 12.5),
+                        final saved = r['saved'] == true;
+                        return GestureDetector(
+                          onLongPress: () => _manageHost(r),
+                          child: ActionChip(
+                            backgroundColor: T.surface,
+                            side: BorderSide(
+                                color: saved ? T.signal : T.line),
+                            avatar: Icon(
+                                saved
+                                    ? Icons.bolt_rounded
+                                    : Icons.computer_rounded,
+                                size: 15,
+                                color: saved ? T.signal : T.inkDim),
+                            label: Text(
+                              (r['name'] as String?) ??
+                                  (r['id'] as String? ?? '?'),
+                              style: const TextStyle(
+                                  color: T.ink, fontSize: 12.5),
+                            ),
+                            onPressed: () => _useHost(r),
                           ),
-                          onPressed: () {
-                            setState(() {
-                              _hostId.text = r['id'] as String? ?? '';
-                              _error = null;
-                            });
-                          },
                         );
                       },
                     ),
@@ -296,7 +390,31 @@ class _ConnectPageState extends State<ConnectPage> {
                   ),
                   onSubmitted: (_) => _connect(),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 4),
+                InkWell(
+                  onTap: () =>
+                      setState(() => _rememberPassword = !_rememberPassword),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(children: [
+                      Icon(
+                          _rememberPassword
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          size: 20,
+                          color:
+                              _rememberPassword ? T.signal : T.inkDim),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Remember on this phone — one-tap reconnect (stored in the secure enclave)',
+                          style: TextStyle(color: T.inkDim, fontSize: 12.5),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: 22),
                 FilledButton(
                   onPressed: _busy ? null : _connect,
                   child: Padding(

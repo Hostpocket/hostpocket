@@ -39,6 +39,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
   void initState() {
     super.initState();
     engine.addListener(_refresh);
+    engine.scanExternalAgents(); // find claude/codex running in other terminals
     // Subscribe to tails for every session so cards show live previews.
     for (final s in engine.agentSessions.values) {
       engine.subscribeTail(s.id);
@@ -89,6 +90,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                     _columnView(col, all
                         .where((s) => col.statuses.contains(s.status))
                         .toList()),
+                  if (engine.externalAgents.isNotEmpty) _externalColumn(),
                 ],
               ),
       ),
@@ -128,6 +130,95 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Column for AI CLIs running OUTSIDE Tether (Warp, iTerm, plain Terminal).
+  /// macOS won't let us hijack their live I/O, so each offers "Resume here" —
+  /// a joinable copy launched in that session's own folder.
+  Widget _externalColumn() {
+    final ext = engine.externalAgents;
+    return Container(
+      width: 300,
+      margin: const EdgeInsets.only(right: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+            child: Row(children: [
+              const Icon(Icons.open_in_new_rounded,
+                  size: 14, color: Color(0xFF6F9DFF)),
+              const SizedBox(width: 8),
+              Text('OUTSIDE TETHER',
+                  style: T.label.copyWith(color: const Color(0xFF6F9DFF))),
+              const SizedBox(width: 8),
+              Text('${ext.length}', style: T.label.copyWith(color: T.inkFaint)),
+            ]),
+          ),
+          Expanded(
+            child: ListView(children: [
+              for (final e in ext) _externalCard(e),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _externalCard(Map<String, dynamic> e) {
+    final name = e['name'] as String? ?? '?';
+    final cwd = e['cwd'] as String?;
+    final resumable = name == 'claude' || name == 'codex';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: LiquidGlass(
+        radius: 16,
+        blur: 14,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.terminal_rounded,
+                  size: 16, color: Color(0xFF6F9DFF)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(name,
+                    style: T.bodyInk.copyWith(
+                        fontSize: 14, fontWeight: FontWeight.w700)),
+              ),
+              if (e['pid'] != null)
+                Text('pid ${e['pid']}',
+                    style: const TextStyle(
+                        color: T.inkFaint, fontSize: 10, fontFamily: 'monospace')),
+            ]),
+            if (cwd != null) ...[
+              const SizedBox(height: 4),
+              Text(cwd,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: T.inkFaint, fontSize: 11, fontFamily: 'monospace')),
+            ],
+            const SizedBox(height: 8),
+            const Text('Running in another terminal',
+                style: TextStyle(color: T.inkDim, fontSize: 11.5)),
+            const SizedBox(height: 12),
+            _btn(resumable ? 'RESUME HERE' : 'RELAUNCH', const Color(0xFF6F9DFF),
+                () {
+              HapticFeedback.mediumImpact();
+              engine.launchAgent(resumable ? '$name --continue' : name,
+                  cwd: cwd);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text('Resuming $name in Tether…',
+                    style: const TextStyle(fontSize: 13)),
+                backgroundColor: T.surfaceRaised,
+              ));
+            }),
+          ],
+        ),
       ),
     );
   }
