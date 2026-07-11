@@ -273,10 +273,102 @@ class AgentService {
     }
   }
 
-  /// Push the external-agents list to a peer.
+  /// Push the external-agents list to a peer: running CLIs PLUS recent named
+  /// Claude Code sessions (resumable by id), merged.
   Future<void> _pushExternal(PeerSession peer) async {
-    peer.send(Channels.agents,
-        AgentsMsg.externalAgents(await discoverExternalAgents()));
+    final running = await discoverExternalAgents();
+    final sessions = await discoverClaudeSessions();
+    peer.send(
+        Channels.agents, AgentsMsg.externalAgents([...sessions, ...running]));
+  }
+
+  /// Recent, named Claude Code sessions from ~/.claude/projects — each has a
+  /// session id (resumable via `claude --resume <id>`), a human title, and
+  /// its project folder. This is what surfaces MULTIPLE sessions per project.
+  static Future<List<Map<String, dynamic>>> discoverClaudeSessions() async {
+    if (!Platform.isMacOS && !Platform.isLinux) return const [];
+    try {
+      final home = Platform.environment['HOME'];
+      if (home == null) return const [];
+      final root = Directory('$home/.claude/projects');
+      if (!root.existsSync()) return const [];
+      final cutoff = DateTime.now().subtract(const Duration(days: 2));
+      final out = <Map<String, dynamic>>[];
+      for (final projDir in root.listSync().whereType<Directory>()) {
+        // Dir name encodes the cwd with '/' -> '-'.
+        final cwd = projDir.path.split('/').last.replaceAll('-', '/');
+        final files = projDir
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.jsonl'))
+            .toList()
+          ..sort((a, b) =>
+              b.statSync().modified.compareTo(a.statSync().modified));
+        for (final f in files.take(4)) {
+          final mod = f.statSync().modified;
+          if (mod.isBefore(cutoff)) continue;
+          final id = f.uri.pathSegments.last.replaceAll('.jsonl', '');
+          out.add({
+            'name': 'claude',
+            'session': id,
+            'title': _sessionTitle(f) ?? cwd.split('/').last,
+            'cwd': cwd,
+            'at': mod.toIso8601String(),
+          });
+        }
+      }
+      // Newest first, cap.
+      out.sort((a, b) => (b['at'] as String).compareTo(a['at'] as String));
+      return out.take(20).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// A short title for a session file: its stored summary, else the first
+  /// real user line (skipping tool/caveat noise), else null.
+  static String? _sessionTitle(File f) {
+    try {
+      String? summary;
+      String? firstUser;
+      for (final line in f.readAsLinesSync().take(60)) {
+        Map<String, dynamic> o;
+        try {
+          o = jsonDecode(line) as Map<String, dynamic>;
+        } catch (_) {
+          continue;
+        }
+        if (o['type'] == 'summary' && (o['summary'] as String?)?.isNotEmpty == true) {
+          summary = o['summary'] as String;
+        }
+        if (firstUser == null && o['type'] == 'user') {
+          final c = (o['message'] as Map?)?['content'];
+          String? text;
+          if (c is String) {
+            text = c;
+          } else if (c is List) {
+            for (final p in c) {
+              if (p is Map && p['type'] == 'text') {
+                text = p['text'] as String?;
+                break;
+              }
+            }
+          }
+          if (text != null &&
+              !text.contains('<local-command') &&
+              !text.contains('<command-') &&
+              text.trim().isNotEmpty) {
+            firstUser = text.trim().replaceAll('\n', ' ');
+          }
+        }
+        if (summary != null) break;
+      }
+      final t = summary ?? firstUser;
+      if (t == null) return null;
+      return t.length > 48 ? '${t.substring(0, 48)}…' : t;
+    } catch (_) {
+      return null;
+    }
   }
 
   void dispose() => _ticker.cancel();

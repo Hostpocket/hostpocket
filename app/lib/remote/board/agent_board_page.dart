@@ -7,9 +7,12 @@ import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
 import '../terminal/terminal_page.dart';
 
-/// Parallel agent board — every agent session at once, grouped into status
-/// columns you swipe between: which is working, which needs you, which is
-/// idle, which finished. Built for running many agents at the same time.
+/// Parallel agent board — every AI session at once, built for the phone.
+///
+/// A row of filter chips (with live counts) over a single vertical feed of
+/// full-width cards. "All" groups them by state under small headers; picking
+/// a chip narrows to one state. Covers Tether-launched agents AND claude/
+/// codex you started yourself in another terminal (the OUTSIDE group).
 class AgentBoardPage extends StatefulWidget {
   const AgentBoardPage({super.key, required this.engine});
   final RemoteEngine engine;
@@ -18,29 +21,17 @@ class AgentBoardPage extends StatefulWidget {
   State<AgentBoardPage> createState() => _AgentBoardPageState();
 }
 
-class _Column {
-  const _Column(this.title, this.statuses, this.accent);
-  final String title;
-  final Set<AgentStatus> statuses;
-  final Color accent;
-}
+enum _Filter { all, needsYou, working, idle, outside, done }
 
 class _AgentBoardPageState extends State<AgentBoardPage> {
   RemoteEngine get engine => widget.engine;
-
-  static final _columns = <_Column>[
-    _Column('NEEDS YOU', {AgentStatus.waitingForApproval}, T.amber),
-    _Column('WORKING', {AgentStatus.running}, T.signal),
-    _Column('IDLE', {AgentStatus.idle}, T.inkDim),
-    _Column('DONE', {AgentStatus.exited, AgentStatus.errored}, T.inkFaint),
-  ];
+  _Filter _filter = _Filter.all;
 
   @override
   void initState() {
     super.initState();
     engine.addListener(_refresh);
-    engine.scanExternalAgents(); // find claude/codex running in other terminals
-    // Subscribe to tails for every session so cards show live previews.
+    engine.scanExternalAgents();
     for (final s in engine.agentSessions.values) {
       engine.subscribeTail(s.id);
     }
@@ -57,11 +48,28 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
     super.dispose();
   }
 
+  // --- grouping --------------------------------------------------------------
+
+  List<AgentSessionInfo> _inState(Set<AgentStatus> st) => engine
+      .agentSessions.values
+      .where((s) => st.contains(s.status))
+      .toList();
+
+  static const _needs = {AgentStatus.waitingForApproval};
+  static const _work = {AgentStatus.running};
+  static const _idle = {AgentStatus.idle};
+  static const _done = {AgentStatus.exited, AgentStatus.errored};
+
+  int get _needsN => _inState(_needs).length;
+  int get _workN => _inState(_work).length;
+  int get _idleN => _inState(_idle).length;
+  int get _doneN => _inState(_done).length;
+  int get _extN => engine.externalAgents.length;
+  int get _total =>
+      engine.agentSessions.length + _extN;
+
   @override
   Widget build(BuildContext context) {
-    final all = engine.agentSessions.values.toList();
-    final ext = engine.externalAgents;
-    final empty = all.isEmpty && ext.isEmpty;
     return Scaffold(
       backgroundColor: T.bg,
       appBar: AppBar(
@@ -77,184 +85,181 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
               engine.scanExternalAgents();
             },
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Center(
-              child: Text('${all.length + ext.length} AGENTS',
-                  style: T.label.copyWith(color: T.inkFaint)),
-            ),
-          ),
         ],
       ),
       body: LiquidBackdrop(
-        child: empty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                          'No agents found.',
-                          style: TextStyle(
-                              color: T.inkDim, fontSize: 16, height: 1.6)),
-                      const SizedBox(height: 8),
-                      const Text(
-                          'Launch one from the dashboard, or start claude / codex in any terminal on your Mac — it shows up here.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: T.inkFaint, height: 1.6)),
-                      const SizedBox(height: 20),
-                      TextButton.icon(
-                        onPressed: () => engine.scanExternalAgents(),
-                        icon: const Icon(Icons.refresh_rounded,
-                            color: T.signal, size: 18),
-                        label: Text('RESCAN',
-                            style: T.label.copyWith(color: T.signal)),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                children: [
-                  for (final col in _columns)
-                    _columnView(col, all
-                        .where((s) => col.statuses.contains(s.status))
-                        .toList()),
-                  if (engine.externalAgents.isNotEmpty) _externalColumn(),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _columnView(_Column col, List<AgentSessionInfo> items) {
-    return Container(
-      width: 300,
-      margin: const EdgeInsets.only(right: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration:
-                      BoxDecoration(shape: BoxShape.circle, color: col.accent),
-                ),
-                const SizedBox(width: 8),
-                Text(col.title, style: T.label.copyWith(color: col.accent)),
-                const SizedBox(width: 8),
-                Text('${items.length}',
-                    style: T.label.copyWith(color: T.inkFaint)),
-              ],
-            ),
-          ),
-          Expanded(
-            child: items.isEmpty
-                ? const SizedBox()
-                : ListView(
-                    children: [for (final s in items) _card(s, col.accent)],
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Column for AI CLIs running OUTSIDE Tether (Warp, iTerm, plain Terminal).
-  /// macOS won't let us hijack their live I/O, so each offers "Resume here" —
-  /// a joinable copy launched in that session's own folder.
-  Widget _externalColumn() {
-    final ext = engine.externalAgents;
-    return Container(
-      width: 300,
-      margin: const EdgeInsets.only(right: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
-            child: Row(children: [
-              const Icon(Icons.open_in_new_rounded,
-                  size: 14, color: Color(0xFF6F9DFF)),
-              const SizedBox(width: 8),
-              Text('OUTSIDE TETHER',
-                  style: T.label.copyWith(color: const Color(0xFF6F9DFF))),
-              const SizedBox(width: 8),
-              Text('${ext.length}', style: T.label.copyWith(color: T.inkFaint)),
-            ]),
-          ),
-          Expanded(
-            child: ListView(children: [
-              for (final e in ext) _externalCard(e),
-            ]),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _externalCard(Map<String, dynamic> e) {
-    final name = e['name'] as String? ?? '?';
-    final cwd = e['cwd'] as String?;
-    final resumable = name == 'claude' || name == 'codex';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: LiquidGlass(
-        radius: 16,
-        blur: 14,
-        padding: const EdgeInsets.all(14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(children: [
-              const Icon(Icons.terminal_rounded,
-                  size: 16, color: Color(0xFF6F9DFF)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(name,
-                    style: T.bodyInk.copyWith(
-                        fontSize: 14, fontWeight: FontWeight.w700)),
-              ),
-              if (e['pid'] != null)
-                Text('pid ${e['pid']}',
-                    style: const TextStyle(
-                        color: T.inkFaint, fontSize: 10, fontFamily: 'monospace')),
-            ]),
-            if (cwd != null) ...[
-              const SizedBox(height: 4),
-              Text(cwd,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: T.inkFaint, fontSize: 11, fontFamily: 'monospace')),
-            ],
-            const SizedBox(height: 8),
-            const Text('Running in another terminal',
-                style: TextStyle(color: T.inkDim, fontSize: 11.5)),
-            const SizedBox(height: 12),
-            _btn(resumable ? 'RESUME HERE' : 'RELAUNCH', const Color(0xFF6F9DFF),
-                () {
-              HapticFeedback.mediumImpact();
-              engine.launchAgent(resumable ? '$name --continue' : name,
-                  cwd: cwd);
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text('Resuming $name in Tether…',
-                    style: const TextStyle(fontSize: 13)),
-                backgroundColor: T.surfaceRaised,
-              ));
-            }),
+            _filterBar(),
+            Expanded(child: _feed()),
           ],
         ),
       ),
     );
   }
+
+  // --- filter chips ----------------------------------------------------------
+
+  Widget _filterBar() {
+    Widget chip(_Filter f, String label, int count, Color color) {
+      final on = _filter == f;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: LiquidGlass(
+          radius: 22,
+          blur: 14,
+          tint: on ? color : null,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _filter = f);
+          },
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(label,
+                style: T.label.copyWith(
+                    fontSize: 11,
+                    color: on ? color : T.inkDim,
+                    letterSpacing: 1.2)),
+            if (count > 0) ...[
+              const SizedBox(width: 7),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: (on ? color : T.inkFaint).withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text('$count',
+                    style: TextStyle(
+                        color: on ? color : T.inkDim,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ]),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 56,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        children: [
+          chip(_Filter.all, 'ALL', _total, T.ink),
+          chip(_Filter.needsYou, 'NEEDS YOU', _needsN, T.amber),
+          chip(_Filter.working, 'WORKING', _workN, T.signal),
+          chip(_Filter.idle, 'IDLE', _idleN, T.inkDim),
+          chip(_Filter.outside, 'OUTSIDE', _extN, const Color(0xFF6F9DFF)),
+          chip(_Filter.done, 'DONE', _doneN, T.inkFaint),
+        ],
+      ),
+    );
+  }
+
+  // --- feed ------------------------------------------------------------------
+
+  Widget _feed() {
+    if (_total == 0) return _empty();
+
+    final children = <Widget>[];
+    void group(String title, Color color, List<Widget> cards) {
+      if (cards.isEmpty) return;
+      children.add(Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
+        child: Row(children: [
+          Container(
+              width: 8,
+              height: 8,
+              decoration:
+                  BoxDecoration(shape: BoxShape.circle, color: color)),
+          const SizedBox(width: 8),
+          Text(title, style: T.label.copyWith(color: color)),
+          const SizedBox(width: 8),
+          Text('${cards.length}', style: T.label.copyWith(color: T.inkFaint)),
+        ]),
+      ));
+      children.addAll(cards);
+    }
+
+    final showAll = _filter == _Filter.all;
+    if (showAll || _filter == _Filter.needsYou) {
+      group('NEEDS YOU', T.amber,
+          [for (final s in _inState(_needs)) _card(s, T.amber)]);
+    }
+    if (showAll || _filter == _Filter.working) {
+      group('WORKING', T.signal,
+          [for (final s in _inState(_work)) _card(s, T.signal)]);
+    }
+    if (showAll || _filter == _Filter.outside) {
+      group('OUTSIDE TETHER', const Color(0xFF6F9DFF),
+          [for (final e in engine.externalAgents) _externalCard(e)]);
+    }
+    if (showAll || _filter == _Filter.idle) {
+      group('IDLE', T.inkDim,
+          [for (final s in _inState(_idle)) _card(s, T.inkDim)]);
+    }
+    if (showAll || _filter == _Filter.done) {
+      group('DONE', T.inkFaint,
+          [for (final s in _inState(_done)) _card(s, T.inkFaint)]);
+    }
+
+    if (children.isEmpty) {
+      return Center(
+        child: Text('Nothing here.',
+            style: T.body.copyWith(color: T.inkFaint)),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+      children: children,
+    );
+  }
+
+  Widget _empty() => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.smart_toy_outlined,
+                  size: 40, color: T.inkFaint),
+              const SizedBox(height: 16),
+              const Text('No sessions found.',
+                  style: TextStyle(color: T.inkDim, fontSize: 16)),
+              const SizedBox(height: 8),
+              const Text(
+                'Launch one below, or run claude / codex in any terminal on your Mac — it shows up here.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: T.inkFaint, height: 1.6, fontSize: 13),
+              ),
+              const SizedBox(height: 22),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                _pillBtn('New Claude', T.signal,
+                    () => engine.launchAgent('claude')),
+                const SizedBox(width: 10),
+                _pillBtn('Rescan', T.inkDim, engine.scanExternalAgents),
+              ]),
+            ],
+          ),
+        ),
+      );
+
+  Widget _pillBtn(String label, Color color, VoidCallback onTap) => LiquidGlass(
+        radius: 20,
+        blur: 14,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Text(label,
+            style: T.label.copyWith(color: color, fontSize: 12)),
+      );
+
+  // --- cards -----------------------------------------------------------------
 
   Widget _card(AgentSessionInfo s, Color accent) {
     final tail = engine.agentTails[s.id];
@@ -262,9 +267,9 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: LiquidGlass(
-        radius: 16,
+        radius: 18,
         tint: needs ? T.amber : null,
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.zero,
         onTap: () {
           HapticFeedback.selectionClick();
           Navigator.push(
@@ -273,98 +278,234 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                   builder: (_) =>
                       TerminalPage(engine: engine, attachTo: s.id)));
         },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(s.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: T.bodyInk
-                          .copyWith(fontSize: 14, fontWeight: FontWeight.w700)),
-                ),
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration:
-                      BoxDecoration(shape: BoxShape.circle, color: accent),
-                ),
-              ],
-            ),
-            if (s.cwd != null) ...[
-              const SizedBox(height: 2),
-              Text(s.cwd!.split('/').last,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: T.inkFaint, fontSize: 11, fontFamily: 'monospace')),
-            ],
-            if (s.pendingPrompt != null) ...[
-              const SizedBox(height: 10),
-              Text(s.pendingPrompt!,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: T.bodyInk.copyWith(fontSize: 12, height: 1.4)),
-            ] else if (tail != null && tail.trim().isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(8)),
-                child: Text(
-                  _lastLines(tail, 3),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      color: T.inkDim,
-                      fontSize: 10.5,
-                      height: 1.35,
-                      fontFamily: 'monospace'),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 4, color: accent),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(
+                          child: Text(s.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: T.bodyInk.copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                        if (s.cwd != null)
+                          Flexible(
+                            child: Text(s.cwd!.split('/').last,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: T.inkFaint,
+                                    fontSize: 11,
+                                    fontFamily: 'monospace')),
+                          ),
+                      ]),
+                      if (s.pendingPrompt != null) ...[
+                        const SizedBox(height: 10),
+                        Text(s.pendingPrompt!,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: T.bodyInk.copyWith(
+                                fontSize: 13, height: 1.45)),
+                      ] else if (tail != null && tail.trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.28),
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Text(_lastLines(tail, 3),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: T.inkDim,
+                                  fontSize: 11,
+                                  height: 1.4,
+                                  fontFamily: 'monospace')),
+                        ),
+                      ],
+                      if (needs) ...[
+                        const SizedBox(height: 14),
+                        Row(children: [
+                          Expanded(
+                            child: _btn('APPROVE', T.signal, () {
+                              HapticFeedback.mediumImpact();
+                              engine.approve(s.id);
+                            }),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _btn('DENY', T.danger, () {
+                              HapticFeedback.mediumImpact();
+                              engine.deny(s.id);
+                            }),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _btn('OPEN', T.inkDim, () {
+                              Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => TerminalPage(
+                                          engine: engine, attachTo: s.id)));
+                            }),
+                          ),
+                        ]),
+                      ] else if (s.status == AgentStatus.running) ...[
+                        const SizedBox(height: 14),
+                        Row(children: [
+                          Expanded(
+                            child: _btn('INTERRUPT', T.amber, () {
+                              HapticFeedback.mediumImpact();
+                              engine.interrupt(s.id);
+                            }),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _btn('OPEN', T.signal, () {
+                              Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => TerminalPage(
+                                          engine: engine, attachTo: s.id)));
+                            }),
+                          ),
+                        ]),
+                      ] else if (s.status == AgentStatus.exited ||
+                          s.status == AgentStatus.errored) ...[
+                        const SizedBox(height: 14),
+                        _btn('RESTART', const Color(0xFF6F9DFF), () {
+                          HapticFeedback.mediumImpact();
+                          engine.restartAgent(s.id);
+                        }),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ],
-            if (needs) ...[
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: _btn('APPROVE', T.signal, () {
-                    HapticFeedback.mediumImpact();
-                    engine.approve(s.id);
-                  }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _externalCard(Map<String, dynamic> e) {
+    const blue = Color(0xFF6F9DFF);
+    final name = e['name'] as String? ?? '?';
+    final cwd = e['cwd'] as String?;
+    final session = e['session'] as String?; // Claude session id (resumable)
+    final title = e['title'] as String?;
+    final resumable = name == 'claude' || name == 'codex';
+    // Headline: the session's own title if we have one, else project folder.
+    final headline = title ??
+        (cwd != null && cwd.isNotEmpty ? cwd.split('/').last : name);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: LiquidGlass(
+        radius: 18,
+        padding: EdgeInsets.zero,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 4, color: blue),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        const Icon(Icons.terminal_rounded,
+                            size: 16, color: blue),
+                        const SizedBox(width: 8),
+                        // Headline = the session's own title (multiple per
+                        // project), else the folder.
+                        Expanded(
+                          child: Text(headline,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: T.bodyInk.copyWith(
+                                  fontSize: 14.5,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                              color: blue.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Text(name.toUpperCase(),
+                              style: T.label.copyWith(
+                                  color: blue, fontSize: 9)),
+                        ),
+                      ]),
+                      if (cwd != null) ...[
+                        const SizedBox(height: 6),
+                        Text(cwd,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: T.inkFaint,
+                                fontSize: 11.5,
+                                fontFamily: 'monospace')),
+                      ],
+                      const SizedBox(height: 6),
+                      Text(
+                          e['pid'] != null
+                              ? 'Live in another terminal · pid ${e['pid']}'
+                              : session != null
+                                  ? 'Saved session · resumes exactly where it left off'
+                                  : 'Running in another terminal',
+                          style: const TextStyle(color: T.inkDim, fontSize: 12)),
+                      const SizedBox(height: 14),
+                      _btn(resumable ? 'RESUME HERE' : 'RELAUNCH', blue, () {
+                        HapticFeedback.mediumImpact();
+                        // Resume the EXACT session by id when we have one,
+                        // else continue the latest in that folder.
+                        final cmd = session != null
+                            ? 'claude --resume $session'
+                            : resumable
+                                ? '$name --continue'
+                                : name;
+                        engine.launchAgent(cmd, cwd: cwd);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('Resuming in Tether…',
+                              style: const TextStyle(fontSize: 13)),
+                          backgroundColor: T.surfaceRaised,
+                        ));
+                      }),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _btn('DENY', T.danger, () {
-                    HapticFeedback.mediumImpact();
-                    engine.deny(s.id);
-                  }),
-                ),
-              ]),
-            ] else if (s.status == AgentStatus.running) ...[
-              const SizedBox(height: 12),
-              _btn('INTERRUPT', T.amber, () {
-                HapticFeedback.mediumImpact();
-                engine.interrupt(s.id);
-              }),
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _btn(String label, Color color, VoidCallback onTap) => Material(
-        color: color.withValues(alpha: 0.14),
+        color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
+            padding: const EdgeInsets.symmetric(vertical: 11),
             child: Center(
               child: Text(label,
                   style: T.label.copyWith(color: color, fontSize: 11)),
@@ -374,8 +515,9 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
       );
 
   String _lastLines(String s, int n) {
-    final lines =
-        s.split('\n').where((l) => l.trim().isNotEmpty).toList();
-    return lines.length <= n ? lines.join('\n') : lines.sublist(lines.length - n).join('\n');
+    final lines = s.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return lines.length <= n
+        ? lines.join('\n')
+        : lines.sublist(lines.length - n).join('\n');
   }
 }
