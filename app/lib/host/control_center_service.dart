@@ -300,6 +300,9 @@ class ControlCenterService {
   /// App ids currently SIGSTOP-frozen (zero CPU) to save battery.
   final _frozen = <String>{};
 
+  /// Static device facts (model/os/cores/boot) — fetched once per session.
+  Map<String, dynamic>? _deviceCache;
+
   // --- real-time system monitor (streamed only while the screen is open) -----
 
   void _setSysmon(PeerSession peer, bool on) {
@@ -309,7 +312,7 @@ class ControlCenterService {
     // Push a frame immediately, then every 2s while the monitor is open.
     unawaited(_sysmonFrame().then(
         (f) => peer.send(Channels.control, ControlMsg.ccSysmonFrame(f))));
-    _sysmon = Timer.periodic(const Duration(seconds: 2), (_) async {
+    _sysmon = Timer.periodic(const Duration(seconds: 3), (_) async {
       try {
         peer.send(Channels.control,
             ControlMsg.ccSysmonFrame(await _sysmonFrame()));
@@ -338,13 +341,113 @@ class ControlCenterService {
     } catch (_) {}
 
     // Fan RPM + exact die temp need the Intel-only `smc` powermetrics sampler
-    // AND root; Apple Silicon doesn't expose them (and many Macs are fanless).
-    // We report thermal STATE instead (base['thermal'], from pmset -g therm,
-    // no sudo) — the useful signal (is it throttling) without the theatre.
+    // AND root; Apple Silicon doesn't expose them. Everything below is
+    // no-root and rich — the stats you actually fight over on 8GB/256GB.
     return {
       ...base,
       'procs': procs,
+      if (Platform.isMacOS) ...await _richMacStats(),
     };
+  }
+
+  /// Deep system stats, all readable without root (vm_stat, sysctl, df,
+  /// ioreg). Sampled only while the monitor screen is open.
+  Future<Map<String, dynamic>> _richMacStats() async {
+    final out = <String, dynamic>{};
+    try {
+      // CPU user/system/idle from one top sample.
+      final t = await Process.run('top', ['-l', '1', '-n', '0']);
+      final cpu = RegExp(r'([\d.]+)% user, ([\d.]+)% sys, ([\d.]+)% idle')
+          .firstMatch(t.stdout as String);
+      if (cpu != null) {
+        out['cpuUser'] = double.parse(cpu.group(1)!);
+        out['cpuSys'] = double.parse(cpu.group(2)!);
+      }
+    } catch (_) {}
+    try {
+      final page = int.parse(
+          (await Process.run('sysctl', ['-n', 'hw.pagesize'])).stdout.trim());
+      final vm = (await Process.run('vm_stat', [])).stdout as String;
+      int pages(String k) =>
+          int.tryParse(RegExp('$k:\\s+(\\d+)').firstMatch(vm)?.group(1) ?? '') ??
+          0;
+      final mb = page / (1024 * 1024);
+      out['memActive'] = (pages('Pages active') * mb).round();
+      out['memWired'] = (pages('Pages wired down') * mb).round();
+      out['memCompressed'] =
+          (pages('Pages occupied by compressor') * mb).round();
+    } catch (_) {}
+    try {
+      final sw = (await Process.run('sysctl', ['-n', 'vm.swapusage'])).stdout
+          as String;
+      final m = RegExp(r'total = ([\d.]+)M\s+used = ([\d.]+)M').firstMatch(sw);
+      if (m != null) {
+        out['swapTotal'] = double.parse(m.group(1)!).round();
+        out['swapUsed'] = double.parse(m.group(2)!).round();
+      }
+      final mp = (await Process.run('memory_pressure', [])).stdout as String;
+      final free = RegExp(r'free percentage: (\d+)%').firstMatch(mp);
+      if (free != null) out['memFreePct'] = int.parse(free.group(1)!);
+    } catch (_) {}
+    try {
+      final df = (await Process.run('df', ['-k', '/'])).stdout as String;
+      final row = df.trim().split('\n').last.split(RegExp(r'\s+'));
+      if (row.length >= 4) {
+        out['diskTotal'] = (int.parse(row[1]) / (1024 * 1024)).round(); // GB
+        out['diskUsed'] = (int.parse(row[2]) / (1024 * 1024)).round();
+      }
+    } catch (_) {}
+    try {
+      final io =
+          (await Process.run('ioreg', ['-rn', 'AppleSmartBattery'])).stdout
+              as String;
+      int? iv(String k) => int.tryParse(
+          RegExp('"$k" = (-?\\d+)').firstMatch(io)?.group(1) ?? '');
+      final temp = iv('Temperature');
+      if (temp != null) out['battTemp'] = temp / 100.0; // °C
+      final volt = iv('Voltage');
+      if (volt != null) out['battVolt'] = volt / 1000.0; // V
+      final raw = iv('AppleRawMaxCapacity');
+      final cur = iv('CurrentCapacity'); // percent on AS
+      if (raw != null && cur != null) {
+        out['battMax'] = raw;
+        out['battMah'] = (raw * cur / 100).round();
+      }
+    } catch (_) {}
+    // Static device facts never change during a session — fetch once, cache.
+    try {
+      if (_deviceCache == null) {
+        final c = <String, dynamic>{};
+        c['model'] =
+            (await Process.run('sysctl', ['-n', 'hw.model'])).stdout.trim();
+        c['os'] =
+            (await Process.run('sw_vers', ['-productVersion'])).stdout.trim();
+        c['cores'] = int.tryParse(
+            (await Process.run('sysctl', ['-n', 'hw.ncpu'])).stdout.trim());
+        final boot =
+            (await Process.run('sysctl', ['-n', 'kern.boottime'])).stdout
+                as String;
+        c['_bootSec'] = int.tryParse(
+            RegExp(r'sec = (\d+)').firstMatch(boot)?.group(1) ?? '');
+        _deviceCache = c;
+      }
+      out['model'] = _deviceCache!['model'];
+      out['os'] = _deviceCache!['os'];
+      out['cores'] = _deviceCache!['cores'];
+      final sec = _deviceCache!['_bootSec'] as int?;
+      if (sec != null) {
+        out['uptimeMin'] = DateTime.now()
+            .difference(DateTime.fromMillisecondsSinceEpoch(sec * 1000))
+            .inMinutes;
+      }
+    } catch (_) {}
+    try {
+      // Connection type + IP.
+      final net = (await Process.run('ipconfig', ['getifaddr', 'en0'])).stdout
+          .trim();
+      if (net.isNotEmpty) out['ip'] = net;
+    } catch (_) {}
+    return out;
   }
 
   /// Force-kill by pretty name (matches the sysmon list). Uses pkill -f so

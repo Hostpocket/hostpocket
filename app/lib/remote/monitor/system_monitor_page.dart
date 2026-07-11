@@ -60,17 +60,31 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
                   Row(children: [
                     Expanded(
                         child: _gauge('CPU', '${s['cpu'] ?? '—'}%',
-                            (s['cpu'] as int?) ?? 0, 100)),
+                            (s['cpu'] as int?) ?? 0, 100,
+                            sub: _cpuSub(s))),
                     const SizedBox(width: 12),
                     Expanded(child: _ramGauge(s)),
                   ]),
                   const SizedBox(height: 12),
+                  _memoryDetail(s),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(child: _diskCard(s)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _batteryCard(s)),
+                  ]),
+                  const SizedBox(height: 12),
                   _sensors(s),
+                  const SizedBox(height: 12),
+                  _deviceCard(s),
                   const SizedBox(height: 22),
-                  const Text('TOP MEMORY', style: T.label),
-                  const SizedBox(height: 4),
-                  const Text('Tap a process to force-kill it',
-                      style: TextStyle(color: T.inkFaint, fontSize: 12)),
+                  Row(children: [
+                    const Text('TOP MEMORY', style: T.label),
+                    const Spacer(),
+                    Text('tap to kill',
+                        style: T.label.copyWith(
+                            fontSize: 9, color: T.inkFaint)),
+                  ]),
                   const SizedBox(height: 12),
                   for (final p in (s['procs'] as List? ?? const []))
                     _procRow((p as Map).cast()),
@@ -80,7 +94,13 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
     );
   }
 
-  Widget _gauge(String label, String value, int v, int max) {
+  String? _cpuSub(Map<String, dynamic> s) {
+    final u = s['cpuUser'], sy = s['cpuSys'];
+    if (u == null || sy == null) return null;
+    return 'user ${(u as num).round()}% · sys ${(sy as num).round()}%';
+  }
+
+  Widget _gauge(String label, String value, int v, int max, {String? sub}) {
     final frac = (v / max).clamp(0.0, 1.0);
     final hot = frac >= 0.85;
     return LiquidGlass(
@@ -92,6 +112,10 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
           Text(label, style: T.label.copyWith(fontSize: 10)),
           const SizedBox(height: 8),
           Text(value, style: T.display(context, size: 30)),
+          if (sub != null) ...[
+            const SizedBox(height: 2),
+            Text(sub, style: const TextStyle(color: T.inkFaint, fontSize: 11)),
+          ],
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
@@ -105,6 +129,126 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
         ],
       ),
     );
+  }
+
+  // --- rich cards ------------------------------------------------------------
+
+  Widget _card(String label, {required List<Widget> children, IconData? icon}) =>
+      LiquidGlass(
+        radius: 20,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              if (icon != null) ...[
+                Icon(icon, size: 14, color: T.inkDim),
+                const SizedBox(width: 6),
+              ],
+              Text(label, style: T.label.copyWith(fontSize: 10)),
+            ]),
+            const SizedBox(height: 10),
+            ...children,
+          ],
+        ),
+      );
+
+  Widget _statRow(String k, String v, {Color? color}) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(k, style: const TextStyle(color: T.inkDim, fontSize: 12.5)),
+          Text(v,
+              style: TextStyle(
+                  color: color ?? T.ink,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'monospace')),
+        ]),
+      );
+
+  Widget _memoryDetail(Map<String, dynamic> s) {
+    String g(String k) {
+      final v = s[k] as int?;
+      return v == null ? '—' : '${(v / 1024).toStringAsFixed(2)} GB';
+    }
+
+    final swapU = s['swapUsed'] as int?, swapT = s['swapTotal'] as int?;
+    final pressure = s['memFreePct'] != null ? 100 - (s['memFreePct'] as int) : null;
+    return _card('MEMORY BREAKDOWN', icon: Icons.memory_rounded, children: [
+      _statRow('Active', g('memActive'), color: const Color(0xFF8B7BFF)),
+      _statRow('Wired', g('memWired'), color: const Color(0xFF5B9DFF)),
+      _statRow('Compressed', g('memCompressed'), color: T.signal),
+      if (swapU != null && swapT != null)
+        _statRow('Swap',
+            '${(swapU / 1024).toStringAsFixed(1)} / ${(swapT / 1024).toStringAsFixed(0)} GB',
+            color: swapU > swapT * 0.7 ? T.danger : T.ink),
+      if (pressure != null)
+        _statRow('Pressure', '$pressure%',
+            color: pressure >= 70 ? T.amber : T.ink),
+    ]);
+  }
+
+  Widget _diskCard(Map<String, dynamic> s) {
+    final used = s['diskUsed'] as int?, total = s['diskTotal'] as int?;
+    final pct = (used != null && total != null && total > 0)
+        ? (used * 100 / total).round()
+        : 0;
+    return _card('DISK', icon: Icons.storage_rounded, children: [
+      Text('$pct%', style: T.display(context, size: 26)),
+      const SizedBox(height: 2),
+      Text(used != null ? '$used / $total GB' : '—',
+          style: const TextStyle(color: T.inkFaint, fontSize: 11)),
+      const SizedBox(height: 8),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: LinearProgressIndicator(
+          value: pct / 100,
+          minHeight: 6,
+          backgroundColor: Colors.white12,
+          valueColor: AlwaysStoppedAnimation(pct >= 90 ? T.danger : T.signal),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _batteryCard(Map<String, dynamic> s) {
+    final pct = s['battery'] as int?;
+    final temp = (s['battTemp'] as num?)?.toDouble();
+    final volt = (s['battVolt'] as num?)?.toDouble();
+    final charging = s['charging'] == true;
+    return _card('BATTERY', icon: Icons.battery_full_rounded, children: [
+      Text(pct != null ? '$pct%' : '—', style: T.display(context, size: 26)),
+      const SizedBox(height: 2),
+      Text(charging ? 'charging' : 'on battery',
+          style: TextStyle(
+              color: charging ? T.signal : T.inkFaint, fontSize: 11)),
+      const SizedBox(height: 8),
+      if (temp != null)
+        _statRow('Temp', '${temp.toStringAsFixed(1)}°C',
+            color: temp >= 40 ? T.amber : T.ink),
+      if (volt != null) _statRow('Voltage', '${volt.toStringAsFixed(2)} V'),
+    ]);
+  }
+
+  Widget _deviceCard(Map<String, dynamic> s) {
+    final model = s['model'] as String?;
+    final os = s['os'] as String?;
+    final cores = s['cores'] as int?;
+    final up = s['uptimeMin'] as int?;
+    final ip = s['ip'] as String?;
+    String uptime() {
+      if (up == null) return '—';
+      final d = up ~/ 1440, h = (up % 1440) ~/ 60, m = up % 60;
+      return d > 0 ? '${d}d ${h}h' : (h > 0 ? '${h}h ${m}m' : '${m}m');
+    }
+
+    return _card('DEVICE', icon: Icons.laptop_mac_rounded, children: [
+      if (model != null) _statRow('Model', model),
+      if (os != null) _statRow('macOS', os),
+      if (cores != null) _statRow('Cores', '$cores'),
+      _statRow('Uptime', uptime()),
+      if (ip != null) _statRow('IP', ip),
+    ]);
   }
 
   Widget _ramGauge(Map<String, dynamic> s) {
