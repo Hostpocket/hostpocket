@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../bridge/input_shim.dart';
@@ -220,7 +221,8 @@ class HostEngine extends ChangeNotifier {
       final sources = await screen.listScreens();
       await screen.publish(peer.pc,
           source: sources.isNotEmpty ? sources.first : null);
-      _syncInputDisplay(sources.isNotEmpty ? 0 : null);
+      await _syncInputDisplay(sources.isNotEmpty ? 0 : null,
+          sourceId: sources.isNotEmpty ? sources.first.id : null);
       await _sendHostInfo(peer);
     } catch (e) {
       // No capture permission yet — session still serves terminal + agents.
@@ -241,7 +243,8 @@ class HostEngine extends ChangeNotifier {
           final source = sources.where((s) => s.id == msg['id']).firstOrNull;
           if (source != null) {
             await screen.selectDisplay(peer.pc, source);
-            _syncInputDisplay(sources.indexOf(source));
+            await _syncInputDisplay(sources.indexOf(source),
+                sourceId: source.id);
             // Re-announce so the remote's picker highlights the live screen.
             await _sendHostInfo(peer);
           }
@@ -287,20 +290,46 @@ class HostEngine extends ChangeNotifier {
     _setStatus('waiting for remote');
   }
 
-  /// Point InputSink at the real logical bounds of the captured display.
+  /// Point InputSink at the real GLOBAL bounds of the captured display.
   ///
-  /// Flutter's PlatformDispatcher exposes size + devicePixelRatio per display
-  /// (physical px → logical = size/dpr) but not virtual-desktop offsets, so
-  /// offsets are correct for the primary display only. Multi-monitor offsets
-  /// land with the multi-monitor picker (docs/HANDOFF.md "What is LEFT").
-  void _syncInputDisplay(int? sourceIndex) {
-    final displays = PlatformDispatcher.instance.displays.toList();
-    if (sourceIndex == null || displays.isEmpty) return;
-    final d = displays[sourceIndex < displays.length ? sourceIndex : 0];
-    final w = (d.size.width / d.devicePixelRatio).round();
-    final h = (d.size.height / d.devicePixelRatio).round();
-    if (w > 0 && h > 0) {
-      inputSink.display = DisplayRect(0, 0, w, h);
+  /// Origins come from native CGDisplayBounds (tether/displays channel) —
+  /// the same top-left global space CGEvent injection uses. Without real
+  /// origins, watching a secondary monitor moved the cursor on the primary
+  /// one (normalized coords were mapped into the wrong screen's rectangle).
+  static const _displaysChannel = MethodChannel('tether/displays');
+
+  Future<void> _syncInputDisplay(int? sourceIndex, {String? sourceId}) async {
+    if (sourceIndex == null) return;
+    try {
+      final raw = await _displaysChannel.invokeMethod<List<dynamic>>('bounds');
+      final list = [for (final e in raw ?? []) (e as Map).cast<String, dynamic>()];
+      if (list.isEmpty) throw MissingPluginException();
+      // desktopCapturer source ids on macOS are the CGDirectDisplayID —
+      // match by id first, fall back to list order.
+      Map<String, dynamic>? match;
+      final wantedId = int.tryParse(sourceId ?? '');
+      if (wantedId != null) {
+        for (final d in list) {
+          if (d['id'] == wantedId) match = d;
+        }
+      }
+      match ??= list[sourceIndex < list.length ? sourceIndex : 0];
+      inputSink.display = DisplayRect(
+        (match['x'] as num).toInt(),
+        (match['y'] as num).toInt(),
+        (match['w'] as num).toInt(),
+        (match['h'] as num).toInt(),
+      );
+      debugPrint('[tether-host] input display -> ${inputSink.display.x},'
+          '${inputSink.display.y} ${inputSink.display.w}x${inputSink.display.h}');
+    } catch (_) {
+      // Channel unavailable (Windows / older Runner): primary-only fallback.
+      final displays = PlatformDispatcher.instance.displays.toList();
+      if (displays.isEmpty) return;
+      final d = displays[sourceIndex < displays.length ? sourceIndex : 0];
+      final w = (d.size.width / d.devicePixelRatio).round();
+      final h = (d.size.height / d.devicePixelRatio).round();
+      if (w > 0 && h > 0) inputSink.display = DisplayRect(0, 0, w, h);
     }
   }
 
