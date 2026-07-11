@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
@@ -334,6 +336,10 @@ class _TerminalPageState extends State<TerminalPage> {
                 terminal,
                 focusNode: _termFocus,
                 autofocus: true,
+                // Soft keyboards don't send a delete key event when the hidden
+                // input is empty; deleteDetection keeps a sentinel char so the
+                // phone's own Backspace reaches the PTY.
+                deleteDetection: _touch,
                 backgroundOpacity: 1,
               ),
             ),
@@ -348,7 +354,12 @@ class _TerminalPageState extends State<TerminalPage> {
   /// (claude, vim, menus) needs. Fixed layout: the essentials are ALWAYS
   /// visible (Enter never scrolls off), with a keyboard-hide toggle so you can
   /// scroll history, and Enter given prominent space.
+  /// Only touch remotes need the accessory bar; desktop-to-desktop uses a
+  /// real keyboard.
+  static final bool _touch = !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+
   Widget _keyBar() {
+    if (!_touch) return const SizedBox.shrink();
     return Container(
       decoration: const BoxDecoration(
         color: Color(0xFF16181D),
@@ -358,25 +369,36 @@ class _TerminalPageState extends State<TerminalPage> {
       child: Row(
         children: [
           _iconKey(
-              _keyboardOpen ? Icons.keyboard_hide_rounded : Icons.keyboard_rounded,
+              _keyboardOpen
+                  ? Icons.keyboard_hide_rounded
+                  : Icons.keyboard_rounded,
               _toggleKeyboard),
           _gap,
-          _key('esc', () => _raw([0x1b])),
+          // Middle cluster scrolls; the two most-used keys stay pinned right.
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                _key('esc', () => _raw([0x1b])),
+                _gap,
+                _keyToggle('⌃', _ctrl, () => setState(() => _ctrl = !_ctrl)),
+                _gap,
+                _key('⇥', () => _raw([0x09])),
+                _gap,
+                _key('↑', () => _raw([0x1b, 0x5b, 0x41])),
+                _gap,
+                _key('↓', () => _raw([0x1b, 0x5b, 0x42])),
+                _gap,
+                _key('←', () => _raw([0x1b, 0x5b, 0x44])),
+                _gap,
+                _key('→', () => _raw([0x1b, 0x5b, 0x43])),
+              ],
+            ),
+          ),
           _gap,
-          _keyToggle('⌃', _ctrl, () => setState(() => _ctrl = !_ctrl)),
+          _key('⌫', () => _raw([0x7f])), // DEL — what a Mac backspace sends
           _gap,
-          _key('⇥', () => _raw([0x09])),
-          _gap,
-          _key('↑', () => _raw([0x1b, 0x5b, 0x41])),
-          _gap,
-          _key('↓', () => _raw([0x1b, 0x5b, 0x42])),
-          _gap,
-          _key('←', () => _raw([0x1b, 0x5b, 0x44])),
-          _gap,
-          _key('→', () => _raw([0x1b, 0x5b, 0x43])),
-          _gap,
-          // Enter takes the remaining width so it's always big + reachable.
-          Expanded(child: _key('⏎', () => _raw([0x0d]), accent: true)),
+          _key('⏎', () => _raw([0x0d]), accent: true, minWidth: 70),
         ],
       ),
     );
@@ -407,7 +429,8 @@ class _TerminalPageState extends State<TerminalPage> {
     _sendBytes?.call(bytes);
   }
 
-  Widget _key(String label, VoidCallback onTap, {bool accent = false}) =>
+  Widget _key(String label, VoidCallback onTap,
+          {bool accent = false, double minWidth = 34}) =>
       Material(
         color: accent ? const Color(0xFF1F4A32) : const Color(0xFF23262C),
         borderRadius: BorderRadius.circular(8),
@@ -416,7 +439,7 @@ class _TerminalPageState extends State<TerminalPage> {
           onTap: onTap,
           child: Container(
             height: 38,
-            constraints: const BoxConstraints(minWidth: 34),
+            constraints: BoxConstraints(minWidth: minWidth),
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Text(label,

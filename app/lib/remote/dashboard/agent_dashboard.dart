@@ -159,20 +159,25 @@ class _AgentDashboardState extends State<AgentDashboard> {
                       style: T.display(context, size: 44),
                     ),
                     const SizedBox(height: 18),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(children: [
-                        _NavChip(
-                          icon: Icons.desktop_windows_outlined,
-                          label: 'SCREEN',
+                    GridView.count(
+                      crossAxisCount: 3,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 1.02,
+                      children: [
+                        _NavTile(
+                          icon: Icons.view_column_rounded,
+                          label: 'BOARD',
+                          accent: attention > 0,
                           onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute(
                                   builder: (_) =>
-                                      ScreenViewer(engine: engine))),
+                                      AgentBoardPage(engine: engine))),
                         ),
-                        const SizedBox(width: 10),
-                        _NavChip(
+                        _NavTile(
                           icon: Icons.terminal_rounded,
                           label: 'TERMINAL',
                           onTap: () => Navigator.push(
@@ -181,8 +186,16 @@ class _AgentDashboardState extends State<AgentDashboard> {
                                   builder: (_) =>
                                       TerminalPage(engine: engine))),
                         ),
-                        const SizedBox(width: 10),
-                        _NavChip(
+                        _NavTile(
+                          icon: Icons.desktop_windows_outlined,
+                          label: 'SCREEN',
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      ScreenViewer(engine: engine))),
+                        ),
+                        _NavTile(
                           icon: Icons.tune_rounded,
                           label: 'CONTROL',
                           onTap: () => Navigator.push(
@@ -191,8 +204,7 @@ class _AgentDashboardState extends State<AgentDashboard> {
                                   builder: (_) =>
                                       ControlCenterPage(engine: engine))),
                         ),
-                        const SizedBox(width: 10),
-                        _NavChip(
+                        _NavTile(
                           icon: Icons.monitor_heart_rounded,
                           label: 'MONITOR',
                           onTap: () => Navigator.push(
@@ -201,17 +213,7 @@ class _AgentDashboardState extends State<AgentDashboard> {
                                   builder: (_) =>
                                       SystemMonitorPage(engine: engine))),
                         ),
-                        const SizedBox(width: 10),
-                        _NavChip(
-                          icon: Icons.view_column_rounded,
-                          label: 'BOARD',
-                          onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      AgentBoardPage(engine: engine))),
-                        ),
-                      ]),
+                      ],
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -353,29 +355,42 @@ class _VitalsRow extends StatelessWidget {
   }
 }
 
-class _NavChip extends StatelessWidget {
-  const _NavChip(
-      {required this.icon, required this.label, required this.onTap});
+/// Bigger square nav card — replaces the cramped horizontal chip strip so the
+/// destinations don't run off the side of the screen as they grow.
+class _NavTile extends StatelessWidget {
+  const _NavTile(
+      {required this.icon,
+      required this.label,
+      required this.onTap,
+      this.accent = false});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
     return LiquidGlass(
-      radius: 12,
-      blur: 14,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      radius: 16,
+      blur: 16,
+      tint: accent ? T.amber : null,
       onTap: onTap,
-      child: Row(children: [
-        Icon(icon, size: 16, color: T.ink),
-        const SizedBox(width: 8),
-        Text(label,
-            style: T.label.copyWith(color: T.ink, letterSpacing: 1.6)),
-      ]),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 26, color: accent ? T.amber : T.ink),
+          const SizedBox(height: 8),
+          Text(label,
+              style: T.label.copyWith(
+                  color: accent ? T.amber : T.inkDim,
+                  fontSize: 10,
+                  letterSpacing: 1.4)),
+        ],
+      ),
     );
   }
 }
+
 
 class _AgentCard extends StatelessWidget {
   const _AgentCard({required this.session, required this.engine});

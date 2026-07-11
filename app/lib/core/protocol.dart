@@ -345,6 +345,11 @@ abstract final class AgentsMsg {
   static Map<String, dynamic> restart(String sessionId) =>
       {'t': 'restart', 'sid': sessionId};
 
+  /// remote -> host: dismiss a session — kill its PTY (if alive) and drop it
+  /// from the board. [kill] false = only remove an already-exited one.
+  static Map<String, dynamic> dismiss(String sessionId, {bool kill = true}) =>
+      {'t': 'dismiss', 'sid': sessionId, 'kill': kill};
+
   // remote -> host actions:
   static Map<String, dynamic> approve(String sessionId) => {'t': 'approve', 'sid': sessionId};
   static Map<String, dynamic> deny(String sessionId) => {'t': 'deny', 'sid': sessionId};

@@ -37,7 +37,44 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
     }
   }
 
-  void _refresh() => setState(() {});
+  final _subscribed = <String>{};
+
+  void _refresh() {
+    // Keep tails flowing for any session that appeared after we opened.
+    for (final s in engine.agentSessions.values) {
+      if (_subscribed.add(s.id)) engine.subscribeTail(s.id);
+    }
+    setState(() {});
+  }
+
+  void _dismiss(AgentSessionInfo s) {
+    HapticFeedback.mediumImpact();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: T.surface,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          Text(s.title,
+              style: T.bodyInk.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.close_rounded, color: T.danger),
+            title: Text(
+                s.status == AgentStatus.exited
+                    ? 'Remove from board'
+                    : 'Stop & remove from Tether',
+                style: const TextStyle(color: T.danger)),
+            onTap: () {
+              engine.dismissAgent(s.id,
+                  kill: s.status != AgentStatus.exited);
+              Navigator.pop(ctx);
+            },
+          ),
+        ]),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -278,6 +315,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                   builder: (_) =>
                       TerminalPage(engine: engine, attachTo: s.id)));
         },
+        onLongPress: () => _dismiss(s),
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -514,8 +552,19 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
         ),
       );
 
+  /// Strip ANSI/VT escape sequences + control chars so a raw PTY tail reads as
+  /// clean text on the card (no `[41G` garbage).
+  static final _ansi = RegExp(
+      r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]|[\x00-\x08\x0b-\x1f\x7f]');
+
+  String _clean(String s) => s.replaceAll(_ansi, '');
+
   String _lastLines(String s, int n) {
-    final lines = s.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final lines = _clean(s)
+        .split('\n')
+        .map((l) => l.trimRight())
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
     return lines.length <= n
         ? lines.join('\n')
         : lines.sublist(lines.length - n).join('\n');

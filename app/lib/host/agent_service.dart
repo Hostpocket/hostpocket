@@ -205,6 +205,13 @@ class AgentService {
           _subscribedTails.add(sid!);
         case 'unsub':
           _subscribedTails.remove(sid);
+        case 'dismiss':
+          // Kill the PTY (if asked) and drop the session so it leaves the
+          // board — the "remove from Tether" the user wants.
+          if (msg['kill'] != false) terminals.kill(sid!);
+          terminals.remove(sid!);
+          _statuses.remove(sid);
+          peer.send(Channels.agents, AgentsMsg.list(describeAll()));
         case 'scan':
           unawaited(_pushExternal(peer));
         case 'restart':

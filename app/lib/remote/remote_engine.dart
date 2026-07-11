@@ -373,6 +373,8 @@ class RemoteEngine extends ChangeNotifier {
   void unsubscribeTail(String sid) => _peer?.send(Channels.agents, AgentsMsg.unsubscribe(sid));
   void scanExternalAgents() => _peer?.send(Channels.agents, AgentsMsg.scanExternal());
   void restartAgent(String sid) => _peer?.send(Channels.agents, AgentsMsg.restart(sid));
+  void dismissAgent(String sid, {bool kill = true}) =>
+      _peer?.send(Channels.agents, AgentsMsg.dismiss(sid, kill: kill));
 
   // --- screen/input ------------------------------------------------------
 
