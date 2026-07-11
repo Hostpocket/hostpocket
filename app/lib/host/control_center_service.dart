@@ -322,21 +322,24 @@ class ControlCenterService {
 
   Future<Map<String, dynamic>> _sysmonFrame() async {
     final base = await vitals(); // cpu, ram, battery, thermal
-    // Top processes by RAM (cheap; no sudo). RSS is in KB.
+    // Top processes by MEMORY (`-m` sorts by rss; `-r` would sort by CPU —
+    // that was the bug showing WindowServer at 0.0G on top). RSS is in KB.
     final procs = <Map<String, dynamic>>[];
     try {
-      final r = await Process.run(
-          'ps', ['-Aro', 'rss,pcpu,comm']); // sorted desc by rss
+      final r = await Process.run('ps', ['-Amo', 'pid,rss,pcpu,comm']);
       final lines = (r.stdout as String).split('\n').skip(1);
       for (final l in lines) {
-        final m = RegExp(r'^\s*(\d+)\s+([\d.]+)\s+(.+)$').firstMatch(l);
+        final m =
+            RegExp(r'^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(.+)$').firstMatch(l);
         if (m == null) continue;
+        final rssKb = int.parse(m.group(2)!);
         procs.add({
-          'rssMb': (int.parse(m.group(1)!) / 1024).round(),
-          'cpu': double.tryParse(m.group(2)!) ?? 0,
-          'name': _prettyProc(m.group(3)!),
+          'pid': int.parse(m.group(1)!),
+          'rssMb': (rssKb / 1024).round(),
+          'cpu': double.tryParse(m.group(3)!) ?? 0,
+          'name': _prettyProc(m.group(4)!),
         });
-        if (procs.length >= 12) break;
+        if (procs.length >= 15) break;
       }
     } catch (_) {}
 
@@ -390,11 +393,21 @@ class ControlCenterService {
       if (free != null) out['memFreePct'] = int.parse(free.group(1)!);
     } catch (_) {}
     try {
-      final df = (await Process.run('df', ['-k', '/'])).stdout as String;
-      final row = df.trim().split('\n').last.split(RegExp(r'\s+'));
+      // The APFS Data volume holds the real user usage; the root '/' is a
+      // sealed system snapshot whose own "used" is tiny and misleading.
+      final df = await Process.run('df', ['-k', '/System/Volumes/Data']);
+      var out2 = (df.stdout as String).trim();
+      if (!out2.contains('/System/Volumes/Data')) {
+        out2 = ((await Process.run('df', ['-k', '/'])).stdout as String).trim();
+      }
+      final row = out2.split('\n').last.split(RegExp(r'\s+'));
       if (row.length >= 4) {
-        out['diskTotal'] = (int.parse(row[1]) / (1024 * 1024)).round(); // GB
-        out['diskUsed'] = (int.parse(row[2]) / (1024 * 1024)).round();
+        final total = int.parse(row[1]);
+        final avail = int.parse(row[3]);
+        out['diskTotal'] = (total / (1024 * 1024)).round(); // GB
+        // Used = total − container-wide free (avail), not the volume's own
+        // "used" column — that's what makes it read 99% correctly.
+        out['diskUsed'] = ((total - avail) / (1024 * 1024)).round();
       }
     } catch (_) {}
     try {

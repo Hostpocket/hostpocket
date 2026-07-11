@@ -205,7 +205,7 @@ class TerminalService {
           // output pipes through because the id is already in _attached.
           _attached.add(sid!);
           final s = _sessions[sid];
-          _log('attach: $sid exists=${s != null}');
+          _log('attach: $sid exists=${s != null} tailLen=${s?.tail.length ?? 0}');
           if (s != null) {
             // Replay current screen so the remote isn't blank; then nudge the
             // PTY (tiny resize) so a full-screen TUI like claude repaints.
@@ -230,8 +230,13 @@ class TerminalService {
     final key = '${peer.hashCode}:${s.id}';
     if (!_piped.add(key)) return;
     s.output.stream.listen((data) {
-      if (_attached.contains(s.id) && _peers.contains(peer)) {
+      final att = _attached.contains(s.id);
+      final has = _peers.contains(peer);
+      if (att && has) {
         peer.send(Channels.terminal, TerminalMsg.data(s.id, base64Encode(data)));
+        _log('send ${s.id}: ${data.length}B');
+      } else {
+        _log('DROP ${s.id}: ${data.length}B (attached=$att peer=$has)');
       }
     });
     s.pty.exitCode.then((code) {

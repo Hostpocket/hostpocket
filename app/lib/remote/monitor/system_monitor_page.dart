@@ -86,6 +86,7 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
                             fontSize: 9, color: T.inkFaint)),
                   ]),
                   const SizedBox(height: 12),
+                  _procHeader(),
                   for (final p in (s['procs'] as List? ?? const []))
                     _procRow((p as Map).cast()),
                 ],
@@ -320,10 +321,31 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
     );
   }
 
+  Widget _procHeader() => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+        child: Row(children: [
+          Expanded(child: Text('PROCESS', style: T.label.copyWith(fontSize: 9))),
+          SizedBox(
+              width: 70,
+              child: Text('MEMORY',
+                  textAlign: TextAlign.right,
+                  style: T.label.copyWith(fontSize: 9))),
+          SizedBox(
+              width: 52,
+              child: Text('CPU',
+                  textAlign: TextAlign.right,
+                  style: T.label.copyWith(fontSize: 9))),
+        ]),
+      );
+
+  String _mem(int mb) =>
+      mb >= 1024 ? '${(mb / 1024).toStringAsFixed(2)} GB' : '$mb MB';
+
   Widget _procRow(Map<String, dynamic> p) {
     final name = p['name'] as String? ?? '?';
     final rss = p['rssMb'] as int? ?? 0;
     final cpu = (p['cpu'] as num?)?.toDouble() ?? 0;
+    final heavy = rss >= 512; // >=0.5 GB
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: LiquidGlass(
@@ -340,16 +362,23 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
                   overflow: TextOverflow.ellipsis,
                   style: T.bodyInk.copyWith(fontSize: 14)),
             ),
-            const SizedBox(width: 10),
-            Text('${(rss / 1024).toStringAsFixed(1)}G',
-                style: T.label.copyWith(color: T.ink)),
-            const SizedBox(width: 12),
             SizedBox(
-              width: 46,
+              width: 70,
+              child: Text(_mem(rss),
+                  textAlign: TextAlign.right,
+                  style: T.label.copyWith(
+                      color: heavy ? T.amber : T.ink,
+                      fontSize: 12,
+                      fontFamily: 'monospace')),
+            ),
+            SizedBox(
+              width: 52,
               child: Text('${cpu.toStringAsFixed(0)}%',
                   textAlign: TextAlign.right,
                   style: T.label.copyWith(
-                      color: cpu >= 50 ? T.amber : T.inkDim)),
+                      color: cpu >= 50 ? T.danger : T.inkDim,
+                      fontSize: 12,
+                      fontFamily: 'monospace')),
             ),
           ],
         ),
