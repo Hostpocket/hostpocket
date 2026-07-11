@@ -60,6 +60,8 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
   @override
   Widget build(BuildContext context) {
     final all = engine.agentSessions.values.toList();
+    final ext = engine.externalAgents;
+    final empty = all.isEmpty && ext.isEmpty;
     return Scaffold(
       backgroundColor: T.bg,
       appBar: AppBar(
@@ -67,21 +69,52 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
         title: const Text('AGENT BOARD', style: T.label),
         centerTitle: false,
         actions: [
+          IconButton(
+            tooltip: 'Rescan',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              engine.scanExternalAgents();
+            },
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: Center(
-              child: Text('${all.length} AGENTS',
+              child: Text('${all.length + ext.length} AGENTS',
                   style: T.label.copyWith(color: T.inkFaint)),
             ),
           ),
         ],
       ),
       body: LiquidBackdrop(
-        child: all.isEmpty
-            ? const Center(
-                child: Text('No agents yet.\nLaunch one from the dashboard.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: T.inkFaint, height: 1.6)))
+        child: empty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                          'No agents found.',
+                          style: TextStyle(
+                              color: T.inkDim, fontSize: 16, height: 1.6)),
+                      const SizedBox(height: 8),
+                      const Text(
+                          'Launch one from the dashboard, or start claude / codex in any terminal on your Mac — it shows up here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: T.inkFaint, height: 1.6)),
+                      const SizedBox(height: 20),
+                      TextButton.icon(
+                        onPressed: () => engine.scanExternalAgents(),
+                        icon: const Icon(Icons.refresh_rounded,
+                            color: T.signal, size: 18),
+                        label: Text('RESCAN',
+                            style: T.label.copyWith(color: T.signal)),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             : ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
