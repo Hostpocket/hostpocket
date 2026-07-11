@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
+import '../viewer/screen_viewer.dart';
 
 /// A saved website shortcut (templates + user-added customs).
 class _Site {
@@ -57,6 +58,11 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
   /// User-saved websites (persisted on the phone).
   var _customSites = <_Site>[];
 
+  /// After launching an app, also jump the phone to the live screen view so
+  /// you can watch/touch it. Off = the app just opens on the Mac and you stay
+  /// in Control Center. Persisted.
+  bool _jumpToScreen = false;
+
   static const _appIcons = <String, IconData>{
     'vscode': Icons.code_rounded,
     'chrome': Icons.public_rounded,
@@ -104,14 +110,30 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
 
   Future<void> _loadSites() async {
     final prefs = await SharedPreferences.getInstance();
+    final jump = prefs.getBool('tether.cc_jump') ?? false;
     final raw = prefs.getString('tether.cc_sites');
-    if (raw == null || !mounted) return;
+    if (!mounted) return;
     setState(() {
-      _customSites = [
-        for (final e in jsonDecode(raw) as List)
-          _Site(e['name'] as String, e['url'] as String, custom: true),
-      ];
+      _jumpToScreen = jump;
+      if (raw != null) {
+        _customSites = [
+          for (final e in jsonDecode(raw) as List)
+            _Site(e['name'] as String, e['url'] as String, custom: true),
+        ];
+      }
     });
+  }
+
+  Future<void> _setJump(bool v) async {
+    setState(() => _jumpToScreen = v);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('tether.cc_jump', v);
+  }
+
+  /// Open the phone's live screen view (to watch/touch what just launched).
+  void _openScreen() {
+    Navigator.push(context,
+        MaterialPageRoute(builder: (_) => ScreenViewer(engine: engine)));
   }
 
   Future<void> _saveSites() async {
@@ -183,6 +205,12 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                   ]),
                   const SizedBox(height: 10),
 
+                  const SizedBox(height: 10),
+
+                  // --- 24/7 keep-awake -----------------------------------
+                  _awakeTile(cc),
+                  const SizedBox(height: 10),
+
                   // --- volume --------------------------------------------
                   _volumeTile(cc),
                   const SizedBox(height: 10),
@@ -219,8 +247,30 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     _addSiteTile(),
                   ]),
                   const SizedBox(height: 20),
-                  _eyebrow('APPS',
-                      hint: 'tap opens fullscreen · 2×tap hide · hold quit'),
+                  Row(
+                    children: [
+                      const Text('APPS', style: T.label),
+                      const Spacer(),
+                      Text('SHOW ON PHONE',
+                          style: T.label.copyWith(
+                              fontSize: 9,
+                              color: _jumpToScreen ? T.signal : T.inkFaint)),
+                      Transform.scale(
+                        scale: 0.8,
+                        child: Switch(
+                          value: _jumpToScreen,
+                          activeThumbColor: T.signal,
+                          onChanged: _setJump,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    _jumpToScreen
+                        ? 'Opens fullscreen on the Mac AND jumps you to the live screen'
+                        : 'Opens fullscreen on the Mac · 2×tap hide · hold quit',
+                    style: const TextStyle(color: T.inkFaint, fontSize: 11),
+                  ),
                   const SizedBox(height: 10),
                   _hRow([
                     for (final a in cc['apps'] as List? ?? const [])
@@ -293,6 +343,51 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
           ),
         ),
       );
+
+  Widget _awakeTile(Map<String, dynamic> cc) {
+    final on = cc['awake'] == true;
+    return LiquidGlass(
+      radius: 20,
+      tint: on ? T.signal : null,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        engine.ccAwake(!on);
+      },
+      child: Row(
+        children: [
+          Icon(on ? Icons.coffee_rounded : Icons.bedtime_outlined,
+              color: on ? T.signal : T.ink, size: 24),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(on ? 'STAYING AWAKE (LID CAN CLOSE)' : 'KEEP AWAKE 24/7',
+                    style: T.label.copyWith(
+                        fontSize: 11, color: on ? T.signal : T.ink)),
+                const SizedBox(height: 2),
+                Text(
+                  on
+                      ? 'Agents keep running with the lid shut · auto-off <15% batt'
+                      : 'Run Claude Code with the lid closed, away from home',
+                  style: const TextStyle(color: T.inkFaint, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: on,
+            activeThumbColor: T.signal,
+            onChanged: (v) {
+              HapticFeedback.selectionClick();
+              engine.ccAwake(v);
+            },
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _volumeTile(Map<String, dynamic> cc) {
     final hostVolume = (cc['volume'] as num?)?.toInt() ?? -1;
@@ -537,6 +632,8 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         // Tap = open FULLSCREEN (own Space): one app, no desktop clutter —
         // the touchscreen contract. Double-tap hides, hold quits.
         engine.ccApp(id, 'openfull');
+        // Optionally follow it onto the live screen (SHOW ON PHONE toggle).
+        if (_jumpToScreen) _openScreen();
       },
       onDoubleTap: () {
         HapticFeedback.mediumImpact();

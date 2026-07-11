@@ -254,6 +254,10 @@ abstract final class ControlMsg {
   /// (e.g. "Screenshot saved to Desktop").
   static Map<String, dynamic> ccNotice(String message) =>
       {'t': 'cc-notice', 'msg': message};
+
+  /// remote -> host: keep the machine awake with the lid closed (24/7
+  /// agents). Host-side this is pmset disablesleep + caffeinate on macOS.
+  static Map<String, dynamic> ccAwake(bool on) => {'t': 'cc-awake', 'on': on};
 }
 
 // ---------------------------------------------------------------------------

@@ -355,6 +355,7 @@ class HostEngine extends ChangeNotifier {
     await _signal?.close();
     await screen.stop();
     agents.dispose();
+    await controlCenter.dispose(); // restore normal sleep if we disabled it
     _setStatus('stopped');
   }
 }

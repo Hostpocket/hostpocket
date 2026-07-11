@@ -61,6 +61,10 @@ class ControlCenterService {
   Process? _recorder;
   String? _recorderPath;
 
+  /// Live `caffeinate` child while keep-awake is on (belt + suspenders for
+  /// idle sleep; lid-close sleep needs pmset disablesleep, below).
+  Process? _caffeinate;
+
   /// Process name of the app WE put into fullscreen (macOS). One at a time:
   /// opening the next fullscreen app first restores this one, so Spaces
   /// don't pile up behind the user's back.
@@ -104,6 +108,10 @@ class ControlCenterService {
             peer.send(Channels.control, await _snapshot());
           case 'cc-url':
             await _openUrl(msg['u'] as String);
+          case 'cc-awake':
+            final notice = await _setAwake(msg['on'] == true);
+            peer.send(Channels.control, ControlMsg.ccNotice(notice));
+            peer.send(Channels.control, await _snapshot());
         }
       } catch (e) {
         peer.send(Channels.control, ControlMsg.ccError('$e'));
@@ -121,7 +129,9 @@ class ControlCenterService {
       wifiOn: await _wifiOn(),
       vpns: await _vpns(),
       apps: await _apps(),
-    )..['recording'] = _recorder != null;
+    )
+      ..['recording'] = _recorder != null
+      ..['awake'] = await _awakeOn();
   }
 
   Future<List<CcApp>> _installedApps() async {
@@ -325,28 +335,29 @@ class ControlCenterService {
         case 'open':
           await Process.run('open', ['-a', app.name]);
         case 'openfull':
-          // Open + native fullscreen (own Space, zero clutter) — built for
-          // the touchscreen-overlay flow: one app, whole screen. Only one
-          // tether-fullscreened app at a time (owner rule): restore the
-          // previous one first so Spaces don't accumulate.
+          // Open + native fullscreen (own Space) for the touchscreen-overlay
+          // flow. Snappy path: if the app is already fullscreen, just
+          // activate — macOS slides to its Space instantly, no re-toggle.
+          // Restore of the previous fullscreen app runs in the BACKGROUND so
+          // the new app opens without waiting on the old one's exit animation.
           final prev = _fullscreenApp;
           if (prev != null && prev != app.processName) {
-            await _exitFullscreen(prev);
+            unawaited(_exitFullscreen(prev)); // don't block the open
           }
           _fullscreenApp = app.processName;
           await Process.run('open', ['-a', app.name]);
           await Process.run('osascript', [
             '-e', 'tell application "${app.name}" to activate',
-            '-e', 'delay 0.6',
             '-e', '''
 tell application "System Events"
-  repeat 25 times
-    if exists (window 1 of process "${app.processName}") then exit repeat
-    delay 0.2
+  set p to process "${app.processName}"
+  repeat 20 times
+    if exists (window 1 of p) then exit repeat
+    delay 0.1
   end repeat
   try
-    if value of attribute "AXFullScreen" of window 1 of process "${app.processName}" is false then
-      keystroke "f" using {control down, command down}
+    if value of attribute "AXFullScreen" of window 1 of p is false then
+      set value of attribute "AXFullScreen" of window 1 of p to true
     end if
   on error
     keystroke "f" using {control down, command down}
@@ -385,6 +396,122 @@ end tell''',
         case 'quit':
           await Process.run('taskkill', ['/im', '$exe.exe']);
       }
+    }
+  }
+
+  // --- keep awake (lid-closed 24/7 agents) -----------------------------------
+
+  /// Marker written when WE disable sleep — distinguishes tether-owned state
+  /// from a user's own pmset config, and lets a crashed/restarted host know
+  /// the awake state is intentional (agents may be mid-run; keep it).
+  static final _awakeMarker = File(
+      '${Platform.environment['HOME'] ?? '.'}/.tether/awake-on');
+
+  /// Battery guardrail while awake: check every 5 min; on battery and under
+  /// 15% -> restore normal sleep before a closed laptop cooks itself to 0%.
+  Timer? _battWatch;
+
+  /// Is lid-close sleep currently disabled?
+  Future<bool> _awakeOn() async {
+    if (!Platform.isMacOS) return false;
+    final r = await Process.run('pmset', ['-g']);
+    final line = (r.stdout as String)
+        .split('\n')
+        .where((l) => l.contains('SleepDisabled'))
+        .firstOrNull;
+    return line != null && line.trim().endsWith('1');
+  }
+
+  /// Toggle "stay awake with the lid closed".
+  ///
+  /// macOS: the only thing that survives a lid close is
+  /// `pmset -a disablesleep 1` (root-only). First enable installs a NARROW
+  /// passwordless-sudo rule — exactly the two pmset commands, nothing else,
+  /// visudo-validated before install — after ONE admin prompt at the Mac.
+  /// Later toggles then work from the phone with nobody home.
+  ///
+  /// Guardrails against "laptop never sleeps" bugs:
+  ///  - graceful host quit restores normal sleep ([dispose]);
+  ///  - battery watchdog auto-restores below 15% on battery;
+  ///  - marker file records that tether owns the state.
+  Future<String> _setAwake(bool on) async {
+    if (!Platform.isMacOS) {
+      throw 'keep-awake is macOS-only for now';
+    }
+    if (on) {
+      final r = await Process.run(
+          'sudo', ['-n', '/usr/bin/pmset', '-a', 'disablesleep', '1']);
+      if (r.exitCode != 0) {
+        await _installSudoRule(); // throws with a human message on decline
+      }
+      _caffeinate ??= await Process.start('caffeinate', ['-s']);
+      _awakeMarker.parent.createSync(recursive: true);
+      _awakeMarker.writeAsStringSync(DateTime.now().toIso8601String());
+      _startBatteryWatch();
+      return 'Mac stays awake with the lid closed. Auto-reverts below 15% '
+          'battery. Keep it on a desk, not in a bag.';
+    }
+    await Process.run(
+        'sudo', ['-n', '/usr/bin/pmset', '-a', 'disablesleep', '0']);
+    _caffeinate?.kill();
+    _caffeinate = null;
+    _battWatch?.cancel();
+    _battWatch = null;
+    if (_awakeMarker.existsSync()) _awakeMarker.deleteSync();
+    return 'Normal sleep restored — closing the lid sleeps the Mac again.';
+  }
+
+  /// One-time: install /etc/sudoers.d/tether-pmset via an admin prompt ON
+  /// the host, then enable. visudo-validated before install — a malformed
+  /// sudoers file bricks sudo, so it is never written unchecked.
+  Future<void> _installSudoRule() async {
+    const rule = '%admin ALL=(root) NOPASSWD: '
+        '/usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0';
+    final sh = [
+      'set -e',
+      r'TMP=$(mktemp)',
+      "printf '%s\\n' '" + rule + "' > \"\$TMP\"",
+      r'/usr/sbin/visudo -cf "$TMP"',
+      r'install -m 440 -o root -g wheel "$TMP" /etc/sudoers.d/tether-pmset',
+      r'rm -f "$TMP"',
+      '/usr/bin/pmset -a disablesleep 1',
+    ].join(' ; ');
+    final escaped = sh.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    final osa = await Process.run('osascript', [
+      '-e',
+      'do shell script "' + escaped + '" with administrator privileges',
+    ]);
+    if (osa.exitCode != 0) {
+      throw 'Keep-awake needs one-time approval AT the Mac (admin password '
+          'prompt). Walk over, toggle again, approve — then it works from '
+          'the phone forever.';
+    }
+  }
+
+  void _startBatteryWatch() {
+    _battWatch?.cancel();
+    _battWatch = Timer.periodic(const Duration(minutes: 5), (_) async {
+      try {
+        final r = await Process.run('pmset', ['-g', 'batt']);
+        final out = r.stdout as String;
+        final pct =
+            int.tryParse(RegExp(r'(\d+)%').firstMatch(out)?.group(1) ?? '');
+        final onBattery = out.contains("'Battery Power'");
+        if (onBattery && pct != null && pct <= 15) {
+          await _setAwake(false);
+        }
+      } catch (_) {/* never let the watchdog kill the service */}
+    });
+  }
+
+  /// Restore normal sleep if WE disabled it. Called on graceful host quit.
+  Future<void> dispose() async {
+    _battWatch?.cancel();
+    _caffeinate?.kill();
+    if (Platform.isMacOS && _awakeMarker.existsSync()) {
+      await Process.run(
+          'sudo', ['-n', '/usr/bin/pmset', '-a', 'disablesleep', '0']);
+      _awakeMarker.deleteSync();
     }
   }
 
@@ -490,11 +617,9 @@ end tell''',
       '-e', '''
 tell application "System Events"
   try
-    if value of attribute "AXFullScreen" of window 1 of process "$processName" is true then
-      set frontmost of process "$processName" to true
-      delay 0.4
-      keystroke "f" using {control down, command down}
-      delay 0.6
+    set w to window 1 of process "$processName"
+    if value of attribute "AXFullScreen" of w is true then
+      set value of attribute "AXFullScreen" of w to false
     end if
   end try
 end tell''',
