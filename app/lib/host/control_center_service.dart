@@ -337,26 +337,13 @@ class ControlCenterService {
       }
     } catch (_) {}
 
-    // Fan + die temp (needs the sensors sudo rule; best-effort).
-    int? fan;
-    double? temp;
-    try {
-      final r = await Process.run('sudo',
-          ['-n', '/usr/bin/powermetrics', '-n', '1', '-i', '200', '-s', 'smc']);
-      final out = r.stdout as String;
-      fan = int.tryParse(
-          RegExp(r'Fan:\s*(\d+)').firstMatch(out)?.group(1) ?? '');
-      temp = double.tryParse(
-          RegExp(r'CPU die temperature:\s*([\d.]+)').firstMatch(out)?.group(1) ??
-              '');
-    } catch (_) {}
-
+    // Fan RPM + exact die temp need the Intel-only `smc` powermetrics sampler
+    // AND root; Apple Silicon doesn't expose them (and many Macs are fanless).
+    // We report thermal STATE instead (base['thermal'], from pmset -g therm,
+    // no sudo) — the useful signal (is it throttling) without the theatre.
     return {
       ...base,
       'procs': procs,
-      'fan': fan,
-      'temp': temp,
-      'sensors': temp != null, // whether hardware sensors are readable
     };
   }
 

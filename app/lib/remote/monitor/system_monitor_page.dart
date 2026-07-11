@@ -144,72 +144,36 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
   }
 
   Widget _sensors(Map<String, dynamic> s) {
-    final hasSensors = s['sensors'] == true;
-    if (!hasSensors) {
-      return LiquidGlass(
-        radius: 20,
-        padding: const EdgeInsets.all(16),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          engine.ccEnableSensors();
-        },
-        child: Row(
-          children: [
-            const Icon(Icons.thermostat_rounded, color: T.inkDim, size: 22),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text('Enable fan + temperature sensors',
-                  style: T.bodyInk),
-            ),
-            Text('ENABLE', style: T.label.copyWith(color: T.signal)),
-          ],
-        ),
-      );
-    }
-    final temp = (s['temp'] as num?)?.toDouble();
-    final fan = s['fan'] as int?;
-    final thermal = s['thermal'] as String?;
-    return Row(children: [
-      Expanded(
-        child: LiquidGlass(
-          radius: 20,
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.thermostat_rounded,
-                  size: 16,
-                  color: (temp ?? 0) >= 90 ? T.danger : T.inkDim),
-              const SizedBox(width: 6),
-              Text('TEMP', style: T.label.copyWith(fontSize: 10)),
-            ]),
-            const SizedBox(height: 8),
-            Text(temp != null ? '${temp.round()}°C' : '—',
-                style: T.display(context, size: 26)),
-            if (thermal == 'throttling' || thermal == 'hot')
-              Text(thermal!.toUpperCase(),
-                  style: T.label.copyWith(fontSize: 9, color: T.amber)),
-          ]),
-        ),
-      ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: LiquidGlass(
-          radius: 20,
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              const Icon(Icons.air_rounded, size: 16, color: T.inkDim),
-              const SizedBox(width: 6),
-              Text('FAN', style: T.label.copyWith(fontSize: 10)),
-            ]),
-            const SizedBox(height: 8),
-            Text(fan != null ? '$fan' : '—',
-                style: T.display(context, size: 26)),
-            const Text('RPM', style: TextStyle(color: T.inkFaint, fontSize: 10)),
-          ]),
-        ),
-      ),
-    ]);
+    // Fan RPM + exact die temp aren't exposed on Apple Silicon (and Airs are
+    // fanless), so we show thermal STATE — the useful signal (is it
+    // throttling), free and instant, no root, works everywhere.
+    final thermal = s['thermal'] as String? ?? 'nominal';
+    final (label, color, icon) = switch (thermal) {
+      'hot' => ('HOT', T.danger, Icons.local_fire_department_rounded),
+      'throttling' => ('THROTTLING', T.amber, Icons.speed_rounded),
+      _ => ('NOMINAL', T.signal, Icons.check_circle_rounded),
+    };
+    return LiquidGlass(
+      radius: 20,
+      padding: const EdgeInsets.all(16),
+      child: Row(children: [
+        Icon(icon, color: color, size: 24),
+        const SizedBox(width: 14),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('THERMAL', style: T.label.copyWith(fontSize: 10)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: T.bodyInk.copyWith(
+                  fontSize: 18, fontWeight: FontWeight.w700, color: color)),
+        ]),
+        const Spacer(),
+        Text(
+            thermal == 'nominal'
+                ? 'running cool'
+                : 'CPU speed limited',
+            style: const TextStyle(color: T.inkFaint, fontSize: 11)),
+      ]),
+    );
   }
 
   Widget _procRow(Map<String, dynamic> p) {

@@ -123,7 +123,37 @@ class TerminalService {
       _pipe(peer, session);
     }
     _changed.add(session);
+    // Cross-channel race: the remote's `attach` (terminal channel) can arrive
+    // and mark this id attached BEFORE `launch` (agents channel) spawns it. If
+    // so, the TUI already rendered its first frame into a socket nobody was
+    // reading yet — force a repaint once it's up so the phone isn't blank.
+    if (_attached.contains(id)) {
+      _log('spawn: $id is pre-attached — scheduling repaint');
+      Future.delayed(const Duration(milliseconds: 700), () {
+        if (_sessions.containsKey(id)) {
+          _replay(id);
+          _nudge(session);
+        }
+      });
+    }
+    _log('spawn: $id cmd="$cmd" attached=${_attached.contains(id)} peers=${_peers.length}');
     return session;
+  }
+
+  void _replay(String id) {
+    final s = _sessions[id];
+    if (s == null) return;
+    for (final peer in _peers) {
+      peer.send(Channels.terminal,
+          TerminalMsg.data(id, base64Encode(utf8.encode(s.tail))));
+    }
+  }
+
+  static void _log(String m) {
+    // Visible when the host runs from a terminal: /Applications/tether.app/
+    //   Contents/MacOS/tether
+    // ignore: avoid_print
+    print('[tether-term] $m');
   }
 
   void write(String id, List<int> bytes) =>
@@ -175,6 +205,7 @@ class TerminalService {
           // output pipes through because the id is already in _attached.
           _attached.add(sid!);
           final s = _sessions[sid];
+          _log('attach: $sid exists=${s != null}');
           if (s != null) {
             // Replay current screen so the remote isn't blank; then nudge the
             // PTY (tiny resize) so a full-screen TUI like claude repaints.

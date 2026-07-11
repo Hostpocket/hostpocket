@@ -190,6 +190,14 @@ class AgentService {
         case 'launch':
           final id = (msg['id'] as String?) ??
               'agent-${DateTime.now().millisecondsSinceEpoch}';
+          // Dedupe: tapping "Resume here" twice for the same session uses the
+          // same deterministic id. If it's already running, DON'T spawn a
+          // second one — just re-announce so the remote attaches to the one.
+          final existing = terminals.sessions[id];
+          if (existing != null && existing.exitCode == null) {
+            peer.send(Channels.agents, AgentsMsg.list(describeAll()));
+            break;
+          }
           final parts = (msg['cmd'] as String).trim().split(RegExp(r'\s+'));
           terminals.spawn(
             id: id,

@@ -516,9 +516,12 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                             : resumable
                                 ? '$name --continue'
                                 : name;
-                        // Launch with a KNOWN id and open the terminal
-                        // attached to exactly it — no guessing, no blank.
-                        final id = engine.launchAgent(cmd, cwd: cwd);
+                        // Deterministic id per session so tapping Resume twice
+                        // reuses the SAME Tether session (no duplicate cards).
+                        final id = session != null
+                            ? 'resume-$session'
+                            : 'ext-${name}-${cwd?.hashCode ?? 0}';
+                        engine.launchAgent(cmd, cwd: cwd, id: id);
                         Navigator.push(
                             context,
                             MaterialPageRoute(
