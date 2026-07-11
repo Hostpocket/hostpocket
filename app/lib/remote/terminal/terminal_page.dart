@@ -32,6 +32,7 @@ class _TerminalPageState extends State<TerminalPage> {
   /// for keys the iOS soft keyboard can't produce: Esc, arrows, Tab, Ctrl-C).
   void Function(List<int> bytes)? _sendBytes;
   bool _ctrl = false; // Ctrl is armed for the next letter
+  final _termFocus = FocusNode();
 
   @override
   void initState() {
@@ -93,6 +94,7 @@ class _TerminalPageState extends State<TerminalPage> {
         widget.engine.unsubscribeTail(sessionId);
       }
     }
+    _termFocus.dispose();
     super.dispose();
   }
 
@@ -330,6 +332,7 @@ class _TerminalPageState extends State<TerminalPage> {
             Expanded(
               child: TerminalView(
                 terminal,
+                focusNode: _termFocus,
                 autofocus: true,
                 backgroundOpacity: 1,
               ),
@@ -341,32 +344,55 @@ class _TerminalPageState extends State<TerminalPage> {
     );
   }
 
-  /// Key accessory bar — the sequences a phone soft-keyboard can't send but a
-  /// terminal TUI (claude, vim, menus) needs. This is what makes prompts like
-  /// "Enter to confirm" actually work from the phone.
+  /// Key accessory bar — sequences a phone soft-keyboard can't send but a TUI
+  /// (claude, vim, menus) needs. Fixed layout: the essentials are ALWAYS
+  /// visible (Enter never scrolls off), with a keyboard-hide toggle so you can
+  /// scroll history, and Enter given prominent space.
   Widget _keyBar() {
     return Container(
-      height: 48,
       decoration: const BoxDecoration(
         color: Color(0xFF16181D),
         border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
       ),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      padding: const EdgeInsets.fromLTRB(6, 7, 6, 7),
+      child: Row(
         children: [
+          _iconKey(
+              _keyboardOpen ? Icons.keyboard_hide_rounded : Icons.keyboard_rounded,
+              _toggleKeyboard),
+          _gap,
           _key('esc', () => _raw([0x1b])),
-          _key('tab', () => _raw([0x09])),
-          _keyToggle('ctrl', _ctrl, () => setState(() => _ctrl = !_ctrl)),
+          _gap,
+          _keyToggle('⌃', _ctrl, () => setState(() => _ctrl = !_ctrl)),
+          _gap,
+          _key('⇥', () => _raw([0x09])),
+          _gap,
           _key('↑', () => _raw([0x1b, 0x5b, 0x41])),
+          _gap,
           _key('↓', () => _raw([0x1b, 0x5b, 0x42])),
+          _gap,
           _key('←', () => _raw([0x1b, 0x5b, 0x44])),
+          _gap,
           _key('→', () => _raw([0x1b, 0x5b, 0x43])),
-          _key('⌫', () => _raw([0x7f])),
-          _key('⏎ enter', () => _raw([0x0d]), wide: true, accent: true),
+          _gap,
+          // Enter takes the remaining width so it's always big + reachable.
+          Expanded(child: _key('⏎', () => _raw([0x0d]), accent: true)),
         ],
       ),
     );
+  }
+
+  static const _gap = SizedBox(width: 5);
+
+  bool _keyboardOpen = true;
+
+  void _toggleKeyboard() {
+    setState(() => _keyboardOpen = !_keyboardOpen);
+    if (_keyboardOpen) {
+      _termFocus.requestFocus();
+    } else {
+      _termFocus.unfocus();
+    }
   }
 
   /// Send bytes; if Ctrl is armed and this is a plain letter, send the control
@@ -381,50 +407,60 @@ class _TerminalPageState extends State<TerminalPage> {
     _sendBytes?.call(bytes);
   }
 
-  Widget _key(String label, VoidCallback onTap,
-          {bool wide = false, bool accent = false}) =>
-      Padding(
-        padding: const EdgeInsets.only(right: 6),
-        child: Material(
-          color: accent ? const Color(0xFF1F4A32) : const Color(0xFF23262C),
+  Widget _key(String label, VoidCallback onTap, {bool accent = false}) =>
+      Material(
+        color: accent ? const Color(0xFF1F4A32) : const Color(0xFF23262C),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: Container(
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: wide ? 18 : 13),
-              child: Text(label,
-                  style: TextStyle(
-                      color: accent
-                          ? const Color(0xFF62E88B)
-                          : Colors.white70,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: 'monospace')),
-            ),
+          onTap: onTap,
+          child: Container(
+            height: 38,
+            constraints: const BoxConstraints(minWidth: 34),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(label,
+                style: TextStyle(
+                    color: accent ? const Color(0xFF62E88B) : Colors.white70,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: 'monospace')),
           ),
         ),
       );
 
-  Widget _keyToggle(String label, bool on, VoidCallback onTap) => Padding(
-        padding: const EdgeInsets.only(right: 6),
-        child: Material(
-          color: on ? const Color(0xFF3A2A10) : const Color(0xFF23262C),
+  Widget _iconKey(IconData icon, VoidCallback onTap) => Material(
+        color: const Color(0xFF23262C),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onTap,
-            child: Container(
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 13),
-              child: Text(label,
-                  style: TextStyle(
-                      color: on ? const Color(0xFFE8C662) : Colors.white70,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: 'monospace')),
-            ),
+          onTap: onTap,
+          child: Container(
+            height: 38,
+            width: 40,
+            alignment: Alignment.center,
+            child: Icon(icon, color: Colors.white70, size: 20),
+          ),
+        ),
+      );
+
+  Widget _keyToggle(String label, bool on, VoidCallback onTap) => Material(
+        color: on ? const Color(0xFF3A2A10) : const Color(0xFF23262C),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Container(
+            height: 38,
+            constraints: const BoxConstraints(minWidth: 34),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(label,
+                style: TextStyle(
+                    color: on ? const Color(0xFFE8C662) : Colors.white70,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'monospace')),
           ),
         ),
       );
