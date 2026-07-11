@@ -272,6 +272,10 @@ abstract final class ControlMsg {
   /// remote -> host: keep the machine awake with the lid closed (24/7
   /// agents). Host-side this is pmset disablesleep + caffeinate on macOS.
   static Map<String, dynamic> ccAwake(bool on) => {'t': 'cc-awake', 'on': on};
+
+  /// remote -> host: sleep the machine immediately (panic sleep from
+  /// anywhere). Turns keep-awake off first so it actually sleeps.
+  static Map<String, dynamic> ccSleep() => {'t': 'cc-sleep'};
 }
 
 // ---------------------------------------------------------------------------

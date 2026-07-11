@@ -289,6 +289,26 @@ class _VitalsRow extends StatelessWidget {
       ]));
     }
 
+    final cpu = v['cpu'] as int?;
+    if (cpu != null) {
+      children.add(Text('CPU $cpu%',
+          style: T.label.copyWith(color: cpu >= 85 ? T.amber : T.inkDim)));
+    }
+
+    final ramU = v['ramUsed'] as int?;
+    final ramT = v['ramTotal'] as int?;
+    if (ramU != null && ramT != null && ramT > 0) {
+      final pct = (ramU * 100 / ramT).round();
+      children.add(Text('RAM $pct%',
+          style: T.label.copyWith(color: pct >= 90 ? T.amber : T.inkDim)));
+    }
+
+    final thermal = v['thermal'] as String?;
+    if (thermal == 'throttling' || thermal == 'hot') {
+      children.add(Icon(Icons.local_fire_department_rounded,
+          size: 14, color: thermal == 'hot' ? T.danger : T.amber));
+    }
+
     if (v['awake'] == true) {
       children.add(const Icon(Icons.coffee_rounded, size: 14, color: T.signal));
     }

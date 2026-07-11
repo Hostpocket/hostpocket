@@ -376,6 +376,13 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
               ],
             ),
           ),
+          GestureDetector(
+            onTap: _confirmSleep,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10),
+              child: Icon(Icons.bedtime_rounded, color: T.inkDim, size: 20),
+            ),
+          ),
           Switch(
             value: on,
             activeThumbColor: T.signal,
@@ -383,6 +390,33 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
               HapticFeedback.selectionClick();
               engine.ccAwake(v);
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Panic sleep: sleep the Mac from anywhere. Confirm — it drops the
+  /// connection until the Mac wakes.
+  void _confirmSleep() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: T.surface,
+        title: const Text('Sleep the Mac now?', style: T.bodyInk),
+        content: const Text(
+            'It sleeps immediately and Tether disconnects until the Mac wakes. '
+            'Keep-awake turns off so it actually sleeps.',
+            style: T.body),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              engine.ccSleep();
+            },
+            child: const Text('SLEEP', style: TextStyle(color: T.danger)),
           ),
         ],
       ),
@@ -723,8 +757,13 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                   engine.ccApp(id, 'hide');
                   Navigator.pop(ctx);
                 }),
-              _menuRow(Icons.power_settings_new_rounded, 'Quit', T.danger, () {
+              _menuRow(Icons.power_settings_new_rounded, 'Quit', T.ink, () {
                 engine.ccApp(id, 'quit');
+                Navigator.pop(ctx);
+              }),
+              _menuRow(Icons.dangerous_rounded, 'Force kill (unsaved work lost)',
+                  T.danger, () {
+                engine.ccApp(id, 'kill');
                 Navigator.pop(ctx);
               }),
               const SizedBox(height: 12),

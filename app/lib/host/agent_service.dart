@@ -124,6 +124,9 @@ class AgentService {
   }
 
   void _rescanStatuses() {
+    // Lightweight-app discipline: nobody is watching (no peer connected) →
+    // don't spend cycles re-deriving status. Recomputed on connect anyway.
+    if (_peers.isEmpty) return;
     for (final s in terminals.sessions.values) {
       if (s.isAgent) _pushStatusIfChanged(s);
     }

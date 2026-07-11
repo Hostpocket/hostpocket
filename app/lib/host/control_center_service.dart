@@ -112,6 +112,8 @@ class ControlCenterService {
             final notice = await _setAwake(msg['on'] == true);
             peer.send(Channels.control, ControlMsg.ccNotice(notice));
             peer.send(Channels.control, await _snapshot());
+          case 'cc-sleep':
+            await _sleepNow();
         }
       } catch (e) {
         peer.send(Channels.control, ControlMsg.ccError('$e'));
@@ -149,7 +151,12 @@ class ControlCenterService {
     return _installed = found;
   }
 
-  /// Live machine vitals for the remote dashboard. Cheap; safe to poll.
+  /// Live machine vitals for the remote dashboard.
+  ///
+  /// Deliberately cheap: ONE `top -l 1 -n 0` sample (no per-process list),
+  /// one pmset battery read, one thermal read. No continuous sampler, no
+  /// background polling of our own — this runs only when a remote is
+  /// connected, every 30s. Tether must be the lightest app on the machine.
   Future<Map<String, dynamic>> vitals() async {
     if (Platform.isMacOS) {
       int? pct;
@@ -163,12 +170,54 @@ class ControlCenterService {
             out.contains('AC Power');
         onBattery = out.contains("'Battery Power'");
       } catch (_) {}
+
+      // CPU + RAM from a single top sample (fast: -n 0 lists no processes).
+      int? cpu;
+      int? ramUsed;
+      int? ramTotal;
+      try {
+        final r = await Process.run('top', ['-l', '1', '-n', '0']);
+        final out = r.stdout as String;
+        final idle = double.tryParse(
+            RegExp(r'([\d.]+)%\s*idle').firstMatch(out)?.group(1) ?? '');
+        if (idle != null) cpu = (100 - idle).round().clamp(0, 100);
+        final used = RegExp(r'PhysMem:\s*(\d+)([MG]) used').firstMatch(out);
+        if (used != null) {
+          final n = int.parse(used.group(1)!);
+          ramUsed = used.group(2) == 'G' ? n * 1024 : n; // MB
+        }
+      } catch (_) {}
+      try {
+        final r = await Process.run('sysctl', ['-n', 'hw.memsize']);
+        final bytes = int.tryParse((r.stdout as String).trim());
+        if (bytes != null) ramTotal = bytes ~/ (1024 * 1024);
+      } catch (_) {}
+
+      // Thermal pressure (no sudo): pmset -g therm. "No thermal warning"
+      // == nominal. Cheap proxy for "is it cooking / throttling".
+      String thermal = 'nominal';
+      try {
+        final r = await Process.run('pmset', ['-g', 'therm']);
+        final out = (r.stdout as String).toLowerCase();
+        if (out.contains('cpu_speed_limit')) {
+          final lim = RegExp(r'cpu_speed_limit\s*=\s*(\d+)')
+              .firstMatch(out)
+              ?.group(1);
+          if (lim != null && int.parse(lim) < 100) thermal = 'throttling';
+        }
+        if (out.contains('heavy')) thermal = 'hot';
+      } catch (_) {}
+
       return {
         'battery': pct,
         'charging': charging,
         'onBattery': onBattery,
         'awake': await _awakeOn(),
         'frozen': _frozen.toList(),
+        'cpu': cpu,
+        'ramUsed': ramUsed,
+        'ramTotal': ramTotal,
+        'thermal': thermal,
       };
     }
     if (Platform.isWindows) {
@@ -426,6 +475,11 @@ end tell''',
           _frozen.remove(app.id);
           await Process.run(
               'osascript', ['-e', 'tell application "${app.name}" to quit']);
+        case 'kill':
+          // Force kill (SIGKILL) — the app is hung; skip the graceful quit.
+          _frozen.remove(app.id);
+          if (_fullscreenApp == app.processName) _fullscreenApp = null;
+          await Process.run('pkill', ['-9', '-x', app.processName]);
         case 'freeze':
           // SIGSTOP: freeze the app to ZERO cpu (battery saver for lid-closed
           // 24/7). It stays in RAM, resumes instantly. Signal by app bundle
@@ -453,6 +507,9 @@ end tell''',
         case 'quit':
           _frozen.remove(app.id);
           await Process.run('taskkill', ['/im', '$exe.exe']);
+        case 'kill':
+          _frozen.remove(app.id);
+          await Process.run('taskkill', ['/f', '/im', '$exe.exe']);
         case 'freeze':
           // PsSuspend-free approach: suspend every thread via .NET.
           await _ps('Get-Process -Name $exe -ErrorAction SilentlyContinue | '
@@ -587,6 +644,18 @@ end tell''',
       await Process.run(
           'sudo', ['-n', '/usr/bin/pmset', '-a', 'disablesleep', '0']);
       _awakeMarker.deleteSync();
+    }
+  }
+
+  /// Panic sleep: sleep the machine right now, from anywhere. Disables
+  /// keep-awake first (otherwise disablesleep would block the sleep).
+  Future<void> _sleepNow() async {
+    if (Platform.isMacOS) {
+      if (await _awakeOn()) await _setAwake(false);
+      await Process.run('pmset', ['sleepnow']);
+    } else if (Platform.isWindows) {
+      await Process.run(
+          'rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0']);
     }
   }
 

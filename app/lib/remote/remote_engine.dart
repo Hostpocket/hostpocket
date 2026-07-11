@@ -383,6 +383,7 @@ class RemoteEngine extends ChangeNotifier {
       _peer?.send(Channels.control, ControlMsg.ccOpenUrl(url));
   void ccAwake(bool on) =>
       _peer?.send(Channels.control, ControlMsg.ccAwake(on));
+  void ccSleep() => _peer?.send(Channels.control, ControlMsg.ccSleep());
 
   /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).
   void missionControl() {
