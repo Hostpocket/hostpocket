@@ -426,6 +426,8 @@ class RemoteEngine extends ChangeNotifier {
       _peer?.send(Channels.control, ControlMsg.ccEnableSensors());
   void ccKillProcess(String name) =>
       _peer?.send(Channels.control, ControlMsg.ccKillProcess(name));
+  void ccQuitApp(String name) =>
+      _peer?.send(Channels.control, ControlMsg.ccQuitApp(name));
 
   /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).
   void missionControl() {

@@ -294,6 +294,10 @@ abstract final class ControlMsg {
   /// system monitor's top-memory list.
   static Map<String, dynamic> ccKillProcess(String name) =>
       {'t': 'cc-killproc', 'name': name};
+
+  /// remote -> host: gracefully quit an open app by display name (⌘Q).
+  static Map<String, dynamic> ccQuitApp(String name) =>
+      {'t': 'cc-quitapp', 'name': name};
 }
 
 // ---------------------------------------------------------------------------

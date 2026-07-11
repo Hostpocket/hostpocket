@@ -87,6 +87,9 @@ class ControlCenterService {
             await _killProcess(msg['name'] as String);
             peer.send(Channels.control,
                 ControlMsg.ccSysmonFrame(await _sysmonFrame()));
+          case 'cc-quitapp':
+            await _quitByName(msg['name'] as String);
+            peer.send(Channels.control, await _snapshot());
           case 'cc-sleep':
             await _sleepNow();
           case 'cc-volume':
@@ -144,7 +147,49 @@ class ControlCenterService {
       apps: await _apps(),
     )
       ..['recording'] = _recorder != null
-      ..['awake'] = await _awakeOn();
+      ..['awake'] = await _awakeOn()
+      ..['openApps'] = await _openApps();
+  }
+
+  /// Every currently-open GUI app (not just the curated launcher list) so the
+  /// phone can quit any of them — the ⌘Q from your pocket.
+  Future<List<Map<String, dynamic>>> _openApps() async {
+    try {
+      if (Platform.isMacOS) {
+        final r = await Process.run('osascript', [
+          '-e',
+          'tell application "System Events" to get displayed name of processes whose background only is false',
+        ]);
+        return (r.stdout as String)
+            .split(', ')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty && s != 'tether' && s != 'Finder')
+            .map((name) => {'name': name})
+            .toList();
+      }
+      if (Platform.isWindows) {
+        final r = await _ps(
+            r'Get-Process | Where-Object {$_.MainWindowTitle -ne ""} | ForEach-Object {$_.ProcessName} | Sort-Object -Unique');
+        return r
+            .split('\n')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty && !s.toLowerCase().contains('tether'))
+            .map((name) => {'name': name})
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  /// Quit an arbitrary open app by display name (graceful ⌘Q equivalent).
+  Future<void> _quitByName(String name) async {
+    if (name.isEmpty || name.toLowerCase().contains('tether')) return;
+    if (Platform.isMacOS) {
+      final r = await Process.run('osascript', ['-e', 'quit app "$name"']);
+      if (r.exitCode != 0) await Process.run('pkill', ['-x', name]);
+    } else if (Platform.isWindows) {
+      await Process.run('taskkill', ['/im', '$name.exe']);
+    }
   }
 
   Future<List<CcApp>> _installedApps() async {

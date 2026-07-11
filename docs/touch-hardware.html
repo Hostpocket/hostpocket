@@ -1,0 +1,516 @@
+<title>Touch Your Mac — Hardware Playbook</title>
+<style>
+  :root {
+    --ground: #0c0d10;
+    --panel: #141619;
+    --panel-2: #191c20;
+    --line: #24282e;
+    --line-bright: #313640;
+    --ink: #eef1f4;
+    --ink-dim: #9aa2ad;
+    --ink-faint: #5f6873;
+    --steel-1: #dfe4ea;
+    --steel-2: #8b95a1;
+    --signal: #5fe38a;
+    --signal-dim: #2f6f49;
+    --amber: #e8b45c;
+    --blue: #6f9dff;
+    --shadow: rgba(0,0,0,.5);
+  }
+  :root[data-theme="light"] {
+    --ground: #eceef1;
+    --panel: #ffffff;
+    --panel-2: #f5f6f8;
+    --line: #dce0e6;
+    --line-bright: #c4cad2;
+    --ink: #14181d;
+    --ink-dim: #4a545f;
+    --ink-faint: #8a929c;
+    --steel-1: #3a424c;
+    --steel-2: #6a7480;
+    --signal: #1f9e57;
+    --signal-dim: #a7e6c2;
+    --amber: #b47320;
+    --blue: #345ec4;
+    --shadow: rgba(20,30,50,.12);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --ground: #eceef1;
+      --panel: #ffffff;
+      --panel-2: #f5f6f8;
+      --line: #dce0e6;
+      --line-bright: #c4cad2;
+      --ink: #14181d;
+      --ink-dim: #4a545f;
+      --ink-faint: #8a929c;
+      --steel-1: #3a424c;
+      --steel-2: #6a7480;
+      --signal: #1f9e57;
+      --signal-dim: #a7e6c2;
+      --amber: #b47320;
+      --blue: #345ec4;
+      --shadow: rgba(20,30,50,.12);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0c0d10; --panel: #141619; --panel-2: #191c20;
+    --line: #24282e; --line-bright: #313640; --ink: #eef1f4;
+    --ink-dim: #9aa2ad; --ink-faint: #5f6873; --steel-1: #dfe4ea;
+    --steel-2: #8b95a1; --signal: #5fe38a; --signal-dim: #2f6f49;
+    --amber: #e8b45c; --blue: #6f9dff; --shadow: rgba(0,0,0,.5);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 16px/1.62 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+
+  /* blueprint grid backdrop */
+  .grid-bg {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 46px 46px;
+    opacity: .22;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 75%);
+  }
+  main { position: relative; z-index: 1; }
+
+  .mono {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px; letter-spacing: .22em; text-transform: uppercase;
+    color: var(--signal); font-weight: 600;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+
+  /* hero */
+  header { padding: 84px 0 56px; }
+  .logo-row { display: flex; align-items: center; gap: 12px; margin-bottom: 40px; }
+  .logo-mark {
+    width: 30px; height: 22px; position: relative; flex: none;
+  }
+  .logo-mark span {
+    position: absolute; top: 0; width: 22px; height: 22px; border-radius: 7px;
+    border: 4px solid; border-color: var(--steel-1) var(--steel-2) var(--steel-2) var(--steel-1);
+  }
+  .logo-mark span:first-child { left: 0; }
+  .logo-mark span:last-child { left: 8px; }
+  .logo-word { font-weight: 700; letter-spacing: .04em; font-size: 15px; }
+  h1 {
+    font-size: clamp(38px, 7vw, 68px);
+    line-height: .98; letter-spacing: -.03em; font-weight: 800;
+    margin: 0 0 24px;
+  }
+  h1 .g { color: var(--signal); }
+  .lede { font-size: clamp(17px, 2.4vw, 21px); color: var(--ink-dim); max-width: 42ch; margin: 0; }
+  .meta {
+    margin-top: 34px; display: flex; flex-wrap: wrap; gap: 8px 20px;
+    font-size: 13px; color: var(--ink-faint);
+  }
+  .meta span { display: inline-flex; align-items: center; gap: 7px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--signal); }
+
+  section { padding: 40px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(24px, 3.6vw, 34px); letter-spacing: -.02em; margin: 14px 0 10px; }
+  section > .wrap > p { color: var(--ink-dim); max-width: 64ch; }
+  strong { color: var(--ink); font-weight: 650; }
+
+  /* two halves */
+  .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 24px; }
+  .half {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 22px; position: relative; overflow: hidden;
+  }
+  .half::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+  }
+  .half.glass::before { background: linear-gradient(90deg, var(--steel-1), var(--steel-2)); }
+  .half.driver::before { background: linear-gradient(90deg, var(--signal), var(--signal-dim)); }
+  .half h3 { margin: 6px 0 4px; font-size: 19px; letter-spacing: -.01em; }
+  .half .tag { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
+  .half.glass .tag { color: var(--steel-2); }
+  .half.driver .tag { color: var(--signal); }
+  .half p { font-size: 14.5px; color: var(--ink-dim); margin: 8px 0 0; }
+  .half .verdict {
+    margin-top: 16px; font-size: 13px; font-weight: 600; color: var(--ink);
+    padding-top: 14px; border-top: 1px solid var(--line);
+  }
+
+  /* scenario verdicts */
+  .scn { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+  .scenario {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: start;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px;
+  }
+  .scenario .n {
+    font-family: ui-monospace, monospace; font-size: 13px; color: var(--ink-faint);
+    padding-top: 2px;
+  }
+  .scenario h3 { margin: 0 0 4px; font-size: 17px; }
+  .scenario p { margin: 0; font-size: 14px; color: var(--ink-dim); }
+  .badge {
+    font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    padding: 5px 10px; border-radius: 20px; white-space: nowrap; align-self: center;
+  }
+  .badge.go { color: var(--signal); background: color-mix(in srgb, var(--signal) 15%, transparent); }
+  .badge.maybe { color: var(--amber); background: color-mix(in srgb, var(--amber) 15%, transparent); }
+  .badge.skip { color: var(--ink-faint); background: color-mix(in srgb, var(--ink-faint) 16%, transparent); }
+
+  /* tiers (interactive) */
+  .tiers { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+  .tier {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    overflow: hidden; transition: border-color .2s;
+  }
+  .tier[aria-expanded="true"] { border-color: var(--line-bright); }
+  .tier-head {
+    display: grid; grid-template-columns: auto 1fr auto auto; gap: 16px; align-items: center;
+    padding: 18px 20px; cursor: pointer; width: 100%; background: none; border: 0;
+    color: inherit; text-align: left; font: inherit;
+  }
+  .tier-head:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+  .tier-rank {
+    font-family: ui-monospace, monospace; font-weight: 700; font-size: 13px;
+    color: var(--ground); background: var(--steel-1); width: 30px; height: 30px;
+    border-radius: 8px; display: grid; place-items: center; flex: none;
+  }
+  .tier.rank-0 .tier-rank { background: var(--signal); }
+  .tier-title { font-weight: 650; font-size: 17px; letter-spacing: -.01em; }
+  .tier-sub { font-size: 13px; color: var(--ink-faint); margin-top: 1px; }
+  .tier-price { font-family: ui-monospace, monospace; font-weight: 700; font-size: 16px; color: var(--signal); }
+  .chev { color: var(--ink-faint); transition: transform .2s; font-size: 13px; }
+  .tier[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .tier-body {
+    max-height: 0; overflow: hidden; transition: max-height .3s ease;
+    border-top: 1px solid transparent;
+  }
+  .tier[aria-expanded="true"] .tier-body { max-height: 420px; border-top-color: var(--line); }
+  .tier-body-inner { padding: 18px 20px; color: var(--ink-dim); font-size: 14.5px; }
+  .tier-body-inner ul { margin: 10px 0 0; padding-left: 18px; }
+  .tier-body-inner li { margin: 6px 0; }
+
+  /* parts table */
+  .tbl-wrap { overflow-x: auto; margin-top: 22px; border: 1px solid var(--line); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 560px; }
+  thead th {
+    text-align: left; padding: 13px 16px; background: var(--panel-2);
+    font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint);
+    font-weight: 700; border-bottom: 1px solid var(--line);
+  }
+  tbody td { padding: 13px 16px; border-bottom: 1px solid var(--line); color: var(--ink-dim); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody td:first-child { color: var(--ink); font-weight: 550; }
+  td .src { color: var(--signal); font-weight: 600; }
+  td.price { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+
+  /* recipe */
+  .steps { counter-reset: s; margin-top: 22px; display: flex; flex-direction: column; gap: 2px; }
+  .step { display: grid; grid-template-columns: auto 1fr; gap: 20px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .step:last-child { border-bottom: 0; }
+  .step::before {
+    counter-increment: s; content: counter(s, decimal-leading-zero);
+    font-family: ui-monospace, monospace; font-size: 13px; font-weight: 700;
+    color: var(--signal); padding-top: 2px;
+  }
+  .step h3 { margin: 0 0 3px; font-size: 16px; letter-spacing: -.01em; }
+  .step p { margin: 0; font-size: 14px; color: var(--ink-dim); }
+  .step code {
+    font-family: ui-monospace, monospace; font-size: 12.5px; background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; color: var(--ink);
+  }
+
+  /* callout */
+  .callout {
+    margin-top: 24px; background: color-mix(in srgb, var(--amber) 9%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--line));
+    border-radius: 14px; padding: 22px 24px;
+  }
+  .callout .eyebrow { color: var(--amber); }
+  .callout h3 { margin: 8px 0 6px; font-size: 19px; }
+  .callout p { margin: 0; color: var(--ink-dim); font-size: 14.5px; }
+
+  /* thesis / cta */
+  .thesis {
+    margin-top: 26px; background: var(--panel); border: 1px solid var(--line-bright);
+    border-radius: 16px; padding: 30px; position: relative; overflow: hidden;
+  }
+  .thesis::after {
+    content: ""; position: absolute; right: -40px; top: -40px; width: 180px; height: 180px;
+    background: radial-gradient(circle, color-mix(in srgb, var(--signal) 22%, transparent), transparent 70%);
+  }
+  .thesis h3 { font-size: 22px; letter-spacing: -.02em; margin: 0 0 10px; position: relative; }
+  .thesis p { color: var(--ink-dim); position: relative; max-width: 56ch; }
+  .thesis .kbd { color: var(--signal); font-weight: 650; }
+
+  footer { padding: 48px 0 72px; color: var(--ink-faint); font-size: 12.5px; text-align: center; }
+  .theme-toggle {
+    position: fixed; top: 16px; right: 16px; z-index: 5;
+    background: var(--panel); border: 1px solid var(--line); color: var(--ink-dim);
+    border-radius: 20px; padding: 7px 14px; font-size: 12px; cursor: pointer;
+    font-family: ui-monospace, monospace; letter-spacing: .04em;
+  }
+  .theme-toggle:hover { border-color: var(--line-bright); color: var(--ink); }
+
+  @media (max-width: 620px) {
+    .halves { grid-template-columns: 1fr; }
+    .scenario { grid-template-columns: auto 1fr; }
+    .scenario .badge { grid-column: 2; justify-self: start; }
+    .tier-head { grid-template-columns: auto 1fr auto; }
+    .tier-price { grid-column: 2; grid-row: 2; justify-self: start; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+
+<div class="grid-bg"></div>
+<button class="theme-toggle mono" id="tt">◐ theme</button>
+
+<main>
+<header>
+  <div class="wrap">
+    <div class="logo-row">
+      <span class="logo-mark"><span></span><span></span></span>
+      <span class="logo-word">TETHER</span>
+      <span class="mono" style="color:var(--ink-faint);font-size:12px;">· hardware playbook</span>
+    </div>
+    <div class="eyebrow">Turning a MacBook into a touchscreen</div>
+    <h1>Your Mac is one <span class="g">driver</span> away from being a touchscreen.</h1>
+    <p class="lede">A snap-on touchscreen is two halves. The glass is a commodity you can buy in India. The software half — the part everyone else licenses — you already built.</p>
+    <div class="meta">
+      <span><span class="dot"></span> Jammu / Chandigarh sourcing</span>
+      <span><span class="dot"></span> tight budget, Mac-level feel</span>
+      <span><span class="dot"></span> no Alibaba required</span>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">The core idea</div>
+    <h2>Two halves. You own the hard one.</h2>
+    <p>Every product in this category — including the $139 Intricuit Magic Screen at CES 2026 — is built from exactly these two pieces. Understanding the split is the whole game.</p>
+    <div class="halves">
+      <div class="half glass">
+        <div class="tag">Half 1 · buy it</div>
+        <h3>The glass</h3>
+        <p>A transparent PCAP (projected-capacitive) touch layer + a USB controller chip. The kiosk and retail industry has sold this for 15 years. It outputs standard USB-HID digitizer events — the same protocol as any touchscreen monitor.</p>
+        <div class="verdict">Commodity. ₹500 – ₹8,000 in India.</div>
+      </div>
+      <div class="half driver">
+        <div class="tag">Half 2 · you built it</div>
+        <h3>The driver</h3>
+        <p>macOS won't accept an external touch digitizer as touch on its own. Every rival ships a driver (the commercial one is UPDD, licensed per seat) that reads HID reports and injects mouse + gesture events. <strong>That is exactly Tether's InputSink + enigo shim, already in production.</strong></p>
+        <div class="verdict">~200 lines of glue from what you ship today.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Your three questions, answered</div>
+    <h2>Old device? Repair shop? Retail?</h2>
+    <div class="scn">
+      <div class="scenario">
+        <div class="n">A</div>
+        <div>
+          <h3>An old phone or tablet from home</h3>
+          <p>You <strong>can't</strong> rip the glass out and wire it to the Mac — the digitizer is bonded to that device's own board and firmware. But the whole device running <strong>Tether</strong> is a touch surface for your Mac today. Old Android tablet, spare iPhone, anything with a screen. Zero rupees.</p>
+        </div>
+        <span class="badge go">Do this first</span>
+      </div>
+      <div class="scenario">
+        <div class="n">B</div>
+        <div>
+          <h3>The local phone-repair shop</h3>
+          <p>Their replacement "touch digitizers" are model-specific and speak I²C, needing the exact matching controller + firmware — not plug-and-play to a Mac. Use the shop for what they're great at instead: cutting acrylic and mounting magnets once you have a panel.</p>
+        </div>
+        <span class="badge maybe">Fabrication only</span>
+      </div>
+      <div class="scenario">
+        <div class="n">C</div>
+        <div>
+          <h3>Indian electronics retail</h3>
+          <p>Robu.in and VSDISPLAY on Amazon.in ship capacitive touch panels with eGalax / ILI2130 USB controllers to Jammu and Chandigarh. These enumerate as standard USB-HID — the shortcut. This is your real overlay path.</p>
+        </div>
+        <span class="badge go">The overlay path</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Budget tiers · tap to open</div>
+    <h2>Cheapest first. Mac-level comes from the driver, not the glass.</h2>
+    <div class="tiers" id="tiers">
+      <div class="tier rank-0" aria-expanded="true">
+        <button class="tier-head" aria-controls="t0">
+          <span class="tier-rank">0</span>
+          <span><span class="tier-title">Old tablet + Tether</span><span class="tier-sub">This week · prove the feel</span></span>
+          <span class="tier-price">₹0</span>
+          <span class="chev">▶</span>
+        </button>
+        <div class="tier-body" id="t0"><div class="tier-body-inner">
+          Not glass-on-Mac, but touch-your-Mac works right now. Prop the old device next to the Mac, open Tether, TOUCH mode. Use it to validate the experience and keep shipping software while hardware plans mature.
+          <ul><li>Cost: nothing you don't already own.</li><li>Proves: the driver + gestures + latency are good.</li></ul>
+        </div></div>
+      </div>
+      <div class="tier rank-1" aria-expanded="false">
+        <button class="tier-head" aria-controls="t1">
+          <span class="tier-rank">1</span>
+          <span><span class="tier-title">Small USB touch panel — the ₹500 bet</span><span class="tier-sub">Prove the driver on real glass</span></span>
+          <span class="tier-price">₹500–1.5k</span>
+          <span class="chev">▶</span>
+        </button>
+        <div class="tier-body" id="t1"><div class="tier-body-inner">
+          Buy one small capacitive touch panel with a USB controller from Robu.in. Plug into the Mac — it enumerates as an HID digitizer instantly. The single test that de-risks everything: does the driver turn raw HID touch into Mac touch? Small money, huge signal.
+          <ul><li>Best first hardware purchase.</li><li>No lamination, no magnets — just a bench test.</li></ul>
+        </div></div>
+      </div>
+      <div class="tier rank-2" aria-expanded="false">
+        <button class="tier-head" aria-controls="t2">
+          <span class="tier-rank">2</span>
+          <span><span class="tier-title">Lid-sized touch foil overlay</span><span class="tier-sub">The real snap-on product</span></span>
+          <span class="tier-price">₹3k–8k</span>
+          <span class="chev">▶</span>
+        </button>
+        <div class="tier-body" id="t2"><div class="tier-body-inner">
+          A 13–14" PCAP foil/glass + eGalax controller, laminated to 1mm acrylic, magnets top corners + bottom edge. Local shop does the cutting. This is the actual overlay that sits on the MacBook lid.
+          <ul><li>Premium foil (Displax, VisualPlanet) if haze over the Retina panel bothers you.</li><li>Wired USB-C is fine for v1 — lower latency, no battery.</li></ul>
+        </div></div>
+      </div>
+      <div class="tier rank-3" aria-expanded="false">
+        <button class="tier-head" aria-controls="t3">
+          <span class="tier-rank">3</span>
+          <span><span class="tier-title">Portable USB-C touch monitor</span><span class="tier-sub">Easiest, if budget stretches</span></span>
+          <span class="tier-price">₹12k–18k</span>
+          <span class="chev">▶</span>
+        </button>
+        <div class="tier-body" id="t3"><div class="tier-body-inner">
+          A 14" portable touchscreen (WIMAXIT, Prechen on Amazon.in). Not an overlay — a second screen — but full Mac-level touch <em>once your driver runs</em>. Notably these list "touch not available on Mac" — that missing driver is precisely the gap Tether fills. A clean plug-and-play test bed.
+          <ul><li>Second display + touch in one box.</li><li>Validates the driver at full size before committing to foil.</li></ul>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">India parts list · ships to J&amp;K / Chandigarh</div>
+    <h2>What to buy, and where</h2>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Part</th><th>Where</th><th>Notes</th><th class="price">Approx</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Capacitive touch panel + USB controller</td>
+            <td><span class="src">Robu.in</span>, <span class="src">VSDISPLAY / Amazon.in</span></td>
+            <td>eGalax / ILI2130 controller → standard USB-HID, no firmware work</td>
+            <td class="price">₹500–8k</td>
+          </tr>
+          <tr>
+            <td>Transparent PCAP foil (lid-sized, premium)</td>
+            <td>Displax, VisualPlanet (import) or Indian display traders</td>
+            <td>Best optical clarity over a Retina panel; costs more</td>
+            <td class="price">₹4k–12k</td>
+          </tr>
+          <tr>
+            <td>1mm clear acrylic backing</td>
+            <td>Local laser-cut / plastics shop</td>
+            <td>Cut to display size; the shop mounts it</td>
+            <td class="price">₹100–400</td>
+          </tr>
+          <tr>
+            <td>Thin magnet strips</td>
+            <td>Amazon.in / local hardware</td>
+            <td>Top corners + bottom edge; clear of the camera</td>
+            <td class="price">₹150–500</td>
+          </tr>
+          <tr>
+            <td>Portable USB-C touch monitor (alt path)</td>
+            <td>Amazon.in — WIMAXIT, Prechen</td>
+            <td>Second screen + touch; needs the Tether driver for Mac touch</td>
+            <td class="price">₹12k–18k</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Weekend recipe · a real sequence</div>
+    <h2>From panel to touchscreen</h2>
+    <div class="steps">
+      <div class="step"><div><h3>Order one small USB touch panel</h3><p>Robu.in, ~₹500–1.5k. The ₹500 bet from Tier 1 — enough to prove the driver.</p></div></div>
+      <div class="step"><div><h3>Plug it into the Mac</h3><p>It enumerates as a standard HID digitizer immediately — nothing to install on the panel side.</p></div></div>
+      <div class="step"><div><h3>Prove the hardware works</h3><p>Confirm the OS sees touch reports (a UPDD trial, or straight into the bridge below).</p></div></div>
+      <div class="step"><div><h3>Feed touch into Tether's injection</h3><p>macOS <code>IOHIDManager</code> subscribes to the digitizer usage page → reads X / Y / tip-switch → into the same absolute-pointer path Tether already ships (the stylus contract).</p></div></div>
+      <div class="step"><div><h3>Calibrate</h3><p>Four tap targets → an affine transform, stored per display. Tether already owns DPI + multi-display mapping.</p></div></div>
+      <div class="step"><div><h3>Scale to the lid</h3><p>Once the driver is proven, move to the Tier 2 foil overlay and mount it. The hard software is behind you.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="callout">
+      <div class="eyebrow">The honest hard part</div>
+      <h3>It's optics, not electronics.</h3>
+      <p>The wiring is commodity and the driver is yours. Where this product lives or dies is <strong>optical clarity</strong> — a cheap foil adds haze and glare over a Retina panel. Premium foil solves it at a price; the budget-honest alternative is to position a matte, paper-feel surface as a feature (what drawing-tablet overlays do), not a compromise. Plan your first foil purchase knowing this is the variable to test.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">The unlock</div>
+    <h2>Build the driver before the hardware arrives.</h2>
+    <div class="thesis">
+      <h3>One bridge turns any USB touchscreen into Mac touch.</h3>
+      <p>The single highest-leverage move isn't buying glass — it's the <span class="kbd">IOHIDManager → InputSink</span> bridge in <span class="mono">core/</span>. Write it now and the day any panel arrives from Robu.in, you plug in and your Mac is touch. No waiting on hardware to start. Cheap panel + great driver beats expensive panel + no driver — which is exactly what those "touch not available on Mac" monitors are.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    Tether hardware playbook · sourcing current as of research date · prices indicative, verify on Robu.in &amp; Amazon.in
+  </div>
+</footer>
+</main>
+
+<script>
+  // theme toggle
+  var tt = document.getElementById('tt');
+  tt.addEventListener('click', function () {
+    var cur = document.documentElement.getAttribute('data-theme');
+    var next = cur === 'dark' ? 'light' : cur === 'light' ? 'dark'
+      : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark');
+    document.documentElement.setAttribute('data-theme', next);
+  });
+
+  // accordion tiers
+  document.querySelectorAll('.tier-head').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var tier = btn.closest('.tier');
+      var open = tier.getAttribute('aria-expanded') === 'true';
+      tier.setAttribute('aria-expanded', String(!open));
+    });
+  });
+</script>

@@ -168,7 +168,12 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               )
-            : ListView(
+            : Center(
+                child: ConstrainedBox(
+                  // Landscape / tablet: keep controls a comfortable reading
+                  // width instead of stretching edge to edge.
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                 children: [
                   // --- square toggles ------------------------------------
@@ -276,7 +281,22 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     for (final a in cc['apps'] as List? ?? const [])
                       _appTile((a as Map).cast()),
                   ]),
+                  if ((cc['openApps'] as List?)?.isNotEmpty ?? false) ...[
+                    const SizedBox(height: 22),
+                    _eyebrow('OPEN APPS', hint: 'everything running · tap to quit'),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final a in cc['openApps'] as List)
+                          _openAppChip((a as Map)['name'] as String? ?? '?'),
+                      ],
+                    ),
+                  ],
                 ],
+              ),
+                ),
               ),
       ),
     );
@@ -650,6 +670,38 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 1.5)),
+          ],
+        ),
+      );
+
+  /// A running app as a compact pill with a quit (×). Covers apps NOT in the
+  /// curated launcher — the ⌘Q-from-your-pocket for anything open.
+  Widget _openAppChip(String name) => LiquidGlass(
+        radius: 16,
+        blur: 12,
+        padding: const EdgeInsets.only(left: 14, right: 8, top: 8, bottom: 8),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          engine.ccQuitApp(name);
+        },
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.bodyInk.copyWith(fontSize: 13)),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              width: 20,
+              height: 20,
+              decoration: const BoxDecoration(
+                  color: Color(0x22FFFFFF), shape: BoxShape.circle),
+              child: const Icon(Icons.close_rounded,
+                  size: 13, color: T.inkDim),
+            ),
           ],
         ),
       );
