@@ -70,6 +70,10 @@ class RemoteEngine extends ChangeNotifier {
   final agentSessions = <String, AgentSessionInfo>{};
   final agentTails = <String, String>{};
 
+  /// AI CLIs running outside Tether (name, pid, cwd) — offered for
+  /// relaunch-in-Tether since their live I/O can't be hijacked.
+  var externalAgents = <Map<String, dynamic>>[];
+
   /// Host metadata (displays for the picker, etc.).
   Map<String, dynamic>? hostInfo;
 
@@ -264,6 +268,11 @@ class RemoteEngine extends ChangeNotifier {
           agentSessions[info.id] = info;
         case 'tail':
           agentTails[msg['sid'] as String] = msg['text'] as String;
+        case 'external':
+          externalAgents = [
+            for (final e in (msg['external'] as List? ?? const []))
+              (e as Map).cast<String, dynamic>(),
+          ];
       }
       notifyListeners();
     });
@@ -356,6 +365,8 @@ class RemoteEngine extends ChangeNotifier {
       _peer?.send(Channels.agents, AgentsMsg.launch(command: command, cwd: cwd));
   void subscribeTail(String sid) => _peer?.send(Channels.agents, AgentsMsg.subscribe(sid));
   void unsubscribeTail(String sid) => _peer?.send(Channels.agents, AgentsMsg.unsubscribe(sid));
+  void scanExternalAgents() => _peer?.send(Channels.agents, AgentsMsg.scanExternal());
+  void restartAgent(String sid) => _peer?.send(Channels.agents, AgentsMsg.restart(sid));
 
   // --- screen/input ------------------------------------------------------
 

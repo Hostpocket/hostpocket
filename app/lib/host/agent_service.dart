@@ -157,6 +157,7 @@ class AgentService {
 
     peer.ready(Channels.agents).then((_) {
       peer.send(Channels.agents, AgentsMsg.list(describeAll()));
+      unawaited(_pushExternal(peer));
     });
 
     peer.on(Channels.agents).listen((msg) {
@@ -201,6 +202,23 @@ class AgentService {
           _subscribedTails.add(sid!);
         case 'unsub':
           _subscribedTails.remove(sid);
+        case 'scan':
+          unawaited(_pushExternal(peer));
+        case 'restart':
+          // Relaunch an exited Tether session with the same command + cwd.
+          final old = terminals.sessions[sid];
+          if (old != null) {
+            final id = 'agent-${DateTime.now().millisecondsSinceEpoch}';
+            final parts = old.command.trim().split(RegExp(r'\s+'));
+            terminals.spawn(
+              id: id,
+              command: parts.first,
+              args: parts.skip(1).toList(),
+              cwd: old.cwd,
+              isAgent: true,
+            );
+            peer.send(Channels.agents, AgentsMsg.list(describeAll()));
+          }
       }
     });
   }
@@ -209,21 +227,56 @@ class AgentService {
   // Discovery of externally-launched agents (read-only)
   // -------------------------------------------------------------------------
 
-  /// Best-effort scan for agent CLIs already running outside Tether.
-  static Future<List<String>> discoverExternalAgents() async {
+  /// Best-effort scan for agent CLIs already running outside Tether, with
+  /// pid + working directory so the remote can offer "relaunch in Tether".
+  static Future<List<Map<String, dynamic>>> discoverExternalAgents() async {
+    if (!Platform.isMacOS) {
+      // Windows: name-only (cwd needs extra privileges); still useful.
+      try {
+        final r = await Process.run('tasklist', ['/fo', 'csv', '/nh']);
+        final names = <Map<String, dynamic>>[];
+        for (final l in (r.stdout as String).split('\n')) {
+          final n = l.split('","').first.replaceAll('"', '').trim();
+          final base = n.replaceAll(RegExp(r'\.exe$'), '');
+          if (knownAgentCommands.contains(base)) {
+            names.add({'name': base, 'pid': null, 'cwd': null});
+          }
+        }
+        return names;
+      } catch (_) {
+        return const [];
+      }
+    }
     try {
-      final result = Platform.isWindows
-          ? await Process.run('tasklist', [])
-          : await Process.run('ps', ['-eo', 'comm=']);
-      final lines = (result.stdout as String).split('\n');
-      return lines
-          .map((l) => l.trim())
-          .where((l) => knownAgentCommands.any(
-              (a) => l == a || l.endsWith('/$a') || l.startsWith('$a ')))
-          .toList();
+      // pid + comm for matching CLIs, then cwd via lsof per pid.
+      final ps = await Process.run('ps', ['-axo', 'pid=,comm=']);
+      final out = <Map<String, dynamic>>[];
+      for (final line in (ps.stdout as String).split('\n')) {
+        final m = RegExp(r'^\s*(\d+)\s+(.+)$').firstMatch(line);
+        if (m == null) continue;
+        final pid = m.group(1)!;
+        final comm = m.group(2)!.trim();
+        final base = comm.split('/').last;
+        if (!knownAgentCommands.contains(base)) continue;
+        String? cwd;
+        try {
+          final l = await Process.run('lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn']);
+          cwd = RegExp(r'^n(.+)$', multiLine: true)
+              .firstMatch(l.stdout as String)
+              ?.group(1);
+        } catch (_) {}
+        out.add({'name': base, 'pid': int.tryParse(pid), 'cwd': cwd});
+      }
+      return out;
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Push the external-agents list to a peer.
+  Future<void> _pushExternal(PeerSession peer) async {
+    peer.send(Channels.agents,
+        AgentsMsg.externalAgents(await discoverExternalAgents()));
   }
 
   void dispose() => _ticker.cancel();

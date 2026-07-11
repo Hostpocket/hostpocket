@@ -331,6 +331,20 @@ abstract final class AgentsMsg {
   static Map<String, dynamic> tail(String sessionId, String textTail) =>
       {'t': 'tail', 'sid': sessionId, 'text': textTail};
 
+  /// host -> remote: AI CLIs running OUTSIDE Tether (claude/codex/… started
+  /// in another terminal). Can't hijack their live I/O on macOS, but the
+  /// remote offers "relaunch in Tether" (same command + cwd) to get a
+  /// joinable session. external: [{name, pid, cwd}]
+  static Map<String, dynamic> externalAgents(List<Map<String, dynamic>> external) =>
+      {'t': 'external', 'external': external};
+
+  /// remote -> host: refresh the external-agents scan.
+  static Map<String, dynamic> scanExternal() => {'t': 'scan'};
+
+  /// remote -> host: restart an exited/stale Tether session in its old cwd.
+  static Map<String, dynamic> restart(String sessionId) =>
+      {'t': 'restart', 'sid': sessionId};
+
   // remote -> host actions:
   static Map<String, dynamic> approve(String sessionId) => {'t': 'approve', 'sid': sessionId};
   static Map<String, dynamic> deny(String sessionId) => {'t': 'deny', 'sid': sessionId};
