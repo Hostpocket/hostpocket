@@ -17,6 +17,8 @@ class PtySession {
     required this.pty,
     this.isAgent = false,
     this.cwd,
+    this.cols = 80,
+    this.rows = 24,
   }) : startedAt = DateTime.now();
 
   final String id;
@@ -29,10 +31,12 @@ class PtySession {
 
   DateTime lastOutputAt = DateTime.now();
   int? exitCode;
+  int cols;
+  int rows;
 
   /// Rolling tail of recent output — status heuristics + dashboard previews.
   final StringBuffer _tail = StringBuffer();
-  static const _tailMax = 4096;
+  static const _tailMax = 24576; // room for a full TUI screen redraw
 
   final output = StreamController<Uint8List>.broadcast();
 
@@ -57,6 +61,8 @@ class PtySession {
 class TerminalService {
   final _sessions = <String, PtySession>{};
   final _attached = <String>{}; // session ids currently streamed to the remote
+  final _peers = <PeerSession>[]; // bound peers, for piping new sessions
+  final _piped = <String>{}; // 'peerHash:sid' already wired (avoid dupes)
   final _changed = StreamController<PtySession>.broadcast();
   final _exited = StreamController<PtySession>.broadcast();
 
@@ -93,6 +99,8 @@ class TerminalService {
       pty: pty,
       isAgent: isAgent,
       cwd: cwd,
+      cols: cols,
+      rows: rows,
     );
     _sessions[id] = session;
 
@@ -108,6 +116,12 @@ class TerminalService {
       _exited.add(session);
       _changed.add(session);
     });
+    // Pipe this new session to every bound peer NOW — agent-launched sessions
+    // (via AgentService) used to never reach the phone because piping only
+    // happened at bind or on the `spawn` message path.
+    for (final peer in _peers) {
+      _pipe(peer, session);
+    }
     _changed.add(session);
     return session;
   }
@@ -115,8 +129,12 @@ class TerminalService {
   void write(String id, List<int> bytes) =>
       _sessions[id]?.pty.write(Uint8List.fromList(bytes));
 
-  void resize(String id, int cols, int rows) =>
-      _sessions[id]?.pty.resize(rows, cols);
+  void resize(String id, int cols, int rows) {
+    final s = _sessions[id];
+    if (s == null) return;
+    s..cols = cols..rows = rows;
+    s.pty.resize(rows, cols);
+  }
 
   void interrupt(String id) {
     // ^C down the PTY line discipline — works cross-platform, exactly what a
@@ -133,11 +151,11 @@ class TerminalService {
 
   /// Serve `terminal` channel messages from the remote for a live session.
   void bind(PeerSession peer) {
+    _peers.add(peer);
     // Stream output of attached sessions to the remote.
     for (final s in _sessions.values) {
       _pipe(peer, s);
     }
-    _changed.stream.listen((s) {/* pipes attach lazily below */});
 
     peer.on(Channels.terminal).listen((msg) {
       final sid = msg['sid'] as String?;
@@ -151,14 +169,18 @@ class TerminalService {
             rows: msg['rows'] as int? ?? 24,
           );
           _attached.add(s.id);
-          _pipe(peer, s);
         case 'attach':
+          // Mark attached even if the session doesn't exist YET (a freshly
+          // launched agent may spawn a beat later); when it appears its
+          // output pipes through because the id is already in _attached.
+          _attached.add(sid!);
           final s = _sessions[sid];
           if (s != null) {
-            _attached.add(s.id);
-            // Replay the tail so the remote terminal isn't blank on attach.
+            // Replay current screen so the remote isn't blank; then nudge the
+            // PTY (tiny resize) so a full-screen TUI like claude repaints.
             peer.send(Channels.terminal,
                 TerminalMsg.data(s.id, base64Encode(utf8.encode(s.tail))));
+            _nudge(s);
           }
         case 'detach':
           _attached.remove(sid);
@@ -173,13 +195,35 @@ class TerminalService {
   }
 
   void _pipe(PeerSession peer, PtySession s) {
+    // Avoid double-wiring the same session to the same peer.
+    final key = '${peer.hashCode}:${s.id}';
+    if (!_piped.add(key)) return;
     s.output.stream.listen((data) {
-      if (_attached.contains(s.id)) {
+      if (_attached.contains(s.id) && _peers.contains(peer)) {
         peer.send(Channels.terminal, TerminalMsg.data(s.id, base64Encode(data)));
       }
     });
     s.pty.exitCode.then((code) {
-      peer.send(Channels.terminal, TerminalMsg.exit(s.id, code));
+      if (_peers.contains(peer)) {
+        peer.send(Channels.terminal, TerminalMsg.exit(s.id, code));
+      }
     });
+  }
+
+  /// Force a full-screen TUI (claude, vim…) to repaint by resizing the PTY by
+  /// one column and back — the app redraws its whole frame on SIGWINCH.
+  void _nudge(PtySession s) {
+    final cols = s.cols;
+    final rows = s.rows;
+    if (cols <= 1 || rows <= 1) return;
+    s.pty.resize(rows, cols - 1);
+    Future.delayed(const Duration(milliseconds: 120),
+        () => s.pty.resize(rows, cols));
+  }
+
+  /// Drop a peer on disconnect so we stop piping to a dead socket.
+  void unbind(PeerSession peer) {
+    _peers.remove(peer);
+    _piped.removeWhere((k) => k.startsWith('${peer.hashCode}:'));
   }
 }

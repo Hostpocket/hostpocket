@@ -367,6 +367,8 @@ class HostEngine extends ChangeNotifier {
     _vitalsTimer?.cancel();
     _idleTimer?.cancel();
     _clipTimer?.cancel();
+    final p = _peer;
+    if (p != null) terminals.unbind(p);
     unawaited(stopSharing());
     _setStatus('waiting for remote');
   }

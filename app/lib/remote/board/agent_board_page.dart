@@ -473,19 +473,19 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                       const SizedBox(height: 14),
                       _btn(resumable ? 'RESUME HERE' : 'RELAUNCH', blue, () {
                         HapticFeedback.mediumImpact();
-                        // Resume the EXACT session by id when we have one,
-                        // else continue the latest in that folder.
                         final cmd = session != null
                             ? 'claude --resume $session'
                             : resumable
                                 ? '$name --continue'
                                 : name;
-                        engine.launchAgent(cmd, cwd: cwd);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('Resuming in Tether…',
-                              style: const TextStyle(fontSize: 13)),
-                          backgroundColor: T.surfaceRaised,
-                        ));
+                        // Launch with a KNOWN id and open the terminal
+                        // attached to exactly it — no guessing, no blank.
+                        final id = engine.launchAgent(cmd, cwd: cwd);
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => TerminalPage(
+                                    engine: engine, attachTo: id)));
                       }),
                     ],
                   ),

@@ -361,8 +361,14 @@ class RemoteEngine extends ChangeNotifier {
   void interrupt(String sid) => _peer?.send(Channels.agents, AgentsMsg.interrupt(sid));
   void reply(String sid, String text) =>
       _peer?.send(Channels.agents, AgentsMsg.reply(sid, text));
-  void launchAgent(String command, {String? cwd}) =>
-      _peer?.send(Channels.agents, AgentsMsg.launch(command: command, cwd: cwd));
+  /// Launch an agent; returns the session id it will get so the caller can
+  /// open the terminal attached to exactly this session.
+  String launchAgent(String command, {String? cwd, String? id}) {
+    final sid = id ?? 'agent-${DateTime.now().microsecondsSinceEpoch}';
+    _peer?.send(Channels.agents,
+        AgentsMsg.launch(command: command, cwd: cwd, id: sid));
+    return sid;
+  }
   void subscribeTail(String sid) => _peer?.send(Channels.agents, AgentsMsg.subscribe(sid));
   void unsubscribeTail(String sid) => _peer?.send(Channels.agents, AgentsMsg.unsubscribe(sid));
   void scanExternalAgents() => _peer?.send(Channels.agents, AgentsMsg.scanExternal());

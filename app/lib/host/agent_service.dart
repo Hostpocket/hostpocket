@@ -188,13 +188,16 @@ class AgentService {
         case 'reply':
           terminals.write(sid!, utf8.encode('${msg['s']}\r'));
         case 'launch':
-          final id = 'agent-${DateTime.now().millisecondsSinceEpoch}';
+          final id = (msg['id'] as String?) ??
+              'agent-${DateTime.now().millisecondsSinceEpoch}';
           final parts = (msg['cmd'] as String).trim().split(RegExp(r'\s+'));
           terminals.spawn(
             id: id,
             command: parts.first,
             args: parts.skip(1).toList(),
             cwd: msg['cwd'] as String?,
+            cols: (msg['cols'] as num?)?.toInt() ?? 80,
+            rows: (msg['rows'] as num?)?.toInt() ?? 24,
             isAgent: true,
           );
           peer.send(Channels.agents, AgentsMsg.list(describeAll()));

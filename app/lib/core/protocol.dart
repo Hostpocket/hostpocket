@@ -354,9 +354,12 @@ abstract final class AgentsMsg {
   static Map<String, dynamic> reply(String sessionId, String text) =>
       {'t': 'reply', 'sid': sessionId, 's': text};
 
-  /// Launch a new agent session on the host.
-  static Map<String, dynamic> launch({required String command, String? cwd}) =>
-      {'t': 'launch', 'cmd': command, 'cwd': cwd};
+  /// Launch a new agent session on the host. [id] lets the remote choose the
+  /// session id up front so it can open the terminal attached to exactly this
+  /// session (no guessing the newest one).
+  static Map<String, dynamic> launch(
+          {required String command, String? cwd, String? id, int cols = 80, int rows = 24}) =>
+      {'t': 'launch', 'cmd': command, 'cwd': cwd, 'id': id, 'cols': cols, 'rows': rows};
 
   static Map<String, dynamic> subscribe(String sessionId) => {'t': 'sub', 'sid': sessionId};
   static Map<String, dynamic> unsubscribe(String sessionId) => {'t': 'unsub', 'sid': sessionId};
