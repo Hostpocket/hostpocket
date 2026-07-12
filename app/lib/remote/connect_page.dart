@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform, HttpClient;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -68,6 +70,14 @@ class _ConnectPageState extends State<ConnectPage> {
   /// Derive the health URL from the ws URL and probe it.
   /// ws://h/tether/ws -> http://h/tether/healthz ; ws://h:8787 -> :8787/healthz
   Future<void> _probeServer() async {
+    // On web the healthz probe would be an http(s) request to the raw relay
+    // host — cross-origin without CORS headers, so the browser blocks it even
+    // though the wss:// WebSocket connects fine (WS isn't CORS-gated). Skip the
+    // probe on web and let the actual connect report any real failure.
+    if (kIsWeb) {
+      if (mounted) setState(() => _serverOk = true);
+      return;
+    }
     Uri wsUri;
     try {
       wsUri = Uri.parse(_server.text.trim());
@@ -235,7 +245,7 @@ class _ConnectPageState extends State<ConnectPage> {
     final engine = RemoteEngine(
       signalingUrl: await _effectiveServer(),
       hostDeviceId: _hostId.text.trim().toUpperCase(),
-      deviceName: Platform.localHostname,
+      deviceName: kIsWeb ? 'Web browser' : Platform.localHostname,
     );
     _engine = engine;
 

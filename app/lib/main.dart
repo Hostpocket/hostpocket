@@ -1,13 +1,13 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'host/host_engine.dart';
+// Host code (flutter_pty, enigo, screen capture) drags in dart:ffi, which
+// can't compile to web. This conditional facade swaps in a no-op stub on the
+// web build so the same app runs as a pure remote/PWA in the browser.
+import 'host/host_facade_io.dart'
+    if (dart.library.js_interop) 'host/host_facade_web.dart' as host;
 import 'signaling/signaling_client.dart';
-import 'host/host_home.dart';
-import 'onboarding/onboarding_flow.dart';
 import 'remote/connect_page.dart';
 import 'ui/tether_style.dart';
 
@@ -29,8 +29,11 @@ Future<Uri> resolveSignalingUrl() async {
       (saved != null && saved.trim().isNotEmpty) ? saved.trim() : defaultSignalingUrl);
 }
 
+/// Web is always a remote (browser can't host); native desktop can host.
 bool get isHostPlatform =>
-    !kIsWeb && (Platform.isMacOS || Platform.isWindows);
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -61,7 +64,7 @@ class _Root extends StatefulWidget {
 
 class _RootState extends State<_Root> {
   bool? _showOnboarding;
-  HostEngine? _hostEngine;
+  host.HostHandle? _hostEngine;
 
   @override
   void initState() {
@@ -77,9 +80,7 @@ class _RootState extends State<_Root> {
     final signaling = await resolveSignalingUrl();
     _signaling = signaling;
     if (isHostPlatform) {
-      final engine = HostEngine(signalingUrl: signaling);
-      await engine.start();
-      _hostEngine = engine;
+      _hostEngine = await host.startHostIfSupported(signaling);
     }
     if (mounted) setState(() => _showOnboarding = !done);
   }
@@ -94,13 +95,11 @@ class _RootState extends State<_Root> {
   Widget build(BuildContext context) {
     return switch (_showOnboarding) {
       null => const Scaffold(body: Center(child: CircularProgressIndicator())),
-      true => OnboardingFlow(
-          isHost: isHostPlatform,
-          hostEngine: _hostEngine,
-          onDone: _finishOnboarding,
-        ),
+      true => isHostPlatform
+          ? host.hostOnboarding(_hostEngine, _finishOnboarding)
+          : host.remoteOnboarding(_finishOnboarding),
       false => isHostPlatform
-          ? HostHomePage(engine: _hostEngine!)
+          ? host.hostHome(_hostEngine!)
           : ConnectPage(signalingUrl: _signaling!),
     };
   }

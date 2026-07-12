@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 /// The running app's version. Bump together with pubspec.yaml `version:` —
 /// release tags are `v<this>`.
 const kTetherVersion = '0.14.1';
@@ -14,6 +16,7 @@ const kReleasesPage = 'https://github.com/ggaryaman12/tether-releases/releases/l
 /// Uses the public releases API — no auth, no server of ours, fails silent:
 /// an update check must never break the app.
 Future<String?> checkForUpdate() async {
+  if (kIsWeb) return null; // PWA updates itself; skip the native HttpClient
   try {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     final req = await client.getUrl(Uri.parse(
