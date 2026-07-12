@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -82,12 +83,14 @@ class SignalingClient {
     // path (e.g. behind a reverse proxy: ws://host/tether/ws) keep it.
     final hasPath = serverUrl.path.isNotEmpty && serverUrl.path != '/';
     final target = hasPath ? serverUrl : serverUrl.replace(path: '/ws');
-    // Protocol-level pings keep the connection alive through reverse
-    // proxies that reap idle tunnels (Apache defaults to 60s).
-    final ws = IOWebSocketChannel.connect(
-      target,
-      pingInterval: const Duration(seconds: 25),
-    );
+    // Native: IOWebSocketChannel with protocol pings to survive reverse
+    // proxies that reap idle tunnels. Web: the browser WebSocket
+    // (WebSocketChannel.connect picks the html impl) — IOWebSocketChannel
+    // touches dart:io (Platform._version) and blows up in the browser.
+    final WebSocketChannel ws = kIsWeb
+        ? WebSocketChannel.connect(target)
+        : IOWebSocketChannel.connect(target,
+            pingInterval: const Duration(seconds: 25));
     await ws.ready;
     final client = SignalingClient._(ws);
     // Subscribe BEFORE sending join — the ack can beat a later listener.
