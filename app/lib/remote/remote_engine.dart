@@ -141,6 +141,17 @@ class RemoteEngine extends ChangeNotifier {
   Future<void> connect(String masterPassword) async {
     _password = masterPassword;
     await renderer.initialize();
+    // First-connect watchdog: the very first attempt sometimes stalls in
+    // ICE/negotiation (a warm reconnect always works). Instead of making the
+    // user kill and retry, auto-reconnect if we're still not connected after
+    // 12s.
+    _connectWatchdog?.cancel();
+    _connectWatchdog = Timer(const Duration(seconds: 12), () {
+      if (!_disposed && phase != RemotePhase.connected &&
+          phase != RemotePhase.failed) {
+        _scheduleReconnect();
+      }
+    });
     try {
       await _establish();
     } on _AuthRejected catch (e) {
@@ -151,6 +162,8 @@ class RemoteEngine extends ChangeNotifier {
       _setPhase(RemotePhase.failed);
     }
   }
+
+  Timer? _connectWatchdog;
 
   /// One full connection attempt: signaling → offer → auth → live.
   /// Throws on transport failure; throws [_AuthRejected] when the host says no.
@@ -189,8 +202,16 @@ class RemoteEngine extends ChangeNotifier {
 
     _listen(peer);
     _lastPong = DateTime.now();
+    _connectWatchdog?.cancel();
     _setPhase(RemotePhase.connected);
     _startPing(peer);
+    // Not watching the screen yet (we land on the dashboard) — tell the host
+    // to pause capture so DRM playback works. The negotiated video track
+    // stays, so opening the screen view resumes instantly with no re-wait.
+    // Small delay so it lands after the host finishes publishing.
+    Future.delayed(const Duration(seconds: 2), () {
+      if (phase == RemotePhase.connected) setScreenView(false);
+    });
     // Phone -> Mac clipboard: poll the phone clipboard while connected.
     _clipPushTimer?.cancel();
     _clipPushTimer = Timer.periodic(
@@ -492,6 +513,7 @@ class RemoteEngine extends ChangeNotifier {
 
   Future<void> disconnect() async {
     _disposed = true;
+    _connectWatchdog?.cancel();
     _pingTimer?.cancel();
     _clipPushTimer?.cancel();
     _discTimer?.cancel();

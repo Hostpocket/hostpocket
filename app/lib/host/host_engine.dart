@@ -230,9 +230,11 @@ class HostEngine extends ChangeNotifier {
       final sources = await screen.listScreens();
       await screen.publish(peer.pc,
           source: sources.isNotEmpty ? sources.first : null);
-      // Start PAUSED (capture stopped) so DRM playback works until the phone
-      // actually opens the live screen view (screen-view message resumes it).
-      await screen.setPaused(true);
+      // Capture stays live through the initial negotiation so the remote
+      // actually receives the video track (onTrack). The remote then sends
+      // screen-view=false right away when it isn't watching, which pauses
+      // capture (via replaceTrack(null)) so DRM playback works — without ever
+      // dropping the negotiated track.
       await _syncInputDisplay(sources.isNotEmpty ? 0 : null,
           sourceId: sources.isNotEmpty ? sources.first.id : null);
       await _sendHostInfo(peer);

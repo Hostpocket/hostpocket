@@ -103,9 +103,15 @@ class ScreenPublisher {
     _paused = paused;
     if (paused) {
       _pausedSource = _source;
+      // Detach the track from the sender FIRST (keeps the transceiver + the
+      // remote's negotiated video, so it never re-enters "waiting for
+      // screen"), THEN end the capture so macOS unblocks DRM.
+      try {
+        await _sender?.replaceTrack(null);
+      } catch (_) {}
       final old = _stream;
       _stream = null;
-      await _disposeStream(old); // ends SCK capture -> DRM works again
+      await _disposeStream(old);
     } else {
       final pc = _pc;
       if (pc == null) return;
