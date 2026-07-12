@@ -205,15 +205,11 @@ class RemoteEngine extends ChangeNotifier {
     _connectWatchdog?.cancel();
     _setPhase(RemotePhase.connected);
     _startPing(peer);
-    // Not watching yet (we land on the dashboard) — after the host finishes
-    // publishing, pause capture so DRM playback works. But ONLY if the screen
-    // view hasn't been opened in the meantime, or we'd pause it black while
-    // the user is watching.
-    Future.delayed(const Duration(seconds: 2), () {
-      if (phase == RemotePhase.connected && !_screenViewActive) {
-        setScreenView(false);
-      }
-    });
+    // Capture stays live from connect (so the screen shows the instant you
+    // open it, and the negotiated sendonly video keeps flowing). It only
+    // pauses when you CLOSE the screen view — which still frees DRM playback
+    // whenever you're not actually watching, without any pause-while-watching
+    // race.
     // Phone -> Mac clipboard: poll the phone clipboard while connected.
     _clipPushTimer?.cancel();
     _clipPushTimer = Timer.periodic(
@@ -496,14 +492,10 @@ class RemoteEngine extends ChangeNotifier {
     }
   }
 
-  bool _screenViewActive = false;
-
   /// Tell the host the live screen view opened/closed so it only captures
   /// while you're watching (keeps DRM playback working otherwise).
-  void setScreenView(bool open) {
-    _screenViewActive = open;
-    _peer?.send(Channels.control, ControlMsg.screenView(open));
-  }
+  void setScreenView(bool open) =>
+      _peer?.send(Channels.control, ControlMsg.screenView(open));
 
   void setQuality(String tier) =>
       _peer?.send(Channels.control, ControlMsg.quality(tier));

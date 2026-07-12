@@ -1,5 +1,7 @@
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import 'host_log.dart';
+
 /// Captures the host screen as a hardware-encoded video track and publishes
 /// it into a PeerConnection.
 ///
@@ -50,9 +52,12 @@ class ScreenPublisher {
     final existing = _sender;
     if (existing != null) {
       await existing.replaceTrack(track); // display switch without renegotiation
+      HostLog.emit('screen', 'publish: replaceTrack on existing sender');
     } else {
       _sender = await pc.addTrack(track, stream);
       await _tuneEncoding();
+      HostLog.emit('screen',
+          'publish: addTrack (new sender) — video should negotiate sendonly');
     }
   }
 
@@ -112,6 +117,7 @@ class ScreenPublisher {
       final old = _stream;
       _stream = null;
       await _disposeStream(old);
+      HostLog.emit('screen', 'PAUSED — replaceTrack(null) + capture stopped (DRM ok)');
     } else {
       final pc = _pc;
       if (pc == null) return;
@@ -138,9 +144,11 @@ class ScreenPublisher {
     final sender = _sender;
     if (sender != null) {
       await sender.replaceTrack(track);
+      HostLog.emit('screen', 'RESUMED — new capture swapped in via replaceTrack');
     } else {
       _sender = await pc.addTrack(track, stream);
       await _tuneEncoding();
+      HostLog.emit('screen', 'RESUMED — addTrack (needs renegotiation)');
     }
   }
 
