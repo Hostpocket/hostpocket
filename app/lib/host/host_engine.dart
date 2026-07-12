@@ -13,6 +13,7 @@ import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_service.dart';
+import 'host_log.dart';
 import 'control_center_service.dart';
 import 'input_sink.dart';
 import 'screen_publisher.dart';
@@ -71,6 +72,7 @@ class HostEngine extends ChangeNotifier {
     identity = await DeviceIdentity.load();
     trust = await TrustStore.load();
     _running = true;
+    unawaited(HostLog.start(signalingUrl, identity.deviceId));
     _setStatus('waiting for remote');
     unawaited(_loop());
   }
@@ -314,6 +316,9 @@ class HostEngine extends ChangeNotifier {
           final open = msg['open'] == true;
           if (open) _touchActivity();
           await screen.setPaused(!open);
+          HostLog.emit('conn', open
+              ? 'screen view OPENED — capture resumed'
+              : 'screen view CLOSED — capture paused (DRM ok)');
           _setStatus(open ? 'connected — screen live' : 'connected');
         case 'ping':
           peer.send(Channels.control,
@@ -414,7 +419,7 @@ class HostEngine extends ChangeNotifier {
   }
 
   void _setStatus(String s) {
-    debugPrint('[tether-host] status: $s');
+    HostLog.emit('status', s);
     status = s;
     notifyListeners();
   }

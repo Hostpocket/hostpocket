@@ -7,6 +7,7 @@ import 'package:flutter_pty/flutter_pty.dart';
 
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import 'host_log.dart';
 
 /// One PTY running on the host — a plain shell or an AI agent process.
 class PtySession {
@@ -150,10 +151,7 @@ class TerminalService {
   }
 
   static void _log(String m) {
-    // Visible when the host runs from a terminal: /Applications/tether.app/
-    //   Contents/MacOS/tether
-    // ignore: avoid_print
-    print('[tether-term] $m');
+    HostLog.emit('term', m);
   }
 
   void write(String id, List<int> bytes) =>
