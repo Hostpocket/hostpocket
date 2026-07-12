@@ -35,6 +35,7 @@ class _TerminalPageState extends State<TerminalPage> {
   void Function(List<int> bytes)? _sendBytes;
   bool _ctrl = false; // Ctrl is armed for the next letter
   final _termFocus = FocusNode();
+  int _rxBytes = 0; // debug: bytes received from host (proves transport)
 
   @override
   void initState() {
@@ -53,8 +54,9 @@ class _TerminalPageState extends State<TerminalPage> {
       if (msg['sid'] != sessionId) return;
       switch (msg['t']) {
         case 'data':
-          terminal.write(utf8.decode(base64Decode(msg['b'] as String),
-              allowMalformed: true));
+          final bytes = base64Decode(msg['b'] as String);
+          if (mounted) setState(() => _rxBytes += bytes.length);
+          terminal.write(utf8.decode(bytes, allowMalformed: true));
         case 'exit':
           terminal.write('\r\n[process exited: ${msg['code']}]\r\n');
       }
@@ -317,9 +319,7 @@ class _TerminalPageState extends State<TerminalPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.attachTo != null
-            ? (widget.engine.agentSessions[widget.attachTo]?.title ?? 'session')
-            : 'Terminal'),
+        title: Text('${widget.attachTo != null ? (widget.engine.agentSessions[widget.attachTo]?.title ?? 'session') : 'Terminal'} · ${_rxBytes}B'),
         actions: [
           IconButton(
             tooltip: 'Sessions',
