@@ -73,6 +73,9 @@ class HostEngine extends ChangeNotifier {
     trust = await TrustStore.load();
     _running = true;
     unawaited(HostLog.start(signalingUrl, identity.deviceId));
+    // Shared session code logs through this hook; a direct HostLog import in
+    // peer_session.dart would pull dart:io into the web build and crash it.
+    PeerSession.logger = HostLog.emit;
     _setStatus('waiting for remote');
     unawaited(_loop());
   }
@@ -232,6 +235,17 @@ class HostEngine extends ChangeNotifier {
       final sources = await screen.listScreens();
       await screen.publish(peer.pc,
           source: sources.isNotEmpty ? sources.first : null);
+      // EXPLICIT renegotiation. The track above was added after the initial
+      // offer/answer, so its m-line has never been negotiated — without this
+      // the encoder never starts (framesEncoded=0) and the remote's screen
+      // stays black even though data channels work.
+      await peer.renegotiate();
+      // Encoder tuning must wait until the answer is applied: setParameters
+      // on an un-negotiated sender wedges the native encoder.
+      unawaited(peer.negotiationComplete
+          .timeout(const Duration(seconds: 8))
+          .then((_) => screen.setQuality('auto'))
+          .catchError((_) {}));
       // Capture stays live through the initial negotiation so the remote
       // actually receives the video track (onTrack). The remote then sends
       // screen-view=false right away when it isn't watching, which pauses

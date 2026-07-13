@@ -9,6 +9,7 @@ import '../core/device_identity.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
+import 'remote_log.dart';
 
 /// One agent session as seen on the dashboard.
 class AgentSessionInfo {
@@ -85,6 +86,11 @@ class RemoteEngine extends ChangeNotifier {
   /// Only flows while the monitor screen is open (subscribed).
   Map<String, dynamic>? sysmon;
 
+  /// Latest Claude Code + Codex usage snapshot ({claude, codex, contrib, ts}).
+  /// Pulled on demand from the Usage screen; reflects the account signed in on
+  /// the host right now.
+  Map<String, dynamic>? usage;
+
   /// Last clipboard text synced in either direction (dedupe).
   String? _lastClip;
   Timer? _clipPushTimer;
@@ -140,6 +146,7 @@ class RemoteEngine extends ChangeNotifier {
 
   Future<void> connect(String masterPassword) async {
     _password = masterPassword;
+    if (kIsWeb) unawaited(RemoteLog.start(signalingUrl, hostDeviceId));
     await renderer.initialize();
     // First-connect watchdog: the very first attempt sometimes stalls in
     // ICE/negotiation (a warm reconnect always works). Instead of making the
@@ -175,12 +182,17 @@ class RemoteEngine extends ChangeNotifier {
     _peer = peer;
 
     peer.pc.onTrack = (event) {
+      RemoteLog.emit(
+          'rweb',
+          'onTrack: kind=${event.track.kind} id=${event.track.id} '
+              'streams=${event.streams.length} muted=${event.track.muted}');
       if (event.track.kind == 'video' && event.streams.isNotEmpty) {
         renderer.srcObject = event.streams.first;
         hasVideo = true;
         notifyListeners();
       }
     };
+    if (kIsWeb) _startRemoteStats(peer);
 
     _setPhase(RemotePhase.authenticating);
     final identity = await DeviceIdentity.load();
@@ -310,6 +322,9 @@ class RemoteEngine extends ChangeNotifier {
         case 'cc-sysmon-frame':
           sysmon = (msg['f'] as Map).cast<String, dynamic>();
           notifyListeners();
+        case 'cc-usage-frame':
+          usage = (msg['f'] as Map).cast<String, dynamic>();
+          notifyListeners();
         case 'clip':
           // Mac -> phone clipboard. Remember it so our own push loop doesn't
           // bounce it straight back.
@@ -354,6 +369,62 @@ class RemoteEngine extends ChangeNotifier {
           _scheduleReconnect();
         default:
           break;
+      }
+    });
+  }
+
+  Timer? _remoteStatsTimer;
+
+  /// Web forensics: sample inbound video RTP + the selected ICE pair every 3s
+  /// into the -LOGS room. Separates "packets never arrive at the browser"
+  /// (packetsReceived=0) from "arrive but don't decode/render"
+  /// (packetsReceived>0, framesDecoded=0) — the two halves of a black screen
+  /// the host-side stats can't tell apart.
+  void _startRemoteStats(PeerSession peer) {
+    _remoteStatsTimer?.cancel();
+    _remoteStatsTimer = Timer.periodic(const Duration(seconds: 3), (t) async {
+      if (_peer != peer) {
+        t.cancel();
+        return;
+      }
+      try {
+        final reports = await peer.pc.getStats();
+        var sawInbound = false;
+        for (final r in reports) {
+          final v = r.values;
+          if (r.type == 'inbound-rtp' &&
+              (v['kind'] == 'video' || v['mediaType'] == 'video')) {
+            sawInbound = true;
+            RemoteLog.emit(
+                'rweb',
+                'inbound video: pkts=${v['packetsReceived']} '
+                    'bytes=${v['bytesReceived']} '
+                    'framesDecoded=${v['framesDecoded']} '
+                    'framesDropped=${v['framesDropped']} '
+                    'fps=${v['framesPerSecond']} '
+                    'w=${v['frameWidth']} h=${v['frameHeight']} '
+                    'decoder=${v['decoderImplementation']}');
+          } else if (r.type == 'candidate-pair' &&
+              (v['state'] == 'succeeded') &&
+              (v['nominated'] == true || v['selected'] == true)) {
+            RemoteLog.emit(
+                'rweb',
+                'ice pair: state=${v['state']} '
+                    'bytesSent=${v['bytesSent']} '
+                    'bytesReceived=${v['bytesReceived']} '
+                    'rtt=${v['currentRoundTripTime']}');
+          }
+        }
+        if (!sawInbound) {
+          RemoteLog.emit('rweb', 'inbound video: NO inbound-rtp video report');
+        }
+        RemoteLog.emit(
+            'rweb',
+            'renderer: hasVideo=$hasVideo '
+                'videoSize=${renderer.videoWidth}x${renderer.videoHeight} '
+                'srcObject=${renderer.srcObject != null}');
+      } catch (e) {
+        RemoteLog.emit('rweb', 'stats error: $e');
       }
     });
   }
@@ -460,6 +531,10 @@ class RemoteEngine extends ChangeNotifier {
   void ccSleep() => _peer?.send(Channels.control, ControlMsg.ccSleep());
   void ccSysmon(bool on) =>
       _peer?.send(Channels.control, ControlMsg.ccSysmon(on));
+
+  /// Ask the host for a fresh usage snapshot. Response arrives as a
+  /// `cc-usage-frame` and lands in [usage].
+  void ccUsage() => _peer?.send(Channels.control, ControlMsg.ccUsage());
   void ccEnableSensors() =>
       _peer?.send(Channels.control, ControlMsg.ccEnableSensors());
   void ccKillProcess(String name) =>
@@ -513,6 +588,7 @@ class RemoteEngine extends ChangeNotifier {
     _disposed = true;
     _connectWatchdog?.cancel();
     _pingTimer?.cancel();
+    _remoteStatsTimer?.cancel();
     _clipPushTimer?.cancel();
     _discTimer?.cancel();
     await _peer?.close();

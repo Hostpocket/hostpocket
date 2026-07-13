@@ -292,6 +292,14 @@ abstract final class ControlMsg {
   static Map<String, dynamic> ccSysmonFrame(Map<String, dynamic> f) =>
       {'t': 'cc-sysmon-frame', 'f': f};
 
+  /// remote -> host: request a Claude Code + Codex usage snapshot for the
+  /// currently signed-in account (rate-limit windows, resets, local breakdown).
+  static Map<String, dynamic> ccUsage() => {'t': 'cc-usage'};
+
+  /// host -> remote: one usage snapshot ({claude, codex, contrib, ts}).
+  static Map<String, dynamic> ccUsageFrame(Map<String, dynamic> f) =>
+      {'t': 'cc-usage-frame', 'f': f};
+
   /// remote -> host: install the one-time sudo rule for hardware sensors
   /// (fan rpm + die temp via powermetrics). Admin prompt appears on the Mac.
   static Map<String, dynamic> ccEnableSensors() => {'t': 'cc-sensors'};

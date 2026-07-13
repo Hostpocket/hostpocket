@@ -4,6 +4,7 @@ import 'dart:io';
 import '../bridge/input_shim.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import 'usage_service.dart';
 
 /// One controllable app in the phone's control center.
 class CcApp {
@@ -72,6 +73,9 @@ class ControlCenterService {
 
   Timer? _sysmon;
 
+  /// Reads live CLI usage on demand; never stores a token.
+  final _usage = UsageService();
+
   void bind(PeerSession peer) {
     peer.on(Channels.control).listen((msg) async {
       try {
@@ -80,6 +84,8 @@ class ControlCenterService {
             peer.send(Channels.control, await _snapshot());
           case 'cc-sysmon':
             _setSysmon(peer, msg['on'] == true);
+          case 'cc-usage':
+            peer.send(Channels.control, await _usage.snapshot());
           case 'cc-sensors':
             final notice = await _enableSensors();
             peer.send(Channels.control, ControlMsg.ccNotice(notice));

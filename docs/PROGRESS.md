@@ -1,5 +1,45 @@
 # Tether — build progress log
 
+## 2026-07-13 — v0.14.5: web black screen ROOT-CAUSED + fixed (H264 level) ✅
+
+**The bug that survived v0.14.2/.3/.4:** web remote (any WebKit/Safari,
+iPhone or desktop) showed pure black screen while cursor/click/control-center
+all worked. All three earlier fixes were host-capture/pause races — real bugs,
+but not THIS one.
+
+**Root cause (proven with both-ends stats):** Safari's SDP answer advertises
+H264 `profile-level-id=640c1f` — level 3.1, max 3600 macroblocks/frame. The
+Mac's Retina screen (1710×1112 ≈ 7440 MBs) exceeds that, and libwebrtc caps
+the VideoToolbox encoder to the NEGOTIATED level instead of honoring Safari's
+`level-asymmetry-allowed=1`: framesEncoded pins to 0 (misreported as
+qualityLimitationReason=bandwidth), zero packets ever sent. Native iOS/Android
+answer level 5.2 (`640c34`) — which is why every native pairing always worked.
+Evidence trail: host outbound-rtp framesEncoded=0 + codec fmtp per session
+(640c1f black, 640c34 fine), remote-side inbound-rtp pkts=0, perfect 6/6
+correlation.
+
+**Fix (host, peer_session.dart):** when applying a remote ANSWER, raise the
+level byte of every H264 profile-level-id that sits on an fmtp line with
+`level-asymmetry-allowed=1` and is below 5.2. That's the negotiation the
+browser already agreed to; profile/constraint bytes untouched. No web-side
+changes, no architecture change — web now rides the exact pipeline native
+uses. Verified live: phone Safari decodes 1710×1112 (framesDecoded climbing).
+
+**Debug surface built along the way (kept):**
+- `RemoteLog` — web-client twin of HostLog; web remotes stream onTrack /
+  inbound-rtp / renderer state into the same `<deviceId>-LOGS` room.
+- Host stats now log codec+fmtp, encoder impl, qualityLimitationReason,
+  transport dtls/ice state, and SDP BUNDLE groups/mids both directions.
+
+**Usage screen fixes (same release):**
+- Expired Claude OAuth token now detected (keychain `expiresAt`) → clear
+  "session expired on the host" + hint to run `claude`, instead of the
+  generic "usage endpoint unavailable".
+- Non-200s from the usage endpoint logged with status + body to -LOGS.
+- Usage page shows the `hint` field under the error row.
+- 5h/weekly windows + reset times already rendered by the page once the
+  endpoint answers (confirmed live: five_hour/seven_day/resets_at).
+
 ## 2026-07-07 (later) — Control Center + QR pairing ✅
 
 Owner request: iOS-style control center for the HOST machine, driven from

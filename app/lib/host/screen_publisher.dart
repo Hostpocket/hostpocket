@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'host_log.dart';
+import 'screen_permission.dart';
 
 /// Captures the host screen as a hardware-encoded video track and publishes
 /// it into a PeerConnection.
@@ -25,8 +27,38 @@ class ScreenPublisher {
     return desktopCapturer.getSources(types: [SourceType.Screen]);
   }
 
+  /// True once we've confirmed macOS will actually give us frames.
+  bool get hasPermission => ScreenPermission.preflight();
+
+  /// The display to capture when the caller didn't pick one: the primary
+  /// screen. Never return null silently — a null source is the black screen.
+  Future<DesktopCapturerSource?> _defaultSource() async {
+    try {
+      final screens = await listScreens();
+      if (screens.isEmpty) {
+        HostLog.emit('screen', 'ERROR: no capturable displays found');
+        return null;
+      }
+      return screens.first;
+    } catch (e) {
+      HostLog.emit('screen', 'ERROR listing displays: $e');
+      return null;
+    }
+  }
+
   /// Start capturing [source] (or the primary screen) and attach the track.
   Future<void> publish(RTCPeerConnection pc, {DesktopCapturerSource? source}) async {
+    // getDisplayMedia lies on macOS 26: without Screen Recording it still hands
+    // back a healthy-looking track that never produces a frame. Ask CoreGraphics
+    // for the truth first, and raise the real system prompt if we lack access.
+    ScreenPermission.ensure();
+
+    // ALWAYS bind an explicit screen source. With no deviceId, flutter_webrtc
+    // builds a desktop capturer that is attached to no display at all: you get
+    // a track that looks perfectly healthy (enabled, unmuted) but never emits a
+    // single frame — framesEncoded stays 0 and frameWidth/Height stay null.
+    // That is the black screen. Default to the primary display.
+    source ??= await _defaultSource();
     _source = source;
     final constraints = <String, dynamic>{
       'audio': false,
@@ -37,10 +69,14 @@ class ScreenPublisher {
         },
       },
     };
+    HostLog.emit('screen',
+        'getDisplayMedia source=${source?.id ?? 'NONE'} name=${source?.name ?? '-'}');
     final stream = await navigator.mediaDevices.getDisplayMedia(constraints);
     _liveStreams.add(stream);
     _stream = stream;
     final track = stream.getVideoTracks().first;
+    HostLog.emit('screen',
+        'capture track: id=${track.id} enabled=${track.enabled} muted=${track.muted}');
 
     // A sender is only reusable on the SAME PeerConnection. After a
     // reconnect the old sender belongs to a dead pc — using it silently
@@ -53,12 +89,98 @@ class ScreenPublisher {
     if (existing != null) {
       await existing.replaceTrack(track); // display switch without renegotiation
       HostLog.emit('screen', 'publish: replaceTrack on existing sender');
-    } else {
-      _sender = await pc.addTrack(track, stream);
-      await _tuneEncoding();
-      HostLog.emit('screen',
-          'publish: addTrack (new sender) — video should negotiate sendonly');
+      return;
     }
+
+    // The remote no longer pre-offers video (see peer_session.asRemote), so
+    // this addTrack creates the ONE and ONLY video m-line — sendonly, carrying
+    // the stream's msid. Renegotiation follows (onRenegotiationNeeded), and the
+    // remote's onTrack fires with event.streams set, so its renderer binds.
+    _sender = await pc.addTrack(track, stream);
+    // Deliberately NO _tuneEncoding here: the m-line is not negotiated yet,
+    // and setParameters on an un-negotiated native sender can wedge the
+    // encoder permanently (framesEncoded stays 0). The host engine calls
+    // setQuality AFTER the renegotiation answer is applied.
+    HostLog.emit('screen',
+        'publish: addTrack — sole video m-line, sendonly, msid=${stream.id}');
+    _startStats(pc);
+  }
+
+  Timer? _statsTimer;
+
+  /// Sample outbound video RTP. This is the ONE signal that separates the two
+  /// black-screen causes: frames/bytes climbing = the host really is encoding
+  /// and sending (so a black remote is a render/decode problem), while
+  /// framesEncoded stuck at 0 = ScreenCaptureKit is handing us black frames
+  /// (Screen Recording permission not actually in effect).
+  void _startStats(RTCPeerConnection pc) {
+    _statsTimer?.cancel();
+    _statsTimer = Timer.periodic(const Duration(seconds: 3), (t) async {
+      if (_pc != pc || _sender == null) {
+        t.cancel();
+        return;
+      }
+      try {
+        final reports = await pc.getStats();
+        // codecId -> mimeType/fmtp so the outbound log names the codec in use.
+        final codecs = <String, String>{};
+        for (final r in reports) {
+          if (r.type == 'codec') {
+            codecs[r.id] =
+                '${r.values['mimeType']} fmtp=${r.values['sdpFmtpLine']}';
+          }
+        }
+        for (final r in reports) {
+          final v = r.values;
+          if (r.type == 'outbound-rtp' &&
+              (v['kind'] == 'video' || v['mediaType'] == 'video')) {
+            HostLog.emit(
+                'screen',
+                'outbound video: framesEncoded=${v['framesEncoded']} '
+                    'framesSent=${v['framesSent']} bytesSent=${v['bytesSent']} '
+                    'fps=${v['framesPerSecond']} '
+                    'w=${v['frameWidth']} h=${v['frameHeight']} '
+                    'encoder=${v['encoderImplementation']} '
+                    'limited=${v['qualityLimitationReason']} '
+                    'codec=${codecs[v['codecId']] ?? v['codecId']}');
+          } else if (r.type == 'transport') {
+            // Is the (bundled) transport actually writable for media?
+            HostLog.emit(
+                'screen',
+                'transport: dtls=${v['dtlsState']} ice=${v['iceState']} '
+                    'bytesSent=${v['bytesSent']} '
+                    'bytesReceived=${v['bytesReceived']} '
+                    'pair=${v['selectedCandidatePairId']}');
+          } else if (r.type == 'candidate-pair' && v['state'] == 'succeeded') {
+            HostLog.emit(
+                'screen',
+                'ice pair ${r.id}: nominated=${v['nominated']} '
+                    'bytesSent=${v['bytesSent']} rtt=${v['currentRoundTripTime']}');
+          } else if (r.type == 'media-source' && v['kind'] == 'video') {
+            // Frames delivered by the CAPTURER itself, before the encoder.
+            // >0 here with framesEncoded=0 = negotiation/encoder problem;
+            // 0 here = ScreenCaptureKit is not delivering frames at all.
+            HostLog.emit(
+                'screen',
+                'capture source: frames=${v['frames']} '
+                    'fps=${v['framesPerSecond']} '
+                    'w=${v['width']} h=${v['height']}');
+          }
+        }
+        // What does libwebrtc itself believe was negotiated for video?
+        for (final tx in await pc.getTransceivers()) {
+          final isVideo = tx.sender.track?.kind == 'video' ||
+              tx.receiver.track?.kind == 'video';
+          if (!isVideo) continue;
+          TransceiverDirection? cur;
+          try {
+            cur = await tx.getCurrentDirection();
+          } catch (_) {}
+          HostLog.emit('screen',
+              'video transceiver: mid=${tx.mid} currentDirection=$cur');
+        }
+      } catch (_) {}
+    });
   }
 
   /// Bias the encoder for screen content: keep detail (text!) sharp, allow
@@ -129,6 +251,9 @@ class ScreenPublisher {
   /// renegotiation.
   Future<void> _acquireAndSwap(
       RTCPeerConnection pc, DesktopCapturerSource? source) async {
+    // Same trap as publish(): a resume with no bound display re-acquires a
+    // capturer attached to nothing, and the stream silently goes black.
+    source ??= await _defaultSource();
     _source = source;
     final constraints = <String, dynamic>{
       'audio': false,
@@ -137,6 +262,8 @@ class ScreenPublisher {
         'mandatory': {'frameRate': 60.0},
       },
     };
+    HostLog.emit('screen',
+        'resume getDisplayMedia source=${source?.id ?? 'NONE'}');
     final stream = await navigator.mediaDevices.getDisplayMedia(constraints);
     _liveStreams.add(stream);
     _stream = stream;

@@ -6,6 +6,7 @@ import '../../ui/tether_style.dart';
 import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
 import '../monitor/system_monitor_page.dart';
+import '../usage/usage_page.dart';
 import '../remote_engine.dart';
 import '../terminal/terminal_page.dart';
 import '../viewer/screen_viewer.dart';
@@ -212,6 +213,15 @@ class _AgentDashboardState extends State<AgentDashboard> {
                               MaterialPageRoute(
                                   builder: (_) =>
                                       SystemMonitorPage(engine: engine))),
+                        ),
+                        _NavTile(
+                          icon: Icons.data_usage_rounded,
+                          label: 'USAGE',
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      UsagePage(engine: engine))),
                         ),
                       ],
                     ),

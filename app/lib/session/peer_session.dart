@@ -23,6 +23,12 @@ Map<String, dynamic> rtcConfig({List<Map<String, dynamic>> extraIceServers = con
 class PeerSession {
   PeerSession._(this.pc, this.signal, {required this.isHost});
 
+  /// Optional structured logger (tag, message). The HOST injects HostLog.emit
+  /// via this hook; it must stay a callback — importing host code here would
+  /// drag dart:io into the web build and crash it at load.
+  static void Function(String tag, String msg)? logger;
+  static void _log(String tag, String msg) => logger?.call(tag, msg);
+
   final RTCPeerConnection pc;
   final SignalingClient signal;
   final bool isHost;
@@ -73,8 +79,14 @@ class PeerSession {
     s.control = await s._create(Channels.control, ordered: true);
     s.agents = await s._create(Channels.agents, ordered: true);
 
+    // IMPORTANT: do NOT set offerToReceiveVideo here. That legacy constraint
+    // pre-creates a RECVONLY video transceiver on both peers before the host
+    // has a track. When the host later addTrack()s the screen, libwebrtc mints
+    // a SEPARATE sendonly m-line, and the browser binds its <video> to the
+    // original (dead) recvonly line → black screen on web (native iOS was
+    // lenient). With no pre-created line, the host's addTrack owns the single
+    // video m-line, carrying the stream msid the remote needs to bind onTrack.
     final offer = await pc.createOffer({
-      'offerToReceiveVideo': true, // host publishes the screen track
       'offerToReceiveAudio': false,
     });
     await pc.setLocalDescription(offer);
@@ -114,26 +126,139 @@ class PeerSession {
       if (!_connectionState.isClosed) _connectionState.add(state);
     };
     pc.onDataChannel = (dc) => _adopt(dc);
-    // Renegotiation: the host adds the screen track AFTER the initial
-    // offer/answer (post-auth), which requires a fresh offer. Only the host
-    // ever initiates renegotiation (remote never adds tracks), which also
-    // avoids glare with the remote's initial offer.
-    pc.onRenegotiationNeeded = () async {
-      if (!isHost) return;
-      // Before the initial remote offer arrives there is nothing to
-      // renegotiate; and mid-exchange offers would glare.
-      if (pc.signalingState !=
-          RTCSignalingState.RTCSignalingStateStable) {
-        return;
-      }
-      if (await pc.getRemoteDescription() == null) return;
-      final offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      signal.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
-    };
+    // Renegotiation backup only. flutter_webrtc's onRenegotiationNeeded does
+    // NOT fire on macOS (verified: instrumentation inside it never logged), so
+    // the host must call [renegotiate] explicitly after adding a track. This
+    // handler stays as a harmless backup for platforms where it does fire.
+    // Log-only: the host renegotiates EXPLICITLY (host_engine, after publish).
+    // Having this handler also call renegotiate() raced the explicit call —
+    // flutter_webrtc's signalingState getter is a cached value fed by async
+    // platform events, so 70ms after the first offer it still read "stable"
+    // and a second offer went out. The remote answered offer #1 while our
+    // local description was already offer #2: a mismatched negotiation that
+    // leaves the video encoder dead (framesEncoded=0) while data channels
+    // keep working on the original transport.
+    pc.onRenegotiationNeeded = () => _log('rtc', 'onRenegotiationNeeded fired');
     _signalSub = signal.signals.listen((p) {
       _signalChain = _signalChain.then((_) => _handleSignal(p));
     });
+  }
+
+  /// Send a fresh offer so a track added AFTER the initial exchange gets a
+  /// negotiated m-line. Host-only (the remote never adds tracks; host-initiated
+  /// offers also can't glare with the remote's initial one because we require
+  /// a stable state and an applied remote description first).
+  ///
+  /// Without this the screen track is attached to a sender whose m-line was
+  /// never negotiated: the encoder never starts (framesEncoded stays 0), the
+  /// remote never gets onTrack, and the viewer shows pure black while data
+  /// channels (touch/control) work perfectly.
+  /// Our own single-flight latch. Do NOT trust pc.signalingState for this:
+  /// it's a cached value updated by async platform events and can read
+  /// "stable" tens of ms after we sent an offer.
+  bool _offerInFlight = false;
+
+  Completer<void>? _negotiated;
+
+  /// Resolves when the answer to our last [renegotiate] offer is applied.
+  /// Post-negotiation work (encoder tuning!) must wait for this — touching
+  /// sender parameters before the m-line is negotiated can wedge the encoder.
+  Future<void> get negotiationComplete =>
+      _negotiated?.future ?? Future.value();
+
+  Future<void> renegotiate() async {
+    if (!isHost) return;
+    if (_offerInFlight) {
+      _log('rtc', 'renegotiate skipped: offer already in flight');
+      return;
+    }
+    if (pc.signalingState != RTCSignalingState.RTCSignalingStateStable) {
+      _log('rtc', 'renegotiate skipped: signaling=${pc.signalingState}');
+      return;
+    }
+    if (await pc.getRemoteDescription() == null) {
+      _log('rtc', 'renegotiate skipped: no remote description yet');
+      return;
+    }
+    _offerInFlight = true;
+    _negotiated = Completer<void>();
+    final RTCSessionDescription offer;
+    try {
+      offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+    } catch (e) {
+      _offerInFlight = false; // don't wedge future renegotiations
+      _log('rtc', 'renegotiate FAILED: $e');
+      return;
+    }
+    signal.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
+    final sdp = offer.sdp ?? '';
+    _log('rtc', 'offer groups/mids: ${_bundleSummary(sdp)}');
+    final vi = sdp.indexOf('m=video');
+    final dir = vi < 0
+        ? 'NO VIDEO M-LINE'
+        : ['sendrecv', 'sendonly', 'recvonly', 'inactive'].firstWhere(
+            (d) => sdp
+                .substring(vi,
+                    sdp.indexOf('m=', vi + 1) < 0 ? sdp.length : sdp.indexOf('m=', vi + 1))
+                .contains('a=$d'),
+            orElse: () => '???');
+    _log('rtc', 'renegotiation offer sent — video direction=$dir');
+  }
+
+  /// H264 level 5.2 — covers 4K/5K screens (36864 macroblocks/frame), and is
+  /// exactly what native (working) remotes negotiate.
+  static const _h264TargetLevel = 0x34;
+
+  /// Raise the level byte of every H264 profile-level-id in [sdp] that (a)
+  /// sits on an fmtp line with level-asymmetry-allowed=1 and (b) is lower
+  /// than [_h264TargetLevel]. Profile + constraint bytes stay untouched.
+  static String _raiseH264Level(String sdp) {
+    var changed = false;
+    final out = sdp.split('\n').map((line) {
+      if (!line.startsWith('a=fmtp:') ||
+          !line.contains('level-asymmetry-allowed=1') ||
+          !line.contains('profile-level-id=')) {
+        return line;
+      }
+      return line.replaceAllMapped(
+          RegExp(r'profile-level-id=([0-9a-fA-F]{4})([0-9a-fA-F]{2})'),
+          (m) {
+        final level = int.parse(m[2]!, radix: 16);
+        if (level >= _h264TargetLevel) return m[0]!;
+        changed = true;
+        return 'profile-level-id=${m[1]}'
+            '${_h264TargetLevel.toRadixString(16).padLeft(2, '0')}';
+      });
+    }).join('\n');
+    if (changed) {
+      _log('rtc',
+          'H264 answer level raised to 5.2 (level-asymmetry-allowed honored)');
+    }
+    return out;
+  }
+
+  /// One-line SDP forensic: BUNDLE groups + every m-line's media/port/mid.
+  /// A video m-line missing from the group, or port 0, means its transport
+  /// never shares the (working) datachannel transport — media dies silently.
+  static String _bundleSummary(String sdp) {
+    final groups = <String>[];
+    final mlines = <String>[];
+    String? mid;
+    String? cur;
+    for (final l in sdp.split('\n')) {
+      final line = l.trim();
+      if (line.startsWith('a=group:')) groups.add(line.substring(8));
+      if (line.startsWith('m=')) {
+        if (cur != null) mlines.add('$cur mid=$mid');
+        final parts = line.substring(2).split(' ');
+        cur = '${parts[0]}:${parts.length > 1 ? parts[1] : '?'}';
+        mid = null;
+      }
+      if (line.startsWith('a=mid:')) mid = line.substring(6);
+    }
+    if (cur != null) mlines.add('$cur mid=$mid');
+    return 'groups=[${groups.join('; ')}] mlines=[${mlines.join(', ')}]';
   }
 
   Future<void> _handleSignal(Map<String, dynamic> p) async {
@@ -157,9 +282,60 @@ class PeerSession {
               RTCSignalingState.RTCSignalingStateHaveLocalOffer) {
             return;
           }
+          // Browsers (Safari/WebKit especially) answer H264 with
+          // profile-level-id level 3.1 (…1f) + level-asymmetry-allowed=1.
+          // Level 3.1 caps frames at 3600 macroblocks — a Retina screen
+          // (e.g. 1710x1112 ≈ 7440 MBs) exceeds it, and libwebrtc caps the
+          // VideoToolbox encoder to the NEGOTIATED level instead of honoring
+          // the advertised asymmetry: framesEncoded pins to 0 and the remote
+          // shows pure black while data channels work. Native clients answer
+          // level 5.2 (…34), which is why iOS/Android always worked.
+          // level-asymmetry-allowed=1 is the receiver saying "my decode level
+          // is not a constraint on you" — so raising the level here is the
+          // negotiation the browser already agreed to.
+          final answerSdp = isHost
+              ? _raiseH264Level(p['sdp'] as String)
+              : p['sdp'] as String;
           await pc.setRemoteDescription(
-              RTCSessionDescription(p['sdp'] as String, 'answer'));
+              RTCSessionDescription(answerSdp, 'answer'));
           await _drainPendingIce();
+          _offerInFlight = false;
+          if (_negotiated != null && !_negotiated!.isCompleted) {
+            _negotiated!.complete();
+          }
+          final asdp = p['sdp'] as String? ?? '';
+          final avi = asdp.indexOf('m=video');
+          final adir = avi < 0
+              ? 'NO VIDEO M-LINE'
+              : ['sendrecv', 'sendonly', 'recvonly', 'inactive'].firstWhere(
+                  (d) => asdp
+                      .substring(
+                          avi,
+                          asdp.indexOf('m=', avi + 1) < 0
+                              ? asdp.length
+                              : asdp.indexOf('m=', avi + 1))
+                      .contains('a=$d'),
+                  orElse: () => '???');
+          _log('rtc',
+              'answer applied — negotiation complete, answer video=$adir');
+          // Codec forensics: exactly which codecs/profiles the remote answered
+          // with. framesEncoded=0 with a negotiated m-line is codec-shaped.
+          if (avi >= 0) {
+            final vEnd = asdp.indexOf('m=', avi + 1) < 0
+                ? asdp.length
+                : asdp.indexOf('m=', avi + 1);
+            final vSec = asdp.substring(avi, vEnd);
+            final mLine = vSec.split('\n').first.trim();
+            final codecLines = vSec
+                .split('\n')
+                .where((l) =>
+                    l.startsWith('a=rtpmap:') || l.startsWith('a=fmtp:'))
+                .map((l) => l.trim())
+                .join(' | ');
+            _log('rtc', 'answer video m-line: $mLine');
+            _log('rtc', 'answer video codecs: $codecLines');
+          }
+          _log('rtc', 'answer groups/mids: ${_bundleSummary(asdp)}');
         case 'ice':
           final c = RTCIceCandidate(
             p['candidate'] as String?,
