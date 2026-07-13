@@ -9,6 +9,7 @@ import '../core/device_identity.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
+import 'latency_tuner_io.dart' if (dart.library.js_interop) 'latency_tuner_web.dart';
 import 'remote_log.dart';
 
 /// One agent session as seen on the dashboard.
@@ -51,11 +52,15 @@ class RemoteEngine extends ChangeNotifier {
     required this.signalingUrl,
     required this.hostDeviceId,
     required this.deviceName,
+    this.deviceMeta,
   });
 
   final Uri signalingUrl;
   final String hostDeviceId;
   final String deviceName;
+
+  /// Structured device info ({os, model}) for the host's trust list.
+  final Map<String, String>? deviceMeta;
 
   PeerSession? _peer;
   SignalingClient? _signal;
@@ -95,9 +100,17 @@ class RemoteEngine extends ChangeNotifier {
   String? _lastClip;
   Timer? _clipPushTimer;
 
-  /// Push the phone's clipboard to the Mac if it changed. Called on a light
-  /// timer while connected + on app resume — so copying on the phone lands on
-  /// the Mac. (Mac -> phone is handled by the host watcher + inbound 'clip'.)
+  /// True where a background pasteboard READ triggers a system permission
+  /// prompt: iOS shows "Allow paste from …?" every single poll when the
+  /// clipboard holds content from another device (Universal Clipboard from
+  /// the Mac makes this constant). Auto-polling there is prompt spam.
+  static bool get _clipboardReadPrompts =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Push the phone's clipboard to the Mac if it changed. On Android/desktop
+  /// this runs on a light timer while connected + on app resume. On iOS it
+  /// must only run from an explicit user action (the OS prompt is then a
+  /// one-time, expected ask) — never from the timer.
   Future<void> pushClipboard() async {
     final data = await Clipboard.getData('text/plain');
     final text = data?.text;
@@ -190,13 +203,17 @@ class RemoteEngine extends ChangeNotifier {
         renderer.srcObject = event.streams.first;
         hasVideo = true;
         notifyListeners();
+        // Play frames as they arrive — don't let the browser's jitter buffer
+        // sit on 100-200ms of "smoothness" we don't want for a live desktop.
+        unawaited(tuneReceiverLatency(peer.pc));
       }
     };
     if (kIsWeb) _startRemoteStats(peer);
 
     _setPhase(RemotePhase.authenticating);
     final identity = await DeviceIdentity.load();
-    final auth = RemoteAuth(identity: identity, deviceName: deviceName);
+    final auth = RemoteAuth(
+        identity: identity, deviceName: deviceName, meta: deviceMeta);
 
     // Surface "waiting for host approval" while the host owner decides.
     final pendingSub = peer
@@ -222,10 +239,14 @@ class RemoteEngine extends ChangeNotifier {
     // pauses when you CLOSE the screen view — which still frees DRM playback
     // whenever you're not actually watching, without any pause-while-watching
     // race.
-    // Phone -> Mac clipboard: poll the phone clipboard while connected.
+    // Phone -> Mac clipboard: poll the phone clipboard while connected —
+    // except on iOS, where every read pops the system paste prompt (see
+    // _clipboardReadPrompts). iOS pushes only on explicit user action.
     _clipPushTimer?.cancel();
-    _clipPushTimer = Timer.periodic(
-        const Duration(milliseconds: 1500), (_) => unawaited(pushClipboard()));
+    if (!_clipboardReadPrompts) {
+      _clipPushTimer = Timer.periodic(const Duration(milliseconds: 1500),
+          (_) => unawaited(pushClipboard()));
+    }
   }
 
   /// Kick off the background reconnect loop (idempotent). Called when the

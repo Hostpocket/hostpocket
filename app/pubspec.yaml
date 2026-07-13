@@ -1,7 +1,7 @@
 name: tether
 description: "Tether — a phone remote for your always-on AI coding agents."
 publish_to: "none"
-version: 0.14.7
+version: 0.14.8
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -13,6 +13,9 @@ dependencies:
   # P2P transport + media: Google libwebrtc (hardware-encoded screen capture,
   # congestion control, data channels). See docs/ARCHITECTURE-DECISION.md.
   flutter_webrtc: ">=0.12.0"
+  # Direct dep only for the web latency tuner (RTCRtpReceiverWeb.jsRtpReceiver
+  # to set jitterBufferTarget); version is pinned transitively by flutter_webrtc.
+  dart_webrtc: any
 
   # Signaling client (works on mobile + desktop).
   web_socket_channel: ^3.0.0
@@ -37,6 +40,7 @@ dependencies:
   mobile_scanner: ^7.2.0
   url_launcher: ^6.3.2
   flutter_secure_storage: ^10.3.1
+  device_info_plus: ^13.2.0
 
 dev_dependencies:
   flutter_test:

@@ -1113,6 +1113,26 @@ class _ScreenViewerState extends State<ScreenViewer> {
                   keyChip(PortableKey.down, '', icon: Icons.arrow_downward),
                   keyChip(PortableKey.left, '', icon: Icons.arrow_back),
                   keyChip(PortableKey.right, '', icon: Icons.arrow_forward),
+                  // Explicit phone->Mac clipboard push. On iOS this is the
+                  // ONLY path (auto-poll would spam the system paste prompt);
+                  // the one-time OS ask after tapping is expected UX.
+                  GestureDetector(
+                    onTap: () {
+                      engine.pushClipboard();
+                      HapticFeedback.lightImpact();
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF23262E),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.content_paste_go,
+                          size: 16, color: Colors.white),
+                    ),
+                  ),
                 ],
               ),
             ),

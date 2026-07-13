@@ -1,11 +1,14 @@
 import { useReveal } from '../lib/useReveal'
 import { Eyebrow } from '../components/ui'
 
+const WEB_APP = 'https://web-gold-three-59.vercel.app'
+
 interface Guide {
   os: string
   role: string
   steps: string[]
   note?: string
+  cta?: { label: string; href: string }
 }
 
 const GUIDES: Guide[] = [
@@ -48,11 +51,24 @@ const GUIDES: Guide[] = [
     os: 'iPhone',
     role: 'REMOTE',
     steps: [
-      'TestFlight build is coming — Apple doesn’t allow app installs from a website.',
-      'Until then: install from a Mac with Xcode via cable — clone the repo and run the one-liner in the README (flutter run --release).',
-      'First run on a new phone: trust the developer profile under Settings → General → VPN & Device Management.',
+      'Open the web app in Safari — no App Store, no TestFlight, nothing to install.',
+      'Tap the Share button, then "Add to Home Screen". Tether becomes an app icon.',
+      'Launch it from the Home Screen — it opens fullscreen, exactly like a native app.',
+      'Enter your computer’s ID and master password (or scan the QR on the Mac).',
+      'First connect: approve the phone on the computer once. After that it’s trusted.',
     ],
-    note: 'Want the TestFlight link when it lands? Join early access below.',
+    note: 'The web app is the full remote — live screen, touch control, terminal, control center. Native app lands later; your pairing carries over.',
+    cta: { label: 'OPEN THE WEB APP →', href: WEB_APP },
+  },
+  {
+    os: 'Any browser',
+    role: 'REMOTE',
+    steps: [
+      'Open the web app — works in Safari, Chrome, Edge or Firefox, on any laptop or phone.',
+      'Enter the Computer ID + master password from the host app.',
+      'Approve the browser on the computer the first time.',
+      'That’s it — full screen control, terminal and monitoring, end-to-end encrypted, straight from a tab.',
+    ],
   },
 ]
 
@@ -88,6 +104,16 @@ export function InstallGuides({ reducedMotion }: { reducedMotion: boolean }) {
                     ))}
                   </ol>
                   {g.note && <p className="guide-card__note">{g.note}</p>}
+                  {g.cta && (
+                    <a
+                      className="guide-card__cta mono"
+                      href={g.cta.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {g.cta.label}
+                    </a>
+                  )}
                 </article>
               ))}
             </div>

@@ -50,7 +50,18 @@ const GROUPS = [
       ['Pixel-smooth scroll', 'Trackpad-grade, 1:1 with your finger. No dead zone, no overshoot.'],
       ['Multi-finger gestures', 'Three fingers switch Spaces, four open Mission Control — like the trackpad, over the wire.'],
       ['Pick screen & desktop', 'Choose which monitor to watch and flip between virtual desktops.'],
+      ['Quality modes', 'Sharper text, smoother motion, or lowest latency — pick per session, or let auto decide.'],
       ['Stylus ready', 'Apple Pencil maps to an absolute pointer — the software half of a snap-on Mac touchscreen.'],
+    ],
+  },
+  {
+    tag: 'IN THE BROWSER',
+    title: 'No install. Any device.',
+    items: [
+      ['Full remote in a tab', 'The entire remote — screen, touch, terminal, control center — runs in Safari or Chrome. Nothing to install.'],
+      ['Add to Home Screen', 'Save it as an app on iPhone or Android; it opens fullscreen like a native install.'],
+      ['Hardware-encoded video', 'The same end-to-end encrypted H264 stream native apps get, full Retina resolution.'],
+      ['Agent usage monitor', 'Your Claude Code limits live: 5-hour and weekly windows, reset times, and what’s eating them.'],
     ],
   },
   {

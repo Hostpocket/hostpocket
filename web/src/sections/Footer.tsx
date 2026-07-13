@@ -1,3 +1,6 @@
+const RELEASES = 'https://github.com/ggaryaman12/tether-releases'
+const WEB_APP = 'https://web-gold-three-59.vercel.app'
+
 export function Footer() {
   return (
     <footer className="footer">
@@ -6,17 +9,17 @@ export function Footer() {
           TETHER
         </span>
         <nav className="footer__links" aria-label="Footer">
-          <a href="https://github.com/tether" target="_blank" rel="noreferrer">
-            GitHub
+          <a href={WEB_APP} target="_blank" rel="noreferrer">
+            Web app
           </a>
-          <a href="https://github.com/tether#docs" target="_blank" rel="noreferrer">
-            Docs
+          <a href={RELEASES} target="_blank" rel="noreferrer">
+            Downloads
           </a>
-          <a href="https://github.com/tether#self-hosting" target="_blank" rel="noreferrer">
-            Self-hosting
+          <a href={`${RELEASES}#install`} target="_blank" rel="noreferrer">
+            Install guides
           </a>
-          <a href="https://github.com/tether#privacy" target="_blank" rel="noreferrer">
-            Privacy
+          <a href="/learn" rel="noreferrer">
+            How it works
           </a>
         </nav>
         <span className="footer__note">

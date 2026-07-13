@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/auth.dart';
+import '../core/trust_store.dart';
 import '../core/update_check.dart';
 import '../main.dart' show resolveSignalingUrl;
 import '../remote/connect_page.dart';
@@ -334,20 +335,33 @@ class _HostHomePageState extends State<HostHomePage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Row(children: [
-                      const Icon(Icons.smartphone_rounded,
-                          size: 18, color: T.inkDim),
+                      Icon(_deviceIcon(d.os), size: 18, color: T.inkDim),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(d.name, style: T.bodyInk),
+                            Text(d.displayName, style: T.bodyInk),
                             Text(
-                              'approved ${_ago(d.approvedAt)}',
+                              [
+                                if (d.customName != null) d.name,
+                                if ((d.model ?? '').isNotEmpty) d.model!,
+                                if (d.lastSeenAt != null)
+                                  'seen ${_ago(d.lastSeenAt!)}',
+                                'approved ${_ago(d.approvedAt)}',
+                              ].join(' · '),
                               style: T.body.copyWith(fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Details & rename',
+                        icon: const Icon(Icons.tune_rounded,
+                            size: 16, color: T.inkFaint),
+                        onPressed: () => _deviceDetails(d),
                       ),
                       IconButton(
                         tooltip: 'Revoke',
@@ -429,4 +443,74 @@ class _HostHomePageState extends State<HostHomePage> {
     if (d.inDays < 1) return '${d.inHours}h ago';
     return '${d.inDays}d ago';
   }
+
+  static IconData _deviceIcon(String? os) => switch (os) {
+        'ios' || 'android' => Icons.smartphone_rounded,
+        'web' => Icons.language_rounded,
+        'macos' || 'windows' || 'linux' => Icons.laptop_rounded,
+        _ => Icons.devices_other_rounded,
+      };
+
+  /// Details + rename sheet for a trusted device.
+  Future<void> _deviceDetails(TrustedDevice d) async {
+    final controller = TextEditingController(text: d.customName ?? '');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(d.displayName),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'Name',
+                hintText: d.name,
+                helperText: 'Leave empty to use the reported name',
+              ),
+              onSubmitted: (_) => Navigator.of(ctx).pop(),
+            ),
+            const SizedBox(height: 18),
+            _detailRow('Reported name', d.name),
+            if ((d.os ?? '').isNotEmpty) _detailRow('Platform', d.os!),
+            if ((d.model ?? '').isNotEmpty) _detailRow('Model', d.model!),
+            _detailRow('Approved', _ago(d.approvedAt)),
+            if (d.lastSeenAt != null)
+              _detailRow('Last seen', _ago(d.lastSeenAt!)),
+            _detailRow('Key', d.fingerprint),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await engine.trust.rename(d.publicKeyB64, controller.text);
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              setState(() {});
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+                width: 110,
+                child:
+                    Text(k, style: T.body.copyWith(color: T.inkFaint))),
+            Expanded(child: SelectableText(v, style: T.body)),
+          ],
+        ),
+      );
 }

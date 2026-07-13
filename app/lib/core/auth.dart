@@ -122,6 +122,7 @@ class HostAuth {
     }
 
     final name = (reply['name'] as String?) ?? 'unknown device';
+    final meta = (reply['meta'] as Map?)?.cast<String, String>();
     if (!trust.isTrusted(pubB64)) {
       peer.send(Channels.control,
           ControlMsg.authResult(ok: false, pendingApproval: true));
@@ -132,20 +133,35 @@ class HostAuth {
         return HostAuthResult(ok: false);
       }
       await trust.trust(TrustedDevice(
-          publicKeyB64: pubB64, name: name, approvedAt: DateTime.now()));
+        publicKeyB64: pubB64,
+        name: name,
+        approvedAt: DateTime.now(),
+        os: meta?['os'],
+        model: meta?['model'],
+        lastSeenAt: DateTime.now(),
+      ));
+    } else {
+      // Known device back again: bump last-seen + refresh reported meta.
+      await trust.touch(pubB64, os: meta?['os'], model: meta?['model']);
     }
 
     peer.send(Channels.control, ControlMsg.authResult(ok: true));
-    return HostAuthResult(ok: true, devicePubKeyB64: pubB64, deviceName: name);
+    // Prefer the owner's rename for the host status line.
+    final display = trust.byKey(pubB64)?.displayName ?? name;
+    return HostAuthResult(
+        ok: true, devicePubKeyB64: pubB64, deviceName: display);
   }
 }
 
 /// Remote side of the handshake.
 class RemoteAuth {
-  RemoteAuth({required this.identity, required this.deviceName});
+  RemoteAuth({required this.identity, required this.deviceName, this.meta});
 
   final DeviceIdentity identity;
   final String deviceName;
+
+  /// Structured device info ({os, model}) shown in the host's trust list.
+  final Map<String, String>? meta;
 
   /// Answers the host's challenge with [password]. Resolves with the final
   /// auth-result message (ok / pending approval / rejected).
@@ -177,6 +193,7 @@ class RemoteAuth {
         devicePubKeyB64: base64Encode(identity.publicKeyBytes),
         deviceName: deviceName,
         signatureB64: base64Encode(sig),
+        meta: meta,
       ),
     );
 

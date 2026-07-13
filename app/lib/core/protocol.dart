@@ -145,11 +145,14 @@ abstract final class ControlMsg {
       };
 
   /// remote -> host: HMAC(argon2id(masterPassword, salt), nonce) + device info.
+  /// [meta] is optional structured device info ({os, model}) for the host's
+  /// trusted-devices list; old remotes simply omit it.
   static Map<String, dynamic> authProof({
     required String proofB64,
     required String devicePubKeyB64,
     required String deviceName,
     required String signatureB64, // ed25519 over nonce, proves key ownership
+    Map<String, String>? meta,
   }) =>
       {
         't': 'auth-proof',
@@ -157,6 +160,7 @@ abstract final class ControlMsg {
         'pub': devicePubKeyB64,
         'name': deviceName,
         'sig': signatureB64,
+        if (meta != null) 'meta': meta,
       };
 
   /// host -> remote.

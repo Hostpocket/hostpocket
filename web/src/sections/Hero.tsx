@@ -24,11 +24,14 @@ export function Hero({ reducedMotion }: { reducedMotion: boolean }) {
             your pocket. Peer-to-peer, end-to-end encrypted, no cloud.
           </p>
           <div className="hero__ctas" data-reveal>
-            <Button href="#download">Get Tether</Button>
-            <Button href="#dashboard" variant="ghost">
-              See agent dashboard
+            <Button href="https://web-gold-three-59.vercel.app">Open the web app</Button>
+            <Button href="#download" variant="ghost">
+              Get the apps
             </Button>
           </div>
+          <p className="microcopy" data-reveal style={{ marginTop: '0.9rem' }}>
+            RUNS IN YOUR BROWSER · NO INSTALL · ADD TO HOME SCREEN FOR THE FULL-APP FEEL
+          </p>
         </div>
       </div>
       {!reducedMotion && (

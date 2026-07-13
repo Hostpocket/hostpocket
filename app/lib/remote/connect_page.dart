@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform, HttpClient;
+import 'dart:io' show HttpClient;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -10,6 +10,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/device_label_io.dart'
+    if (dart.library.js_interop) '../core/device_label_web.dart';
 import '../core/update_check.dart';
 import '../ui/tether_style.dart';
 import 'dashboard/agent_dashboard.dart';
@@ -242,10 +244,14 @@ class _ConnectPageState extends State<ConnectPage> {
       _busy = true;
       _error = null;
     });
+    // Real device identity ("Safari on iPhone", "Aryaman's iPhone") instead
+    // of the old "Web browser"/"localhost" placeholders.
+    final (label, meta) = await deviceLabel();
     final engine = RemoteEngine(
       signalingUrl: await _effectiveServer(),
       hostDeviceId: _hostId.text.trim().toUpperCase(),
-      deviceName: kIsWeb ? 'Web browser' : Platform.localHostname,
+      deviceName: label,
+      deviceMeta: meta,
     );
     _engine = engine;
 

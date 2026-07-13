@@ -5,6 +5,8 @@ import { Eyebrow, Button } from '../components/ui'
 
 const RELEASE = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download'
 
+const WEB_APP = 'https://web-gold-three-59.vercel.app'
+
 const PLATFORMS = [
   {
     role: 'HOST',
@@ -20,9 +22,15 @@ const PLATFORMS = [
   },
   {
     role: 'REMOTE',
+    os: 'Web',
+    note: 'No install — open in any browser',
+    href: WEB_APP,
+  },
+  {
+    role: 'REMOTE',
     os: 'iPhone',
-    note: 'TestFlight — coming soon',
-    href: 'https://github.com/ggaryaman12/tether-releases#ios',
+    note: 'Use the web app — native coming soon',
+    href: WEB_APP,
   },
   {
     role: 'REMOTE',
