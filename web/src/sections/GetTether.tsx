@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useReveal } from '../lib/useReveal'
 import { Eyebrow, Button } from '../components/ui'
+import { InstallCommand } from '../components/InstallCommand'
 
 const RELEASE = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download'
 
@@ -73,6 +74,12 @@ export function GetTether({ reducedMotion }: { reducedMotion: boolean }) {
               devices and go.
             </p>
 
+            <InstallCommand />
+
+            <p className="microcopy" data-reveal style={{ marginTop: '1.6rem' }}>
+              OR GRAB A BUILD DIRECTLY
+            </p>
+
             <div className="dl-grid">
               {PLATFORMS.map((p) => (
                 <a
@@ -82,6 +89,7 @@ export function GetTether({ reducedMotion }: { reducedMotion: boolean }) {
                   target="_blank"
                   rel="noreferrer"
                   data-reveal
+                  style={'soon' in p && p.soon ? { opacity: 0.55 } : undefined}
                 >
                   <span className="dl-card__role">{p.role}</span>
                   <span className="dl-card__os">{p.os}</span>

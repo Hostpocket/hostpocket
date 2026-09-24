@@ -1,7 +1,7 @@
 name: tether
 description: "Tether — a phone remote for your always-on AI coding agents."
 publish_to: "none"
-version: 0.14.8
+version: 0.16.0
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -40,7 +40,33 @@ dependencies:
   mobile_scanner: ^7.2.0
   url_launcher: ^6.3.2
   flutter_secure_storage: ^10.3.1
-  device_info_plus: ^13.2.0
+  device_info_plus: ^10.0.1
+  window_manager: ^0.5.2
+  ffi: ^2.2.0
+  super_drag_and_drop: ^0.8.24
+  macos_window_utils: ^1.9.1
+  audioplayers: ^6.7.1
+  auto_updater: ^1.0.0
+  ota_update: ^7.1.0
+  http: ^1.6.0
+  uuid: ^4.6.0
+  web: ^1.1.1
+
+  # Servers module (lib/servers/): pure-Dart SSH + SFTP client. Powers the
+  # server-management "desktop" (monitoring, terminal, files) over outbound
+  # SSH only — no new listening surface. From TerminalStudio, same authors as
+  # xterm/flutter_pty above, so it pairs with the existing terminal stack.
+  # Additive: does not touch the WebRTC/signaling host/remote flows.
+  dartssh2: ^4.1.0
+  # Servers: read files copied in Finder (⌘C) so they can be pasted straight to
+  # the server's /tmp. Already present transitively via super_drag_and_drop;
+  # promoted to a direct dep (no version change).
+  super_clipboard: ^0.8.24
+  # Servers "Code" app: embeds an on-server code-server (VS Code in the browser)
+  # in a window using the OS WebKit (WKWebView on macOS) — compute stays on the
+  # server. Loaded only while the Code window is open, so zero idle cost.
+  # Verified additive: adding it moved no existing package version.
+  flutter_inappwebview: ^6.1.5
 
 dev_dependencies:
   flutter_test:
@@ -52,6 +78,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/brand/tether-logo.png
+    - assets/sounds/
 
 flutter_launcher_icons:
   image_path: "../brand/tether-logo-1024.png"

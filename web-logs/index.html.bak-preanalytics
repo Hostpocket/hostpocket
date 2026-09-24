@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Tether · Live Debug</title>
+<style>
+  :root {
+    --bg:#07080b; --panel:#0f1218; --line:#1c212b; --ink:#e9edf2; --dim:#8a94a2;
+    --faint:#586172; --green:#5fe38a; --amber:#e8b45c; --red:#e86a6a; --blue:#6f9dff;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  /* gate */
+  #gate { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:var(--bg); z-index:10; }
+  #gate .box { width:320px; max-width:88vw; text-align:center; }
+  #gate h1 { font-size:22px; letter-spacing:3px; color:var(--green); margin:0 0 4px; }
+  #gate p { color:var(--faint); font-size:12px; margin:0 0 20px; }
+  input, button, select { font:inherit; }
+  input[type=password], input[type=text] {
+    width:100%; padding:11px 14px; border-radius:10px; border:1px solid var(--line);
+    background:var(--panel); color:var(--ink); margin-bottom:10px; font-family:var(--mono); }
+  button { padding:11px 18px; border-radius:10px; border:0; background:var(--green);
+    color:#07080b; font-weight:700; cursor:pointer; letter-spacing:.5px; }
+  button.ghost { background:var(--panel); color:var(--dim); border:1px solid var(--line); }
+  .err { color:var(--red); font-size:12px; min-height:16px; }
+
+  header { display:flex; align-items:center; gap:12px; padding:14px 18px;
+    border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; flex-wrap:wrap; }
+  header .brand { font-weight:800; letter-spacing:2px; }
+  header .brand span { color:var(--green); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); display:inline-block; }
+  .dot.on { background:var(--green); box-shadow:0 0 8px var(--green); }
+  .dot.off { background:var(--red); }
+  header .meta { color:var(--faint); font-size:12px; font-family:var(--mono); }
+  header .spacer { flex:1; }
+  header .stat { font-family:var(--mono); font-size:12px; color:var(--dim); }
+  header .stat b { color:var(--ink); }
+  header input { width:180px; margin:0; padding:7px 10px; font-size:12px; }
+  header button { padding:7px 12px; font-size:12px; }
+
+  .wrap { max-width:1100px; margin:0 auto; padding:14px 18px 60px; }
+  .filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .chip { padding:5px 12px; border-radius:16px; border:1px solid var(--line);
+    background:var(--panel); color:var(--dim); font-size:11px; cursor:pointer; letter-spacing:.5px; }
+  .chip.on { color:var(--ink); border-color:var(--faint); }
+  .log { font-family:var(--mono); font-size:12.5px; }
+  .row { display:grid; grid-template-columns:88px 92px 1fr; gap:12px; padding:7px 10px;
+    border-bottom:1px solid #12151c; align-items:start; }
+  .row:hover { background:#0c0e13; }
+  .row .t { color:var(--faint); }
+  .row .tag { font-weight:700; font-size:10.5px; letter-spacing:.5px; padding:2px 7px;
+    border-radius:5px; text-align:center; align-self:start; white-space:nowrap; }
+  .tag.join{ color:var(--green); background:#12321f; }
+  .tag.leave{ color:var(--amber); background:#312811; }
+  .tag.conn{ color:var(--blue); background:#12203f; }
+  .tag.err{ color:var(--red); background:#3a1616; }
+  .tag.info{ color:var(--dim); background:#1a1e26; }
+  .row .msg { color:var(--ink); word-break:break-word; }
+  .row .msg .k { color:var(--dim); }
+  .row .msg .v { color:var(--green); }
+  .raw { color:var(--faint); font-size:11px; margin-top:3px; white-space:pre-wrap; display:none; }
+  .row.open .raw { display:block; }
+  .empty { color:var(--faint); text-align:center; padding:60px 0; font-family:var(--mono); font-size:13px; }
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <div class="box">
+    <h1>TETHER</h1>
+    <p>LIVE DEBUG CONSOLE · AUTHORIZED ONLY</p>
+    <input id="pass" type="password" placeholder="passcode" autocomplete="off">
+    <button id="enter">ENTER</button>
+    <div class="err" id="gateErr"></div>
+  </div>
+</div>
+
+<div id="app" style="display:none;">
+  <header>
+    <span class="brand">TETHER<span>·</span>DEBUG</span>
+    <span class="dot" id="relayDot"></span>
+    <span class="meta" id="relayState">idle</span>
+    <span class="spacer"></span>
+    <input id="room" type="text" placeholder="device id (THR-…)" spellcheck="false">
+    <button id="watch">WATCH</button>
+    <button class="ghost" id="clear">CLEAR</button>
+    <span class="stat">EVENTS <b id="count">0</b></span>
+  </header>
+  <div class="wrap">
+    <div class="filters" id="filters"></div>
+    <div class="log" id="log"><div class="empty">Enter your Mac’s device ID and press WATCH to stream its live host logs (status, connections, terminal, errors).</div></div>
+  </div>
+</div>
+
+<script>
+// ---- config ----
+// Client-side passcode gate (obscurity + noindex; not a real secret store).
+var PASSCODE = "tether-debug";
+var RELAY = "wss://52-66-24-29.sslip.io/tether/ws";
+
+// ---- gate ----
+var gate = document.getElementById('gate'), app = document.getElementById('app');
+function tryEnter(){
+  if (document.getElementById('pass').value === PASSCODE){
+    gate.style.display='none'; app.style.display='block';
+    try{ localStorage.setItem('td_ok','1'); }catch(e){}
+    var r = ''; try{ r = localStorage.getItem('td_room')||''; }catch(e){}
+    document.getElementById('room').value = r;
+  } else {
+    document.getElementById('gateErr').textContent = 'Wrong passcode.';
+  }
+}
+document.getElementById('enter').onclick = tryEnter;
+document.getElementById('pass').addEventListener('keydown',function(e){ if(e.key==='Enter') tryEnter(); });
+try{ if(localStorage.getItem('td_ok')==='1'){ gate.style.display='none'; app.style.display='block';
+  document.getElementById('room').value = localStorage.getItem('td_room')||''; } }catch(e){}
+
+// ---- log rendering ----
+var logEl = document.getElementById('log'), countEl = document.getElementById('count');
+var events = [], count = 0;
+var FILTERS = ['ALL','JOIN','LEAVE','CONN','ERROR'];
+var active = 'ALL';
+var fbar = document.getElementById('filters');
+FILTERS.forEach(function(f){
+  var c = document.createElement('div'); c.className='chip'+(f==='ALL'?' on':''); c.textContent=f;
+  c.onclick=function(){ active=f; [].forEach.call(fbar.children,function(x){x.classList.toggle('on',x.textContent===f);}); render(); };
+  fbar.appendChild(c);
+});
+function esc(s){ return (s+'').replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}); }
+function add(tag, msg, raw){
+  count++; countEl.textContent = count;
+  var t = new Date();
+  var ts = t.toLocaleTimeString('en-GB',{hour12:false}) + '.' + String(t.getMilliseconds()).padStart(3,'0');
+  events.unshift({tag:tag, ts:ts, msg:msg, raw:raw});
+  if (events.length>500) events.pop();
+  render();
+}
+function catOf(tag){ return tag==='join'?'JOIN':tag==='leave'?'LEAVE':tag==='conn'?'CONN':tag==='err'?'ERROR':'ALL'; }
+function render(){
+  var rows = events.filter(function(e){ return active==='ALL' || catOf(e.tag)===active; });
+  if (!rows.length){ logEl.innerHTML='<div class="empty">No events yet.</div>'; return; }
+  logEl.innerHTML = rows.map(function(e,i){
+    return '<div class="row" onclick="this.classList.toggle(\'open\')">'
+      + '<span class="t">'+e.ts+'</span>'
+      + '<span class="tag '+e.tag+'">'+catOf(e.tag)+'</span>'
+      + '<span class="msg">'+e.msg+(e.raw?'<div class="raw">'+esc(e.raw)+'</div>':'')+'</span>'
+      + '</div>';
+  }).join('');
+}
+
+// ---- relay observer ----
+var ws=null, room='';
+var dot=document.getElementById('relayDot'), stateEl=document.getElementById('relayState');
+function setState(s, cls){ stateEl.textContent=s; dot.className='dot '+(cls||''); }
+function watch(){
+  room = document.getElementById('room').value.trim().toUpperCase();
+  if (!room){ setState('enter a device id','off'); return; }
+  try{ localStorage.setItem('td_room',room); }catch(e){}
+  if (ws){ try{ ws.close(); }catch(e){} ws=null; }
+  setState('connecting to relay…');
+  add('info','watching room <span class="v">'+esc(room)+'</span> · connecting to relay');
+  ws = new WebSocket(RELAY);
+  ws.onopen = function(){
+    setState('watching '+room, 'on');
+    add('conn','relay socket <span class="v">OPEN</span> — joining room as observer');
+    ws.send(JSON.stringify({type:'join', room:room+'-LOGS', role:'remote'}));
+  };
+  ws.onmessage = function(ev){
+    var m; try{ m = JSON.parse(ev.data); }catch(e){ add('info','raw: '+esc(ev.data)); return; }
+    var raw = JSON.stringify(m);
+    switch(m.type){
+      case 'joined':
+        add('join','joined room · <span class="k">peers already present:</span> <span class="v">'+(m.peers)+'</span>', raw); break;
+      case 'peer-joined':
+        add('join','<span class="v">'+esc(m.role||'peer')+'</span> joined the room (a device connected)', raw); break;
+      case 'peer-left':
+        add('leave','a <span class="v">'+esc(m.role||'peer')+'</span> left the room (device disconnected)', raw); break;
+      case 'signal':
+        var pl = m.payload || {};
+        if (pl.t === 'log') {
+          var tg = pl.tag||'info';
+          var cls = tg==='status'?'info':tg==='conn'?'conn':tg==='err'?'err':tg==='term'?'conn':'info';
+          add(cls, '<span class="k">['+esc(tg)+']</span> '+esc(pl.msg||''), raw);
+        } else {
+          add('conn','signal relayed', raw);
+        }
+        break;
+      case 'error':
+        add('err','relay error: <span class="v">'+esc(m.message||'?')+'</span>', raw); break;
+      default:
+        add('info','relay: '+esc(m.type||'?'), raw);
+    }
+  };
+  ws.onclose = function(e){ setState('relay closed ('+e.code+')','off');
+    add('err','relay socket <span class="v">CLOSED</span> code '+e.code); };
+  ws.onerror = function(){ setState('relay error','off'); add('err','relay socket error'); };
+}
+document.getElementById('watch').onclick = watch;
+document.getElementById('room').addEventListener('keydown',function(e){ if(e.key==='Enter') watch(); });
+document.getElementById('clear').onclick = function(){ events=[]; count=0; countEl.textContent='0'; render(); };
+</script>
+</body>
+</html>

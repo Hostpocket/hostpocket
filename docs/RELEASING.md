@@ -1,0 +1,105 @@
+# Releasing Tether + zero-friction auto-update
+
+How a new version reaches everyone with (almost) no user action.
+
+## The pipeline (all on infra you already have)
+1. **Build** — GitHub Actions (`.github/workflows/release.yml`) builds macOS,
+   Windows, Linux, Android on a git tag `vX.Y.Z`. Free for public repos;
+   ~2000 free min/month if private (a full build is ~20–40 min).
+2. **Host** — artifacts upload to GitHub Releases (`ggaryaman12/tether-releases`).
+3. **Distribute** — the Vercel site links to those, and `web/public/install.sh`
+   gives a terminal one-liner. Vercel only hosts the site + the tiny script; it
+   never builds the app.
+4. **Update** — CI also publishes a signed **Sparkle appcast**; installed apps
+   check it and update themselves.
+
+## Install (hand this to DevOps)
+```
+curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | bash
+```
+macOS → /Applications, Linux → ~/.local. Windows: download tether-windows.zip.
+One time only — after that the app self-updates.
+
+## Cutting a release
+```
+# bump version in app/pubspec.yaml  (e.g. 0.15.3+16 -> 0.16.0+17  — bump BOTH
+# the semver AND the +build so Sparkle sees it as newer),
+# and kTetherVersion in app/lib/core/update_check.dart to match.
+git tag v0.16.0 && git push origin v0.16.0
+```
+CI builds every platform, uploads to Releases, and pushes an updated
+`appcast.xml`. Done.
+
+## How the zero-friction update feels to a user
+- App is configured for **Sparkle** (macOS/WinSparkle on Windows): keys embedded
+  in Info.plist, `SUEnableAutomaticChecks` + `SUAutomaticallyUpdate` = true.
+- It checks the appcast in the background (daily, and on launch), silently
+  downloads + verifies (EdDSA), and applies on next relaunch. The hub also shows
+  an "Install" banner the moment a new version is seen. No download page, no
+  drag-to-Applications, no reinstall.
+
+## Setup checklist (do this once)
+
+Your repo layout is already the correct one: **code stays private**
+(`ggaryaman12/tether`), **releases are public** (`ggaryaman12/tether-releases`).
+CI runs inside the private repo (GitHub gives ~2000 free Actions minutes/month;
+a full build is ~20–40 min), builds every platform, and pushes only the finished
+binaries to the public releases repo — so anyone can download without ever seeing
+your code. Nothing to change about that.
+
+Four things make the "download once, auto-update forever" loop work. Do them once.
+
+### 1. `RELEASES_TOKEN` — lets CI publish the builds (easiest, do first)
+A GitHub token so the build can push binaries + the update feed to the public
+`tether-releases` repo.
+1. Open https://github.com/settings/tokens/new (a "classic" token is simplest).
+2. Note: `tether releases`. Expiration: your call (1 year is fine).
+3. Tick the **`repo`** scope (covers contents:write on the releases repo).
+4. Click Generate, copy the `ghp_…` value.
+5. In the **private** `tether` repo: **Settings → Secrets and variables → Actions
+   → New repository secret**. Name: `RELEASES_TOKEN`. Value: paste the token. Save.
+
+### 2. `SPARKLE_ED_PRIVATE_KEY` — signs updates so they're trusted
+Auto-update refuses any update not signed by *your* key — that's what stops someone
+serving a fake "update". The app already ships the matching **public** key; CI needs
+the **private** half to sign each release.
+1. Get Sparkle's tools once: download the latest `Sparkle-*.tar.xz` from
+   https://github.com/sparkle-project/Sparkle/releases and unpack it — tools are in
+   `bin/`.
+2. Check whether your Mac already holds the key (the public key `Z5OVf466…he0o=`
+   in Info.plist came from somewhere):
+   ```
+   ./bin/generate_keys -p     # prints the public key currently in your Keychain
+   ```
+   - If it matches `SUPublicEDKey` in `app/macos/Runner/Info.plist`, export the
+     private half (the Keychain will ask permission — click Allow):
+     ```
+     ./bin/generate_keys -x sparkle_private_key.txt
+     ```
+     Open `sparkle_private_key.txt` and copy the whole key line.
+   - If there is **no** key or it doesn't match: run `./bin/generate_keys`, it
+     prints a NEW public key. Paste that into `SUPublicEDKey` in Info.plist, commit,
+     and cut one release the normal way. Updates flow from then on. (Clients only
+     accept updates matching the public key baked into the build they already have.)
+3. In the **private** repo: **Settings → Secrets and variables → Actions → New
+   repository secret**. Name: `SPARKLE_ED_PRIVATE_KEY`. Value: paste the key. Save.
+
+> Skip step 2 and releases still build + download fine — only the silent
+> self-update is off (people upgrade by re-running install.sh).
+
+### 3. The public releases repo needs a `main` branch
+The signed update feed lives at `tether-releases/appcast.xml` on `main` (that's the
+`SUFeedURL` baked into the app). Make sure `ggaryaman12/tether-releases` exists and
+has a `main` branch — if it's empty, add a README once to create it.
+
+### 4. Deploy the landing page (so the install one-liner works)
+`curl … tether-topaz-ten.vercel.app/install.sh` only works once the landing page is
+deployed with the script in place. Vite copies `web/public/install.sh` + `install.ps1`
+into `dist/` at build time:
+```
+cd web
+npm run build          # produces dist/ including install.sh + install.ps1
+vercel deploy --prod   # or just `git push` if the Vercel project auto-deploys
+```
+Verify: `curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | head -1`
+should print `#!/usr/bin/env bash`, not a 404 page.

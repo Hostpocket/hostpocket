@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,11 @@ import 'host/host_facade_io.dart'
     if (dart.library.js_interop) 'host/host_facade_web.dart' as host;
 import 'signaling/signaling_client.dart';
 import 'remote/connect_page.dart';
+import 'servers/servers_home.dart';
+import 'tether_hub.dart';
+import 'core/telemetry.dart';
+import 'core/version_gate.dart';
+import 'core/update_check.dart';
 import 'ui/tether_style.dart';
 
 /// Default signaling server. Override at build time:
@@ -35,8 +41,19 @@ bool get isHostPlatform =>
     (defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.windows);
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // window_manager powers the onboarding's Perplexity-style overlay mode
+  // (compact always-on-top card while granting permissions). Desktop only.
+  await host.initWindowManager();
+  // PWA self-heal: if this cached web build is older than what's deployed,
+  // clear caches + reload once so users aren't stuck on a stale bundle.
+  unawaited(checkWebVersion());
+  // Anonymous, content-free usage analytics (consent-gated). Fire-and-forget.
+  unawaited(Telemetry.init(
+      platform: kIsWeb ? 'web' : defaultTargetPlatform.name,
+      version: kTetherVersion)
+    ..then((_) => Telemetry.appOpen()));
   runApp(const TetherApp());
 }
 
@@ -75,9 +92,16 @@ class _RootState extends State<_Root> {
   Uri? _signaling;
 
   Future<void> _init() async {
-    final prefs = await SharedPreferences.getInstance();
-    final done = prefs.getBool('tether.onboarded.v2') ?? false;
-    final signaling = await resolveSignalingUrl();
+    // Storage can hang in an iOS standalone PWA — never let it freeze the
+    // launch spinner. Fall back to "not onboarded" if prefs is slow.
+    bool done = false;
+    try {
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(seconds: 3));
+      done = prefs.getBool('tether.onboarded.v2') ?? false;
+    } catch (_) {}
+    final signaling = await resolveSignalingUrl()
+        .catchError((_) => Uri.parse(defaultSignalingUrl));
     _signaling = signaling;
     if (isHostPlatform) {
       _hostEngine = await host.startHostIfSupported(signaling);
@@ -85,10 +109,36 @@ class _RootState extends State<_Root> {
     if (mounted) setState(() => _showOnboarding = !done);
   }
 
-  Future<void> _finishOnboarding() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('tether.onboarded.v2', true);
+  void _finishOnboarding() {
+    // Advance the UI IMMEDIATELY — never await storage first. On an iOS
+    // standalone PWA, SharedPreferences (localStorage) can hang, which used
+    // to freeze "Get Started" so users were stuck in onboarding forever.
+    // Persist in the background instead; worst case the intro replays once.
     setState(() => _showOnboarding = false);
+    SharedPreferences.getInstance()
+        .then((p) => p.setBool('tether.onboarded.v2', true))
+        .catchError((_) => false);
+    _maybeShowPrivacyNotice();
+  }
+
+  /// One-time, plain-words notice that anonymous usage stats are on (and how
+  /// to turn them off). Consent defaults on; this is the disclosure.
+  Future<void> _maybeShowPrivacyNotice() async {
+    if (!await Telemetry.shouldShowNotice()) return;
+    await Telemetry.markNoticeShown();
+    if (!mounted) return;
+    // Auto-dismissing notice — no button to tap (SnackBarAction taps are as
+    // flaky as any onTap on iOS PWA). It just fades on its own.
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(const SnackBar(
+      duration: Duration(seconds: 6),
+      backgroundColor: T.surfaceRaised,
+      content: Text(
+        'Tether shares anonymous usage stats (no screen, keystrokes, or '
+        'identity — ever) to improve the app. Turn it off anytime in Usage.',
+        style: TextStyle(color: T.ink, fontSize: 13, height: 1.4),
+      ),
+    ));
   }
 
   @override
@@ -99,7 +149,10 @@ class _RootState extends State<_Root> {
           ? host.hostOnboarding(_hostEngine, _finishOnboarding)
           : host.remoteOnboarding(_finishOnboarding),
       false => isHostPlatform
-          ? host.hostHome(_hostEngine!)
+          ? TetherHub(
+              openScreen: () => host.hostHome(_hostEngine!),
+              openServers: () => const ServersHome(),
+            )
           : ConnectPage(signalingUrl: _signaling!),
     };
   }

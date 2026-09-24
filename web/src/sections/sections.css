@@ -524,3 +524,81 @@
   line-height: 1.5;
   color: var(--ink-dim);
 }
+
+/* ---------- Install command (terminal one-liner, beat 5) ---------- */
+.install-cmd {
+  display: grid;
+  gap: 0.7rem;
+  width: 100%;
+  max-width: 720px;
+  margin: 1.8rem auto 0.4rem;
+  text-align: left;
+}
+
+.install-cmd__label {
+  font-size: 0.62rem;
+  letter-spacing: 0.26em;
+  color: var(--signal);
+}
+
+.install-cmd__row {
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.install-cmd__os {
+  font-size: 0.6rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.install-cmd__line {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  background: rgba(7, 7, 9, 0.55);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+  overflow-x: auto;
+}
+
+.install-cmd__code {
+  flex: 1;
+  font-size: 0.78rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.install-cmd__prompt {
+  color: var(--signal);
+  user-select: none;
+  margin-right: 0.35rem;
+}
+
+.install-cmd__copy {
+  flex: none;
+  cursor: pointer;
+  font-size: 0.6rem;
+  letter-spacing: 0.18em;
+  color: var(--signal);
+  background: transparent;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  padding: 0.55em 0.95em;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.install-cmd__copy:hover {
+  border-color: var(--signal);
+  background: color-mix(in oklab, var(--signal) 8%, transparent);
+}
+
+.install-cmd__foot {
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+}

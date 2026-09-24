@@ -3,9 +3,16 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  audioplayers_windows
+  auto_updater_windows
+  flutter_inappwebview_windows
   flutter_secure_storage_windows
   flutter_webrtc
+  irondash_engine_context
+  screen_retriever_windows
+  super_native_extensions
   url_launcher_windows
+  window_manager
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

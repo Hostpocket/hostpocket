@@ -6,14 +6,21 @@ import 'package:flutter/services.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../core/auth.dart';
 import '../core/trust_store.dart';
+import '../core/live_update.dart';
 import '../core/update_check.dart';
 import '../main.dart' show resolveSignalingUrl;
 import '../remote/connect_page.dart';
+import '../servers/servers_home.dart';
 import '../ui/tether_style.dart';
+import 'cinematic_onboarding.dart';
 import 'host_engine.dart';
+import 'overlay_mode.dart';
+import 'permission_hero.dart';
+import 'setup_checklist.dart';
 
 /// Host mode main window (macOS/Windows). Tray integration lands in Phase 8;
 /// this window is the control surface: device ID, status, approvals, agents.
@@ -35,6 +42,11 @@ class _HostHomePageState extends State<HostHomePage> {
     engine.addListener(_onEngine);
     checkForUpdate().then((v) {
       if (v != null && mounted) setState(() => _updateVersion = v);
+    });
+    // First launch: play the cinematic intro (Perplexity-style full-screen
+    // translucent scene sequence), then land on the permission checklist.
+    CinematicMode.shouldPlay().then((play) {
+      if (play && mounted) CinematicMode.enter();
     });
   }
 
@@ -138,19 +150,63 @@ class _HostHomePageState extends State<HostHomePage> {
   @override
   Widget build(BuildContext context) {
     final approval = engine.pendingApproval;
+    return ValueListenableBuilder<bool>(
+      valueListenable: CinematicMode.active,
+      builder: (context, intro, child) => intro
+          ? const CinematicOnboarding()
+          : ValueListenableBuilder<bool>(
+              valueListenable: OverlayMode.active,
+              builder: (context, floating, inner) =>
+                  // Overlay mode: frameless + transparent window — render ONLY
+                  // the floating icon, as if no app were open at all.
+                  floating ? const PermissionHero() : inner!,
+              child: child,
+            ),
+      child: _homeScaffold(approval),
+    );
+  }
+
+  Widget _homeScaffold(ApprovalRequest? approval) {
+    // ⌘K — taught in the cinematic intro; kept for real here.
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+            _showPairQr,
+      },
+      child: Focus(autofocus: true, child: _homeBody(approval)),
+    );
+  }
+
+  Widget _homeBody(ApprovalRequest? approval) {
     return Scaffold(
       backgroundColor: T.bg,
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(36, 40, 36, 36),
+      body: Stack(children: [
+        // Ambient backdrop: one soft breathing glow anchored top-left, so the
+        // borderless window reads as a designed surface, not a bare sheet.
+        const Positioned.fill(child: IgnorePointer(child: _HomeBackdrop())),
+        _homeList(approval),
+      ]),
+    );
+  }
+
+  Widget _homeList(ApprovalRequest? approval) {
+    return ListView(
+        padding: const EdgeInsets.fromLTRB(36, 48, 36, 36),
         children: [
-          // --- hero: the machine's state, Macky-loud ------------------------
-          Text(Platform.localHostname.toUpperCase(), style: T.label),
+          // --- guided permission onboarding (renders nothing once done) -----
+          const SetupChecklist(),
+          // --- hero: draggable (hidden titlebar = this is the grab area) ----
+          DragToMoveArea(
+            child: Text(Platform.localHostname.toUpperCase(), style: T.label),
+          ),
           const SizedBox(height: 10),
-          Text(
-            _online
-                ? 'TETHERED\nTO ${engine.connectedDeviceName!.toUpperCase()}'
-                : 'STANDING\nBY',
-            style: T.display(context, size: 56),
+          DragToMoveArea(
+            child: Text(
+              _online
+                  ? 'TETHERED\nTO ${engine.connectedDeviceName!.toUpperCase()}'
+                  : 'STANDING\nBY',
+              style: T.display(context, size: 56),
+            ),
           ),
           const SizedBox(height: 14),
           TStatus(
@@ -191,8 +247,10 @@ class _HostHomePageState extends State<HostHomePage> {
                       style: T.bodyInk),
                 ),
                 TextButton(
-                  onPressed: () => launchUrl(Uri.parse(kReleasesPage)),
-                  child: const Text('DOWNLOAD',
+                  // Sparkle: downloads, verifies (EdDSA), swaps the app and
+                  // relaunches — no browser, no manual reinstall.
+                  onPressed: LiveUpdate.installDesktop,
+                  child: const Text('INSTALL UPDATE',
                       style: TextStyle(
                           color: T.signal, letterSpacing: 1, fontSize: 12)),
                 ),
@@ -238,6 +296,31 @@ class _HostHomePageState extends State<HostHomePage> {
                 ),
               ],
             ),
+          ),
+
+          // --- servers: SSH server management (additive; separate from the
+          // WebRTC host/remote flows above) --------------------------------
+          TCard(
+            label: 'Servers',
+            child: Row(children: [
+              const Expanded(
+                child: Text(
+                  'Monitor and manage your servers over SSH — a desktop with '
+                  'dashboard, terminal, files, and services.',
+                  style: T.body,
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                icon: const Icon(Icons.dns_rounded, size: 16),
+                label: const Text('OPEN',
+                    style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ServersHome()),
+                ),
+              ),
+            ]),
           ),
 
           // --- outbound: this desktop as the REMOTE (Mac-to-Mac support) -----
@@ -431,9 +514,19 @@ class _HostHomePageState extends State<HostHomePage> {
               ],
             ),
           ),
-        ],
-      ),
-    );
+
+          // --- footer: replay the cinematic intro anytime -------------------
+          const SizedBox(height: 10),
+          Center(
+            child: TextButton.icon(
+              icon: const Icon(Icons.play_circle_outline_rounded,
+                  size: 16, color: T.inkFaint),
+              label: Text('REPLAY INTRO',
+                  style: T.label.copyWith(fontSize: 10, color: T.inkFaint)),
+              onPressed: CinematicMode.enter,
+            ),
+          ),
+        ]);
   }
 
   static String _ago(DateTime t) {
@@ -512,5 +605,48 @@ class _HostHomePageState extends State<HostHomePage> {
             Expanded(child: SelectableText(v, style: T.body)),
           ],
         ),
+      );
+}
+
+
+/// Soft breathing radial glow behind the borderless home — barely-there
+/// green light top-left, echoing the intro's aurora.
+class _HomeBackdrop extends StatefulWidget {
+  const _HomeBackdrop();
+  @override
+  State<_HomeBackdrop> createState() => _HomeBackdropState();
+}
+
+class _HomeBackdropState extends State<_HomeBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(seconds: 9))
+    ..repeat(reverse: true);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) {
+          final b = Curves.easeInOut.transform(_c.value);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-0.9, -1.1),
+                radius: 1.3 + 0.1 * b,
+                colors: [
+                  T.signal.withValues(alpha: 0.055 + 0.03 * b),
+                  T.signal.withValues(alpha: 0.018),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.45, 1.0],
+              ),
+            ),
+          );
+        },
       );
 }

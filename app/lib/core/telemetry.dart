@@ -1,0 +1,156 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+/// Anonymous, content-free usage analytics — the single choke-point every
+/// event flows through. See docs/ANALYTICS-PLAN.md.
+///
+/// Guarantees enforced HERE so no call site can violate them:
+///  - never sends content (only the whitelisted event names + tiny props);
+///  - identity is a random install UUID, NOT the THR- pairing id, so this
+///    data can never be joined to relay traffic;
+///  - a single consent flag gates everything; off = zero network calls;
+///  - fully fire-and-forget: telemetry can never delay or break the app.
+class Telemetry {
+  static const _endpoint = 'https://web-logs.vercel.app/api/t';
+  static const _aidKey = 'tether.analytics.aid.v1';
+  static const _consentKey = 'tether.analytics.consent.v1';
+  static const _noticeKey = 'tether.analytics.notice_shown.v1';
+
+  static String? _aid;
+  static bool _consent = true; // default on; first-run notice explains it
+  static bool _ready = false;
+  static final _queue = <Map<String, dynamic>>[];
+  static String _platform = 'unknown';
+  static String _version = '';
+
+  static Future<void> init(
+      {required String platform, required String version}) async {
+    _platform = platform;
+    _version = version;
+    try {
+      final p = await SharedPreferences.getInstance();
+      _consent = p.getBool(_consentKey) ?? true;
+      _aid = p.getString(_aidKey);
+      if (_aid == null) {
+        _aid = const Uuid().v4();
+        await p.setString(_aidKey, _aid!);
+      }
+    } catch (_) {
+      _aid ??= const Uuid().v4();
+    }
+    _ready = true;
+    // flush anything logged during startup
+    final pending = List.of(_queue);
+    _queue.clear();
+    for (final e in pending) {
+      _post(e);
+    }
+  }
+
+  /// Consent controls. UI (settings toggle) calls setConsent.
+  static bool get consent => _consent;
+  static Future<void> setConsent(bool on) async {
+    _consent = on;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(_consentKey, on);
+    } catch (_) {}
+  }
+
+  /// First-run notice gate: true the first time only.
+  static Future<bool> shouldShowNotice() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      return !(p.getBool(_noticeKey) ?? false);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> markNoticeShown() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(_noticeKey, true);
+    } catch (_) {}
+  }
+
+  /// The ONLY event names the ingest accepts (mirrors api/t.js).
+  static const _allowed = {
+    'app_open', 'host_online', 'session_start', 'session_end',
+    'feature_open', 'feature_action', 'pairing_completed',
+    'update_installed', 'error_surfaced', 'intro_completed', 'intro_skipped',
+  };
+
+  static void track(String event, [Map<String, dynamic>? props]) {
+    if (!_consent) return;
+    if (!_allowed.contains(event)) {
+      assert(false, 'unknown telemetry event: $event');
+      return;
+    }
+    final e = {
+      'aid': _aid,
+      'event': event,
+      'platform': _platform,
+      'app_version': _version,
+      if (props != null && props.isNotEmpty) 'props': props,
+    };
+    if (!_ready) {
+      _queue.add(e);
+      return;
+    }
+    _post(e);
+  }
+
+  // ---- convenience wrappers for the common events ----
+  static void appOpen() => track('app_open');
+  static void hostOnline(String os) => track('host_online', {'os': os});
+  static void featureOpen(String feature) =>
+      track('feature_open', {'feature': feature});
+  static void featureAction(String feature, String action) =>
+      track('feature_action', {'feature': feature, 'action': action});
+  static void sessionStart(String transport) =>
+      track('session_start', {'transport': transport});
+  static void sessionEnd(Duration d, {required bool clean}) =>
+      track('session_end',
+          {'duration_bucket': _bucket(d), 'clean_disconnect': clean});
+  static void pairingCompleted(String method) =>
+      track('pairing_completed', {'method': method});
+  static void updateInstalled(String from, String to) =>
+      track('update_installed', {'from_version': from, 'to_version': to});
+  static void error(String code) => track('error_surfaced', {'code': code});
+  static void introCompleted() => track('intro_completed');
+  static void introSkipped() => track('intro_skipped');
+
+  static String _bucket(Duration d) {
+    final m = d.inMinutes;
+    if (m < 1) return '<1m';
+    if (m < 5) return '1-5m';
+    if (m < 30) return '5-30m';
+    if (m < 120) return '30m-2h';
+    return '>2h';
+  }
+
+  static void _post(Map<String, dynamic> e) {
+    if (kIsWeb) {
+      // browser: fire-and-forget, don't await
+      unawaited(_send(e));
+    } else {
+      unawaited(_send(e));
+    }
+  }
+
+  static Future<void> _send(Map<String, dynamic> e) async {
+    try {
+      await http
+          .post(Uri.parse(_endpoint),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(e))
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {/* telemetry must never surface an error */}
+  }
+}

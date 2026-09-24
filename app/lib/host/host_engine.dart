@@ -13,6 +13,7 @@ import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_service.dart';
+import '../core/live_update.dart';
 import 'host_log.dart';
 import 'control_center_service.dart';
 import 'input_sink.dart';
@@ -72,6 +73,8 @@ class HostEngine extends ChangeNotifier {
     identity = await DeviceIdentity.load();
     trust = await TrustStore.load();
     _running = true;
+    // Sparkle/WinSparkle: daily background update checks + in-app install.
+    unawaited(LiveUpdate.initDesktop());
     unawaited(HostLog.start(signalingUrl, identity.deviceId));
     // Shared session code logs through this hook; a direct HostLog import in
     // peer_session.dart would pull dart:io into the web build and crash it.

@@ -11,6 +11,8 @@ import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
 import 'latency_tuner_io.dart' if (dart.library.js_interop) 'latency_tuner_web.dart';
 import 'remote_log.dart';
+import '../core/telemetry.dart';
+import 'session_log.dart';
 
 /// One agent session as seen on the dashboard.
 class AgentSessionInfo {
@@ -489,7 +491,38 @@ class RemoteEngine extends ChangeNotifier {
 
   // --- screen/input ------------------------------------------------------
 
-  void sendInput(Map<String, dynamic> msg) => _peer?.send(Channels.input, msg);
+  // --- pointer-move coalescing ---------------------------------------------
+  // Touchscreens fire moves at up to 120Hz; sending each as its own message
+  // floods the input channel and backs up the host's injection queue, so the
+  // cursor visibly trails the finger. Only the LATEST position matters for a
+  // move, so coalesce: keep the newest, flush at ~90Hz. Clicks/scroll/keys are
+  // never coalesced — ordering matters for those, and a click must not
+  // overtake the move that positions it, so any other message flushes the
+  // pending move first.
+  Map<String, dynamic>? _pendingMove;
+  Timer? _moveFlush;
+
+  void sendInput(Map<String, dynamic> msg) {
+    if (msg['t'] == 'mv') {
+      _pendingMove = msg;
+      _moveFlush ??= Timer(const Duration(milliseconds: 11), () {
+        _moveFlush = null;
+        final m = _pendingMove;
+        _pendingMove = null;
+        if (m != null) _peer?.send(Channels.input, m);
+      });
+      return;
+    }
+    // Non-move input: deliver any queued move first so positions stay ordered.
+    final m = _pendingMove;
+    if (m != null) {
+      _pendingMove = null;
+      _moveFlush?.cancel();
+      _moveFlush = null;
+      _peer?.send(Channels.input, m);
+    }
+    _peer?.send(Channels.input, msg);
+  }
 
   void selectDisplay(String id) {
     _peer?.send(Channels.control, ControlMsg.selectDisplay(id));
@@ -600,12 +633,35 @@ class RemoteEngine extends ChangeNotifier {
 
   PeerSession? get peer => _peer;
 
+  /// When the current connected stretch began (null = not connected).
+  /// Drives the local session-time log (see SessionLog — never leaves device).
+  DateTime? _sessionStart;
+
   void _setPhase(RemotePhase p) {
+    if (p == RemotePhase.connected) {
+      if (_sessionStart == null) {
+        _sessionStart = DateTime.now();
+        Telemetry.sessionStart('p2p');
+      }
+    } else if (p == RemotePhase.failed) {
+      _flushSessionLog(clean: false);
+    }
     phase = p;
     notifyListeners();
   }
 
+  void _flushSessionLog({bool clean = true}) {
+    final start = _sessionStart;
+    _sessionStart = null;
+    if (start != null) {
+      final dur = DateTime.now().difference(start);
+      unawaited(SessionLog.record(hostDeviceId, start, DateTime.now()));
+      Telemetry.sessionEnd(dur, clean: clean);
+    }
+  }
+
   Future<void> disconnect() async {
+    _flushSessionLog();
     _disposed = true;
     _connectWatchdog?.cancel();
     _pingTimer?.cancel();

@@ -45,12 +45,39 @@ jobs:
           $out = "app/build/windows/x64/runner/Release"
           Copy-Item target/release/tether_core.dll $out/
           Compress-Archive -Path "$out/*" -DestinationPath tether-windows.zip
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $out = "app/build/windows/x64/runner/Release"
+          @"
+          [Setup]
+          AppName=Tether
+          AppVersion=1.0
+          DefaultDirName={localappdata}\Tether
+          DefaultGroupName=Tether
+          OutputBaseFilename=tether-windows-setup
+          OutputDir=.
+          Compression=lzma2
+          SolidCompression=yes
+          [Files]
+          Source: "$out\*"; DestDir: "{app}"; Flags: recursesubdirs
+          [Icons]
+          Name: "{group}\Tether"; Filename: "{app}\tether.exe"
+          Name: "{commondesktop}\Tether"; Filename: "{app}\tether.exe"
+          [Run]
+          Filename: "{app}\tether.exe"; Flags: nowait postinstall skipifsilent
+          "@ | Out-File -Encoding ascii tether.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" tether.iss
+          Copy-Item Output\tether-windows-setup.exe tether-windows-setup.exe
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           repository: ggaryaman12/tether-releases
           token: ${{ secrets.RELEASES_TOKEN }}
-          files: tether-windows.zip
+          files: |
+            tether-windows.zip
+            tether-windows-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: tether-windows
@@ -87,16 +114,47 @@ jobs:
           codesign --force --deep -s - "$APP"
           codesign --verify "$APP"
           ditto -c -k --keepParent "$APP" tether-macos.zip
+      - name: Build .dmg (first-install download)
+        run: |
+          APP=app/build/macos/Build/Products/Release/tether.app
+          hdiutil create -volname Tether -srcfolder "$APP" -ov -format UDZO tether-macos.dmg
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           repository: ggaryaman12/tether-releases
           token: ${{ secrets.RELEASES_TOKEN }}
-          files: tether-macos.zip
+          files: |
+            tether-macos.zip
+            tether-macos.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: tether-macos
           path: tether-macos.zip
+      # Publish the Sparkle appcast so installed apps auto-update. Needs the
+      # EdDSA private key (matching SUPublicEDKey in Info.plist) as a secret,
+      # and a token that can push to tether-releases. Skips if not present.
+      - name: Publish Sparkle appcast
+        if: startsWith(github.ref, 'refs/tags/') && env.SPARKLE_ED_PRIVATE_KEY != ''
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -e
+          SPARKLE=2.6.4
+          curl -sL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE/Sparkle-$SPARKLE.tar.xz" | tar xJ
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > /tmp/sparkle_ed_key
+          mkdir -p updates && cp tether-macos.zip updates/
+          ./bin/generate_appcast --ed-key-file /tmp/sparkle_ed_key \
+            --download-url-prefix "https://github.com/ggaryaman12/tether-releases/releases/latest/download/" \
+            updates/
+          rm -f /tmp/sparkle_ed_key
+          git clone "https://x-access-token:${RELEASES_TOKEN}@github.com/ggaryaman12/tether-releases.git" rel
+          cp updates/appcast.xml rel/appcast.xml
+          cd rel
+          git config user.name "tether-ci"; git config user.email "ci@tether"
+          git add appcast.xml
+          git commit -m "appcast: ${GITHUB_REF_NAME}" || echo "no change"
+          git push origin HEAD:main
 
   android:
     runs-on: ubuntu-latest
@@ -129,3 +187,45 @@ jobs:
         with:
           name: tether-android
           path: tether-android.apk
+
+  # Linux desktop. Heavier native deps (GTK, WebKitGTK for the Code webview,
+  # libsecret for keychain, webrtc). Wired here; validate with a real CI run —
+  # macOS/Windows are the proven targets.
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install Linux build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
+            libwebkit2gtk-4.1-dev libpulse-dev
+      - name: Build libtether_core.so
+        run: cargo build --release -p tether-core
+      - name: Build Flutter Linux app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build linux --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
+      - name: Bundle .so + tarball
+        run: |
+          BUNDLE=app/build/linux/x64/release/bundle
+          mkdir -p "$BUNDLE/lib"
+          cp target/release/libtether_core.so "$BUNDLE/lib/" || true
+          tar -C "$BUNDLE" -czf tether-linux.tar.gz .
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          repository: ggaryaman12/tether-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
+          files: tether-linux.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tether-linux
+          path: tether-linux.tar.gz

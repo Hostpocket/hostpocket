@@ -87,7 +87,9 @@ export function InstallGuides({ reducedMotion }: { reducedMotion: boolean }) {
               Two minutes to <span className="display-accent">tethered</span>.
             </h2>
             <p className="lede" data-reveal>
-              Hosts run on the computer next to your agents. Remotes run in your pocket.
+              Prefer one command? The terminal one-liner above installs, launches, and keeps
+              itself updated — no steps to follow. Otherwise, here’s the manual path per OS.
+              Hosts run on the computer next to your agents; remotes run in your pocket.
               Unsigned builds mean one extra click the first time — here’s exactly where.
             </p>
 

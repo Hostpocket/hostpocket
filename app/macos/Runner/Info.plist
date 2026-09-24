@@ -28,5 +28,13 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>Z5OVf466St8rDN6B+ijn3KYo7TJWnOcNPKJjzcPhe0o=</string>
 </dict>
 </plist>

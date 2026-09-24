@@ -11,6 +11,9 @@ android {
     ndkVersion = "28.0.12674087" // pinned: 28.2 download repeatedly corrupts
 
     compileOptions {
+        // ota_update (in-app APK self-update) needs Java 8+ APIs backported
+        // to old Android versions via desugaring.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -41,4 +44,8 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

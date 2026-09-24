@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpClient;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform, ValueNotifier;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,7 +12,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/device_label_io.dart'
     if (dart.library.js_interop) '../core/device_label_web.dart';
+import '../core/live_update.dart';
+import '../core/hard_refresh.dart';
 import '../core/update_check.dart';
+import '../onboarding/cinematic_intro.dart';
 import '../ui/tether_style.dart';
 import 'dashboard/agent_dashboard.dart';
 import 'qr_scan_page.dart';
@@ -38,6 +41,76 @@ class _ConnectPageState extends State<ConnectPage> {
   String? _error;
 
   String? _updateVersion;
+
+  /// Hidden dev gesture: 4 quick taps on the TETHER title force the PWA to
+  /// drop its cached bundle and reload the newest deploy (service workers
+  /// otherwise serve the old build until they update on their own schedule).
+  int _refreshTaps = 0;
+  DateTime _lastRefreshTap = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _tapForRefresh() {
+    final now = DateTime.now();
+    _refreshTaps =
+        now.difference(_lastRefreshTap) < const Duration(milliseconds: 700)
+            ? _refreshTaps + 1
+            : 1;
+    _lastRefreshTap = now;
+    if (_refreshTaps >= 4) {
+      _refreshTaps = 0;
+      HapticFeedback.mediumImpact();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            duration: Duration(seconds: 1),
+            content: Text('Clearing cache & reloading latest…')));
+      }
+      hardRefresh();
+    }
+  }
+
+  /// Android: download the APK in-app (progress dialog) and hand it to the
+  /// system installer — one confirm, no browser/delete/reinstall. Other
+  /// platforms fall back to the releases page (desktop hosts use Sparkle).
+  Future<void> _startUpdate() async {
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (!isAndroid) {
+      await launchUrl(Uri.parse(kReleasesPage),
+          mode: LaunchMode.externalApplication);
+      return;
+    }
+    if (!mounted) return;
+    final progress = ValueNotifier<int>(0);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        backgroundColor: T.surfaceRaised,
+        title: const Text('Updating Tether'),
+        content: ValueListenableBuilder<int>(
+          valueListenable: progress,
+          builder: (_, p, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+            LinearProgressIndicator(
+                value: p <= 0 ? null : p / 100, color: T.signal),
+            const SizedBox(height: 12),
+            Text(p < 0
+                ? 'Update failed — try again later.'
+                : p >= 100
+                    ? 'Installing — confirm the system prompt.'
+                    : 'Downloading… $p%'),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+              child: const Text('Hide')),
+        ],
+      ),
+    );
+    await for (final p in LiveUpdate.installAndroid()) {
+      progress.value = p;
+      if (p < 0) break;
+    }
+  }
   bool? _serverOk; // null = probing
 
   /// Saved hosts (AnyDesk-style address book), newest first, capped at 8.
@@ -293,17 +366,47 @@ class _ConnectPageState extends State<ConnectPage> {
               shrinkWrap: true,
               padding: const EdgeInsets.all(28),
               children: [
-                Text('TETHER', style: T.label),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _tapForRefresh,
+                  child: Row(children: [
+                    Text('TETHER', style: T.label),
+                    const SizedBox(width: 8),
+                    Text('v$kTetherVersion${kIsWeb ? ' · web' : ''}',
+                        style: T.label
+                            .copyWith(fontSize: 9, color: T.inkFaint)),
+                  ]),
+                ),
                 const SizedBox(height: 12),
                 Text('REACH YOUR\nMACHINE', style: T.display(context)),
                 const SizedBox(height: 8),
                 Text('Direct, end-to-end encrypted. No cloud in the middle.',
                     style: T.body),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        foregroundColor: T.inkFaint),
+                    icon: const Icon(Icons.play_circle_outline_rounded,
+                        size: 15),
+                    label: Text('REPLAY INTRO',
+                        style:
+                            T.label.copyWith(fontSize: 9.5, color: T.inkFaint)),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        fullscreenDialog: true,
+                        builder: (ctx) => CinematicIntro(
+                            onDone: () => Navigator.of(ctx).pop()),
+                      ),
+                    ),
+                  ),
+                ),
                 if (_updateVersion != null) ...[
                   const SizedBox(height: 14),
                   InkWell(
-                    onTap: () => launchUrl(Uri.parse(kReleasesPage),
-                        mode: LaunchMode.externalApplication),
+                    onTap: _startUpdate,
                     borderRadius: T.br,
                     child: Container(
                       padding: const EdgeInsets.symmetric(

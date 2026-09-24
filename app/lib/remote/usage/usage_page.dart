@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
+import '../../core/telemetry.dart';
+import '../session_log.dart';
 
 /// Mirrors Claude Code's `/usage` on the phone: session + weekly rate-limit
 /// windows with reset times, per-model weekly caps, and a local "what's
@@ -85,6 +87,10 @@ class _UsagePageState extends State<UsagePage> {
                     ..._limitBars(claude),
                     const SizedBox(height: 22),
                     _contributingSection(contrib),
+                    const SizedBox(height: 22),
+                    _sessionTimeSection(),
+                    const SizedBox(height: 22),
+                    _privacySection(),
                     const SizedBox(height: 22),
                     _codexCard(codex),
                     const SizedBox(height: 24),
@@ -384,6 +390,116 @@ class _UsagePageState extends State<UsagePage> {
         ],
       ],
     );
+  }
+
+  // ---- anonymous usage stats consent -------------------------------------
+
+  Widget _privacySection() => LiquidGlass(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Row(children: [
+          const Icon(Icons.shield_outlined, size: 20, color: T.inkDim),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Share anonymous usage stats',
+                    style: T.bodyInk.copyWith(
+                        fontSize: 13.5, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(
+                    'Which features get used — never your screen, keystrokes, '
+                    'or identity. Helps improve Tether.',
+                    style: T.body.copyWith(fontSize: 11.5, height: 1.4)),
+              ],
+            ),
+          ),
+          Switch(
+            value: Telemetry.consent,
+            activeThumbColor: T.signal,
+            onChanged: (v) async {
+              await Telemetry.setConsent(v);
+              setState(() {});
+            },
+          ),
+        ]),
+      );
+
+  // ---- connected time (local only, never leaves the device) ---------------
+
+  Widget _sessionTimeSection() {
+    return FutureBuilder(
+      future: Future.wait([SessionLog.totals(), SessionLog.all()]),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox.shrink();
+        final (day, week) = snap.data![0] as (Duration, Duration);
+        final sessions = (snap.data![1] as List<SessionRecord>).take(5);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('CONNECTED TIME', style: T.label),
+            const SizedBox(height: 4),
+            Text('Tracked on this device only — never uploaded.',
+                style: T.label.copyWith(
+                    fontSize: 9.5, color: T.inkFaint, letterSpacing: 0.2)),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: _timeStat('TODAY', day)),
+              const SizedBox(width: 12),
+              Expanded(child: _timeStat('LAST 7 DAYS', week)),
+            ]),
+            if (sessions.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              LiquidGlass(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Recent sessions',
+                        style: T.label.copyWith(fontSize: 10)),
+                    const SizedBox(height: 8),
+                    for (final s in sessions)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(children: [
+                          Expanded(
+                              child: Text(
+                                  '${s.hostId} · ${_resetText(s.start.toIso8601String())}',
+                                  style: T.bodyInk.copyWith(fontSize: 12.5),
+                                  overflow: TextOverflow.ellipsis)),
+                          Text(_fmtDur(s.duration),
+                              style: T.mono
+                                  .copyWith(fontSize: 12.5, color: T.inkDim)),
+                        ]),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _timeStat(String label, Duration d) => LiquidGlass(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: T.label.copyWith(fontSize: 9.5)),
+            const SizedBox(height: 6),
+            Text(_fmtDur(d),
+                style: T.mono.copyWith(
+                    fontSize: 19, color: T.ink, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
+
+  String _fmtDur(Duration d) {
+    if (d.inMinutes < 1) return '${d.inSeconds}s';
+    if (d.inHours < 1) return '${d.inMinutes}m';
+    return '${d.inHours}h ${d.inMinutes % 60}m';
   }
 
   // ---- codex -------------------------------------------------------------

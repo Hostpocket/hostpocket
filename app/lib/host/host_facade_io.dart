@@ -1,9 +1,14 @@
 // Native (io) host facade — pulls in the real host engine (flutter_pty,
 // enigo bridge, screen capture). Selected on non-web platforms.
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
+import 'package:macos_window_utils/macos_window_utils.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'host_engine.dart';
 import 'host_home.dart';
+import '../onboarding/cinematic_intro.dart';
 import '../onboarding/onboarding_flow.dart';
 
 /// Opaque handle to the host engine (typed as Object? so main.dart never
@@ -28,6 +33,39 @@ Widget hostOnboarding(HostHandle? handle, VoidCallback onDone) => OnboardingFlow
       onDone: onDone,
     );
 
-/// Remote (phone/desktop-remote) onboarding — the story flow, no host engine.
+/// Remote (phone/desktop-remote) onboarding — the cinematic intro (same
+/// visual language as the macOS host intro: heartbeat score, aurora, glass
+/// shatter on tap, haptics) followed by the setup story flow.
 Widget remoteOnboarding(VoidCallback onDone) =>
-    OnboardingFlow(isHost: false, hostEngine: null, onDone: onDone);
+    _CinematicThenFlow(onDone: onDone);
+
+class _CinematicThenFlow extends StatefulWidget {
+  const _CinematicThenFlow({required this.onDone});
+  final VoidCallback onDone;
+  @override
+  State<_CinematicThenFlow> createState() => _CinematicThenFlowState();
+}
+
+class _CinematicThenFlowState extends State<_CinematicThenFlow> {
+  bool _introDone = false;
+  @override
+  Widget build(BuildContext context) => _introDone
+      ? OnboardingFlow(isHost: false, hostEngine: null, onDone: widget.onDone)
+      : CinematicIntro(onDone: () => setState(() => _introDone = true));
+}
+
+/// Initialize window_manager (desktop) so onboarding can float the window
+/// above System Settings while permissions are being granted. Mobile: no-op.
+Future<void> initWindowManager() async {
+  if (!Platform.isMacOS && !Platform.isWindows && !Platform.isLinux) return;
+  await windowManager.ensureInitialized();
+  // macos_window_utils: real window transparency for the onboarding overlay.
+  if (Platform.isMacOS) await WindowManipulator.initialize();
+  // Borderless look: content extends under a hidden titlebar; the traffic
+  // lights float over our own dark surface. Window stays draggable via the
+  // DragToMoveArea wrapping the home hero.
+  if (Platform.isMacOS || Platform.isWindows) {
+    await windowManager.setTitleBarStyle(TitleBarStyle.hidden,
+        windowButtonVisibility: true);
+  }
+}

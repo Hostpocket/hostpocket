@@ -6,6 +6,7 @@ import '../../ui/tether_style.dart';
 import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
 import '../monitor/system_monitor_page.dart';
+import '../../core/telemetry.dart';
 import '../usage/usage_page.dart';
 import '../remote_engine.dart';
 import '../terminal/terminal_page.dart';
@@ -32,6 +33,12 @@ class _AgentDashboardState extends State<AgentDashboard> {
   }
 
   void _refresh() => setState(() {});
+
+  /// Open a feature screen + log which surface got used (feature ranking).
+  void _openFeature(String feature, Widget page) {
+    Telemetry.featureOpen(feature);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+  }
 
   @override
   void dispose() {
@@ -172,56 +179,38 @@ class _AgentDashboardState extends State<AgentDashboard> {
                           icon: Icons.view_column_rounded,
                           label: 'BOARD',
                           accent: attention > 0,
-                          onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      AgentBoardPage(engine: engine))),
+                          onTap: () => _openFeature(
+                              'board', AgentBoardPage(engine: engine)),
                         ),
                         _NavTile(
                           icon: Icons.terminal_rounded,
                           label: 'TERMINAL',
-                          onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      TerminalPage(engine: engine))),
+                          onTap: () => _openFeature(
+                              'terminal', TerminalPage(engine: engine)),
                         ),
                         _NavTile(
                           icon: Icons.desktop_windows_outlined,
                           label: 'SCREEN',
-                          onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      ScreenViewer(engine: engine))),
+                          onTap: () => _openFeature(
+                              'screen', ScreenViewer(engine: engine)),
                         ),
                         _NavTile(
                           icon: Icons.tune_rounded,
                           label: 'CONTROL',
-                          onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      ControlCenterPage(engine: engine))),
+                          onTap: () => _openFeature(
+                              'control', ControlCenterPage(engine: engine)),
                         ),
                         _NavTile(
                           icon: Icons.monitor_heart_rounded,
                           label: 'MONITOR',
-                          onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      SystemMonitorPage(engine: engine))),
+                          onTap: () => _openFeature(
+                              'monitor', SystemMonitorPage(engine: engine)),
                         ),
                         _NavTile(
                           icon: Icons.data_usage_rounded,
                           label: 'USAGE',
-                          onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) =>
-                                      UsagePage(engine: engine))),
+                          onTap: () =>
+                              _openFeature('usage', UsagePage(engine: engine)),
                         ),
                       ],
                     ),

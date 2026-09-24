@@ -709,8 +709,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         ),
                       ),
                     // --- floating bottom controls -----------------------------
+                    // Video stays full-bleed (SafeArea bottom:false), but the
+                    // CONTROLS must clear the home indicator / rotated-notch
+                    // inset or they get clipped in landscape.
                     Positioned(
-                      bottom: 12,
+                      bottom: 12 + MediaQuery.of(context).padding.bottom,
                       left: 0,
                       right: 0,
                       child: _chrome(Row(
@@ -723,15 +726,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                             icon: _keyboardVisible
                                 ? Icons.keyboard_hide
                                 : Icons.keyboard,
-                            onTap: () {
-                              setState(
-                                  () => _keyboardVisible = !_keyboardVisible);
-                              if (_keyboardVisible) {
-                                _keyboardFocus.requestFocus();
-                              } else {
-                                _keyboardFocus.unfocus();
-                              }
-                            },
+                            onTap: _toggleKeyboard,
                           ),
                         ],
                       )),
@@ -740,7 +735,15 @@ class _ScreenViewerState extends State<ScreenViewer> {
                 );
               }),
             ),
-            if (_keyboardVisible) _keyboardBar(),
+            if (_keyboardVisible)
+              Padding(
+                // Keep the key bar above the home indicator in landscape;
+                // the parent SafeArea has bottom:false so the video can be
+                // full-bleed, meaning this bar must pad itself.
+                padding: EdgeInsets.only(
+                    bottom: MediaQuery.of(context).padding.bottom),
+                child: _keyboardBar(),
+              ),
           ],
         ),
       ),
@@ -1034,6 +1037,46 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   // --- keyboard bar ------------------------------------------------------------
 
+  /// Raise/hide the soft keyboard. The hidden capture field lives inside the
+  /// bar, so on FIRST open the field isn't mounted yet in this frame — request
+  /// focus AFTER the bar builds (post-frame), or iOS never shows the keyboard.
+  void _toggleKeyboard() {
+    setState(() => _keyboardVisible = !_keyboardVisible);
+    if (_keyboardVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _keyboardVisible) _keyboardFocus.requestFocus();
+      });
+    } else {
+      _keyboardFocus.unfocus();
+    }
+    HapticFeedback.lightImpact();
+  }
+
+  /// Paste: read the phone clipboard and TYPE it into the focused app on the
+  /// Mac (InputMsg.text), so it lands at the cursor immediately — no Cmd+V,
+  /// no dependence on syncing the Mac's clipboard. Also mirrors it to the
+  /// Mac clipboard so a manual paste still works.
+  Future<void> _pasteFromClipboard() async {
+    HapticFeedback.lightImpact();
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text == null || text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            duration: Duration(seconds: 2),
+            content: Text('Clipboard is empty — copy something first')));
+      }
+      return;
+    }
+    engine.sendInput(InputMsg.text(text)); // typed at the cursor
+    engine.pushClipboard(); // keep Mac clipboard in sync too
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 1),
+          content: Text('Pasted ${text.length} chars')));
+    }
+  }
+
   Widget _keyboardBar() {
     Widget modChip(String name, String label) {
       final active = name == 'shift'
@@ -1113,14 +1156,10 @@ class _ScreenViewerState extends State<ScreenViewer> {
                   keyChip(PortableKey.down, '', icon: Icons.arrow_downward),
                   keyChip(PortableKey.left, '', icon: Icons.arrow_back),
                   keyChip(PortableKey.right, '', icon: Icons.arrow_forward),
-                  // Explicit phone->Mac clipboard push. On iOS this is the
-                  // ONLY path (auto-poll would spam the system paste prompt);
-                  // the one-time OS ask after tapping is expected UX.
+                  // Paste = read phone clipboard, TYPE it into the Mac at the
+                  // cursor (works even when the Mac clipboard isn't synced).
                   GestureDetector(
-                    onTap: () {
-                      engine.pushClipboard();
-                      HapticFeedback.lightImpact();
-                    },
+                    onTap: _pasteFromClipboard,
                     child: Container(
                       margin: const EdgeInsets.only(right: 8),
                       padding: const EdgeInsets.symmetric(
@@ -1129,8 +1168,16 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         color: const Color(0xFF23262E),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.content_paste_go,
-                          size: 16, color: Colors.white),
+                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.content_paste_go,
+                            size: 16, color: Colors.white),
+                        SizedBox(width: 6),
+                        Text('PASTE',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700)),
+                      ]),
                     ),
                   ),
                 ],

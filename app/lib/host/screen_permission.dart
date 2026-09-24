@@ -1,4 +1,6 @@
 import 'dart:ffi';
+
+import 'package:ffi/ffi.dart';
 import 'dart:io';
 
 import 'host_log.dart';
@@ -51,6 +53,100 @@ class ScreenPermission {
     } catch (_) {
       return true;
     }
+  }
+
+  // ---- Accessibility (input injection) ------------------------------------
+
+  static DynamicLibrary? _appServices;
+
+  /// True if this process may inject keyboard/mouse events (AXIsProcessTrusted).
+  /// Without it, taps from the phone silently do nothing.
+  static bool accessibilityGranted() {
+    if (!Platform.isMacOS) return true;
+    try {
+      final lib = _appServices ??= DynamicLibrary.open(
+          '/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices');
+      final fn = lib.lookupFunction<Bool Function(), bool Function()>(
+          'AXIsProcessTrusted');
+      return fn();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Ask macOS to show the Accessibility permission prompt AND register the
+  /// app in the Accessibility list (toggled off) — without this the user
+  /// opens Settings to an empty list with nothing to enable.
+  /// AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt: true}).
+  static bool requestAccessibility() {
+    if (!Platform.isMacOS) return true;
+    try {
+      final app = _appServices ??= DynamicLibrary.open(
+          '/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices');
+      final cf = DynamicLibrary.open(
+          '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation');
+      // Exported constants are pointers to the actual CFRefs — deref once.
+      final promptKey =
+          app.lookup<Pointer<Void>>('kAXTrustedCheckOptionPrompt').value;
+      final trueRef = cf.lookup<Pointer<Void>>('kCFBooleanTrue').value;
+      final dictCreate = cf.lookupFunction<
+          Pointer<Void> Function(Pointer<Void>, Pointer<Pointer<Void>>,
+              Pointer<Pointer<Void>>, IntPtr, Pointer<Void>, Pointer<Void>),
+          Pointer<Void> Function(
+              Pointer<Void>,
+              Pointer<Pointer<Void>>,
+              Pointer<Pointer<Void>>,
+              int,
+              Pointer<Void>,
+              Pointer<Void>)>('CFDictionaryCreate');
+      final keys = malloc<Pointer<Void>>()..value = promptKey;
+      final vals = malloc<Pointer<Void>>()..value = trueRef;
+      final kKeyCbs =
+          cf.lookup<Void>('kCFTypeDictionaryKeyCallBacks').cast<Void>();
+      final kValCbs =
+          cf.lookup<Void>('kCFTypeDictionaryValueCallBacks').cast<Void>();
+      final dict =
+          dictCreate(nullptr, keys, vals, 1, kKeyCbs, kValCbs);
+      malloc.free(keys);
+      malloc.free(vals);
+      final trusted = app.lookupFunction<
+          Bool Function(Pointer<Void>),
+          bool Function(Pointer<Void>)>('AXIsProcessTrustedWithOptions')(dict);
+      final release = cf.lookupFunction<Void Function(Pointer<Void>),
+          void Function(Pointer<Void>)>('CFRelease');
+      release(dict);
+      return trusted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Deep-link straight to the exact Settings pane — the core of the guided
+  /// onboarding: never make the user hunt through System Settings.
+  static Future<void> openScreenRecordingSettings() => _openPane(
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+
+  static Future<void> openAccessibilitySettings() => _openPane(
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+
+  static Future<void> _openPane(String url) async {
+    if (!Platform.isMacOS) return;
+    try {
+      await Process.run('open', [url]);
+    } catch (_) {}
+  }
+
+  /// Relaunch the app — a fresh Screen Recording grant only applies to a
+  /// restarted process, so onboarding offers this as its final step.
+  static Future<void> relaunch() async {
+    if (!Platform.isMacOS) return;
+    try {
+      // Detached child re-opens the bundle after this process exits.
+      await Process.start(
+          'sh', ['-c', 'sleep 0.6; open -n "/Applications/tether.app"'],
+          mode: ProcessStartMode.detached);
+      exit(0);
+    } catch (_) {}
   }
 
   /// Check, and if we don't have access, trigger the real prompt. Logs the
