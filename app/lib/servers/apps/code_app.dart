@@ -3,6 +3,7 @@
 // runs on the server; only rendering happens here, and only while this window
 // is open — closing it disposes the webview, so idle cost is zero.
 
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -26,6 +27,23 @@ class _CodeAppState extends State<CodeApp> {
 
   bool get _hasUrl => (widget.url ?? '').trim().isNotEmpty;
 
+  /// Platforms that ship a flutter_inappwebview implementation. Web is covered
+  /// (flutter_inappwebview_web); Linux is not (no endorsed impl in 6.x), so we
+  /// open code-server in the system browser there instead of crashing. Uses
+  /// defaultTargetPlatform so this file stays web-safe (no dart:io import).
+  bool get _embeddedWebviewSupported {
+    if (kIsWeb) return true;
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.macOS:
+      case TargetPlatform.windows:
+      case TargetPlatform.android:
+      case TargetPlatform.iOS:
+        return true;
+      default:
+        return false; // Linux / Fuchsia
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_hasUrl) {
@@ -38,6 +56,7 @@ class _CodeAppState extends State<CodeApp> {
       );
     }
     final url = widget.url!.trim();
+    if (!_embeddedWebviewSupported) return _browserFallback(url);
     return Column(
       children: [
         _toolbar(url),
@@ -63,6 +82,42 @@ class _CodeAppState extends State<CodeApp> {
           ),
         ),
       ],
+    );
+  }
+
+  // Linux: no embedded webview available, so present a clean launcher that
+  // opens code-server in the default browser. The feature stays usable — the
+  // editor still runs on the server, only the view is external.
+  Widget _browserFallback(String url) {
+    return AppState(
+      icon: Icons.open_in_browser_rounded,
+      title: 'Open code-server in your browser',
+      subtitle:
+          'On Linux the editor opens in your default browser. It runs on the '
+          'server — only the view is external.',
+      action: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: T.signal.withValues(alpha: 0.14),
+              borderRadius: T.br,
+              border: Border.all(color: T.signal.withValues(alpha: 0.5)),
+            ),
+            child: TextButton.icon(
+              onPressed: () => launchUrl(Uri.parse(url),
+                  mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.open_in_new_rounded,
+                  size: 16, color: T.signal),
+              label: Text('Open in browser',
+                  style: T.label.copyWith(color: T.signal, letterSpacing: 0.5)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SelectableText(url,
+              style: T.mono.copyWith(fontSize: 11, color: T.inkFaint)),
+        ],
+      ),
     );
   }
 
