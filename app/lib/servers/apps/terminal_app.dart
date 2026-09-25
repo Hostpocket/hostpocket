@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
 import '../../ui/tether_style.dart';
@@ -96,6 +97,14 @@ class _TerminalAppState extends State<TerminalApp> {
     s.write(utf8.encode('$command\n'));
   }
 
+  /// ⌘K / Ctrl+K — clear scrollback + screen (macOS-standard), then nudge the
+  /// shell (Ctrl-L) to redraw its prompt.
+  void _clear() {
+    _terminal.write('\x1b[3J\x1b[H\x1b[2J');
+    final s = _session;
+    if (s != null && !_ended) s.write(utf8.encode('\x0c'));
+  }
+
   @override
   void dispose() {
     try {
@@ -114,7 +123,12 @@ class _TerminalAppState extends State<TerminalApp> {
         action: OutlinedButton(onPressed: _start, child: const Text('Retry')),
       );
     }
-    return Column(
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _clear,
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _clear,
+      },
+      child: Column(
       children: [
         _snippetBar(),
         Expanded(
@@ -155,6 +169,7 @@ class _TerminalAppState extends State<TerminalApp> {
           ),
         ),
       ],
+      ),
     );
   }
 

@@ -8,15 +8,21 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../ui/tether_style.dart';
+import 'apps/ai_assist_app.dart';
 import 'apps/app_kit.dart';
 import 'apps/code_app.dart';
+import 'apps/containers_app.dart';
 import 'apps/dashboard_app.dart';
+import 'apps/disk_app.dart';
+import 'apps/git_app.dart';
 import 'apps/databases_app.dart';
 import 'apps/deploy_app.dart';
 import 'apps/domains_app.dart';
 import 'apps/editor_app.dart';
 import 'apps/files_app.dart';
+import 'apps/logs_app.dart';
 import 'apps/processes_app.dart';
+import 'apps/snippets_app.dart';
 import 'apps/services_app.dart';
 import 'apps/settings_app.dart';
 import 'apps/terminal_app.dart';
@@ -134,6 +140,7 @@ class _ServerSessionState extends State<ServerSession> {
         icon: Icons.terminal_rounded,
         iconColors: const [Color(0xFF2A2A32), Color(0xFF141419)],
         defaultSize: const Size(760, 480),
+        allowMultiple: true,
         builder: (_) => TerminalApp(connection: _conn, loginAs: widget.profile.loginAs),
       ),
       ServerApp(
@@ -147,6 +154,75 @@ class _ServerSessionState extends State<ServerSession> {
         defaultSize: const Size(760, 560),
         builder: (_) =>
             ProcessesApp(connection: _conn, loginAs: widget.profile.loginAs),
+      ),
+      ServerApp(
+        id: 'logs',
+        title: 'Logs',
+        safety: AppSafety.readOnly,
+        whatItDoes:
+            'Live logs from your PM2 apps — club several (and their cluster workers) into one stream, search, and filter errors. Read-only.',
+        icon: Icons.article_rounded,
+        iconColors: const [Color(0xFF42C9E8), Color(0xFF2A8CD0)],
+        defaultSize: const Size(900, 620),
+        allowMultiple: true,
+        builder: (_) => LogsApp(connection: _conn),
+      ),
+      ServerApp(
+        id: 'snippets',
+        title: 'Snippets',
+        safety: AppSafety.changesServer,
+        whatItDoes:
+            'Your saved commands, run on the host or in a container with live output. Snippets marked "safe" run even in read-only mode.',
+        icon: Icons.bookmark_rounded,
+        iconColors: const [Color(0xFFE8A04A), Color(0xFFD0802A)],
+        defaultSize: const Size(760, 560),
+        allowMultiple: true,
+        builder: (_) => SnippetsApp(connection: _conn),
+      ),
+      ServerApp(
+        id: 'containers',
+        title: 'Containers',
+        safety: AppSafety.changesServer,
+        whatItDoes:
+            'Docker containers with live CPU/mem — tail logs and start/stop/restart. Lifecycle actions change the server.',
+        icon: Icons.inventory_2_rounded,
+        iconColors: const [Color(0xFF42B0E8), Color(0xFF2A7AD0)],
+        defaultSize: const Size(820, 560),
+        builder: (_) => ContainersApp(connection: _conn),
+      ),
+      ServerApp(
+        id: 'disk',
+        title: 'Disk',
+        safety: AppSafety.readOnly,
+        whatItDoes:
+            'Find what\'s using disk — a du-based tree you can drill into. Read-only.',
+        icon: Icons.pie_chart_outline_rounded,
+        iconColors: const [Color(0xFF9B62E8), Color(0xFF6A3FD0)],
+        defaultSize: const Size(680, 560),
+        builder: (_) => DiskApp(connection: _conn),
+      ),
+      ServerApp(
+        id: 'git',
+        title: 'Git',
+        safety: AppSafety.changesServer,
+        whatItDoes:
+            'Branch, status and recent commits for a repo; fetch and pull. Fetch/pull change the checkout.',
+        icon: Icons.commit_rounded,
+        iconColors: const [Color(0xFFE8A04A), Color(0xFFB0682A)],
+        defaultSize: const Size(760, 600),
+        allowMultiple: true,
+        builder: (_) => GitApp(connection: _conn),
+      ),
+      ServerApp(
+        id: 'assist',
+        title: 'AI Assist',
+        safety: AppSafety.readOnly,
+        whatItDoes:
+            'Reads the box (read-only) and, with an AI endpoint configured, explains its health, errors and load. Never runs commands it suggests.',
+        icon: Icons.auto_awesome_rounded,
+        iconColors: const [Color(0xFF9B62E8), Color(0xFF5B8CFF)],
+        defaultSize: const Size(820, 620),
+        builder: (_) => AiAssistApp(connection: _conn),
       ),
       ServerApp(
         id: 'deploy',

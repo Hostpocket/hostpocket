@@ -74,7 +74,7 @@ class ServerTopBar extends StatelessWidget {
             _iconBtn(Icons.content_paste_rounded,
                 'Paste copied files → /tmp  ⌘⇧V', onPaste!),
           if (onCommand != null)
-            _iconBtn(Icons.search_rounded, 'Command palette  ⌘K', onCommand!),
+            _iconBtn(Icons.search_rounded, 'Command palette  ⌘⇧P', onCommand!),
           if (onHelp != null)
             _iconBtn(Icons.help_outline_rounded, 'Walkthrough', onHelp!),
           _iconBtn(Icons.refresh_rounded, 'Refresh', onRefresh),

@@ -51,7 +51,7 @@ class ServerWindowFrame extends StatelessWidget {
           );
         },
         child: GestureDetector(
-          onTapDown: (_) => manager.focus(window.id),
+          onTapDown: (_) => manager.focus(window.wid),
           behavior: HitTestBehavior.deferToChild,
           child: DecoratedBox(
           decoration: BoxDecoration(
@@ -95,9 +95,9 @@ class ServerWindowFrame extends StatelessWidget {
   Widget _titleBar(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPanStart: (_) => manager.focus(window.id),
-      onPanUpdate: (d) => manager.moveBy(window.id, d.delta),
-      onDoubleTap: () => manager.toggleMaximize(window.id),
+      onPanStart: (_) => manager.focus(window.wid),
+      onPanUpdate: (d) => manager.moveBy(window.wid, d.delta),
+      onDoubleTap: () => manager.toggleMaximize(window.wid),
       child: Container(
         height: 40,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -114,13 +114,13 @@ class ServerWindowFrame extends StatelessWidget {
             _TrafficLight(
               color: const Color(0xFFFF5F57),
               glyph: Icons.close,
-              onTap: () => manager.close(window.id),
+              onTap: () => manager.close(window.wid),
             ),
             const SizedBox(width: 8),
             _TrafficLight(
               color: const Color(0xFFFEBC2E),
               glyph: Icons.remove,
-              onTap: () => manager.toggleMinimize(window.id),
+              onTap: () => manager.toggleMinimize(window.wid),
             ),
             const SizedBox(width: 8),
             _TrafficLight(
@@ -128,7 +128,7 @@ class ServerWindowFrame extends StatelessWidget {
               glyph: window.maximized
                   ? Icons.fullscreen_exit
                   : Icons.fullscreen,
-              onTap: () => manager.toggleMaximize(window.id),
+              onTap: () => manager.toggleMaximize(window.wid),
             ),
             Expanded(
               child: Row(
@@ -160,8 +160,8 @@ class ServerWindowFrame extends StatelessWidget {
       bottom: 0,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onPanStart: (_) => manager.focus(window.id),
-        onPanUpdate: (d) => manager.resizeBy(window.id, d.delta),
+        onPanStart: (_) => manager.focus(window.wid),
+        onPanUpdate: (d) => manager.resizeBy(window.wid, d.delta),
         child: MouseRegion(
           cursor: SystemMouseCursors.resizeDownRight,
           child: SizedBox(

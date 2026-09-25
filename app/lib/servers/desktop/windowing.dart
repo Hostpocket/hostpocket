@@ -27,6 +27,7 @@ class ServerApp {
     this.defaultSize = const Size(720, 520),
     this.minSize = const Size(420, 320),
     this.showInDock = true,
+    this.allowMultiple = false,
   });
 
   final String id;
@@ -48,16 +49,24 @@ class ServerApp {
   final Size defaultSize;
   final Size minSize;
   final bool showInDock;
+
+  /// When true, each launch opens a NEW window (e.g. multiple terminals);
+  /// otherwise launching focuses the existing single instance.
+  final bool allowMultiple;
 }
 
 /// One open window on the desktop. Mutable by design — dragged/resized live.
 class DesktopWindow {
   DesktopWindow({
+    required this.wid,
     required this.app,
     required this.rect,
     required this.z,
   });
 
+  /// Unique per open window (an app can have several) — the identity used for
+  /// focus/move/close. [app.id] is the app type; [wid] is this instance.
+  final String wid;
   final ServerApp app;
   Rect rect;
   int z;
@@ -74,6 +83,7 @@ class DesktopWindowManager extends ChangeNotifier {
   final List<DesktopWindow> _windows = [];
   int _topZ = 0;
   int _cascade = 0;
+  int _seq = 0;
 
   /// The desktop's usable size, kept up to date by the shell's LayoutBuilder so
   /// open/move/resize don't each need it passed in. A sane default covers the
@@ -101,14 +111,17 @@ class DesktopWindowManager extends ChangeNotifier {
 
   bool isOpen(String appId) => _windows.any((w) => w.id == appId);
 
-  /// Open an app, or focus/unminimize it if already open (single-instance,
-  /// like ServerUI's dock). Positions the initial cascade within [viewport].
+  /// Open an app. Single-instance apps focus/unminimize the existing window;
+  /// [ServerApp.allowMultiple] apps (e.g. Terminal) open a fresh window each
+  /// time. Positions the initial cascade within [viewport].
   void open(ServerApp app) {
-    final existing = _byId(app.id);
-    if (existing != null) {
-      existing.minimized = false;
-      _raise(existing);
-      return;
+    if (!app.allowMultiple) {
+      final existing = _byAppId(app.id);
+      if (existing != null) {
+        existing.minimized = false;
+        _raise(existing);
+        return;
+      }
     }
     final size = Size(
       app.defaultSize.width.clamp(app.minSize.width, viewport.width - 40),
@@ -121,6 +134,7 @@ class DesktopWindowManager extends ChangeNotifier {
     final top = (52 + step).clamp(32.0, (viewport.height - size.height - 8).clamp(32.0, double.infinity));
     _cascade++;
     final win = DesktopWindow(
+      wid: '${app.id}#${++_seq}',
       app: app,
       rect: Rect.fromLTWH(left.toDouble(), top.toDouble(), size.width, size.height),
       z: ++_topZ,
@@ -129,20 +143,20 @@ class DesktopWindowManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  void close(String appId) {
-    _windows.removeWhere((w) => w.id == appId);
+  void close(String wid) {
+    _windows.removeWhere((w) => w.wid == wid);
     notifyListeners();
   }
 
-  void focus(String appId) {
-    final w = _byId(appId);
+  void focus(String wid) {
+    final w = _byWid(wid);
     if (w == null) return;
     w.minimized = false;
     _raise(w);
   }
 
-  void toggleMinimize(String appId) {
-    final w = _byId(appId);
+  void toggleMinimize(String wid) {
+    final w = _byWid(wid);
     if (w == null) return;
     w.minimized = !w.minimized;
     if (!w.minimized) _raise(w);
@@ -150,8 +164,8 @@ class DesktopWindowManager extends ChangeNotifier {
   }
 
   /// Drag the window by [delta], keeping the title bar reachable on-screen.
-  void moveBy(String appId, Offset delta) {
-    final w = _byId(appId);
+  void moveBy(String wid, Offset delta) {
+    final w = _byWid(wid);
     if (w == null) return;
     var left = w.rect.left + delta.dx;
     var top = w.rect.top + delta.dy;
@@ -163,8 +177,8 @@ class DesktopWindowManager extends ChangeNotifier {
   }
 
   /// Resize from the bottom-right corner by [delta], honoring the min size.
-  void resizeBy(String appId, Offset delta) {
-    final w = _byId(appId);
+  void resizeBy(String wid, Offset delta) {
+    final w = _byWid(wid);
     if (w == null) return;
     final width = (w.rect.width + delta.dx).clamp(w.app.minSize.width, 4000.0);
     final height = (w.rect.height + delta.dy).clamp(w.app.minSize.height, 3000.0);
@@ -174,8 +188,8 @@ class DesktopWindowManager extends ChangeNotifier {
   }
 
   /// Green traffic-light: toggle full-viewport (with a small inset) vs restore.
-  void toggleMaximize(String appId) {
-    final w = _byId(appId);
+  void toggleMaximize(String wid) {
+    final w = _byWid(wid);
     if (w == null) return;
     if (w.maximized) {
       w.rect = w.restoreRect!;
@@ -192,9 +206,17 @@ class DesktopWindowManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  DesktopWindow? _byId(String id) {
+  DesktopWindow? _byWid(String wid) {
     for (final w in _windows) {
-      if (w.id == id) return w;
+      if (w.wid == wid) return w;
+    }
+    return null;
+  }
+
+  /// First window of an app type (single-instance dedupe / open indicator).
+  DesktopWindow? _byAppId(String appId) {
+    for (final w in _windows) {
+      if (w.id == appId) return w;
     }
     return null;
   }

@@ -78,10 +78,6 @@ jobs:
           files: |
             tether-windows.zip
             tether-windows-setup.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tether-windows
-          path: tether-windows.zip
 
   macos:
     runs-on: macos-latest
@@ -126,10 +122,6 @@ jobs:
           files: |
             tether-macos.zip
             tether-macos.dmg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tether-macos
-          path: tether-macos.zip
       # Publish the Sparkle appcast so installed apps auto-update. Needs the
       # EdDSA private key (matching SUPublicEDKey in Info.plist) as a secret,
       # and a token that can push to tether-releases. Skips if not present.
@@ -183,10 +175,6 @@ jobs:
           repository: ggaryaman12/tether-releases
           token: ${{ secrets.RELEASES_TOKEN }}
           files: tether-android.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tether-android
-          path: tether-android.apk
 
   # Linux desktop. Heavier native deps (GTK, WebKitGTK for the Code webview,
   # libsecret for keychain, webrtc). Wired here; validate with a real CI run —
@@ -225,7 +213,3 @@ jobs:
           repository: ggaryaman12/tether-releases
           token: ${{ secrets.RELEASES_TOKEN }}
           files: tether-linux.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tether-linux
-          path: tether-linux.tar.gz

@@ -12,6 +12,14 @@ import 'models/server_profile.dart';
 import 'models/server_store.dart';
 import 'server_form.dart';
 import 'server_session.dart';
+import 'access/access_screen.dart';
+import 'alerts/alerts.dart';
+import 'alerts/alerts_screen.dart';
+import 'fleet/fleet_screen.dart';
+import 'fleet/metrics_history.dart';
+import 'ops/ops_audit.dart';
+import 'ops/ops_center.dart';
+import 'ops/ops_settings.dart';
 import 'ssh/ssh_auth.dart';
 import 'ssh/ssh_connection.dart';
 
@@ -38,6 +46,10 @@ class _ServersHomeState extends State<ServersHome> {
   }
 
   Future<void> _boot() async {
+    OpsSettings.instance.load();
+    OpsAudit.instance.load();
+    AlertEngine.instance.load();
+    MetricsHistory.instance.load();
     await _store.load();
     // First run: seed the docs box so there's something to connect to.
     if (_store.isEmpty) {
@@ -84,6 +96,30 @@ class _ServersHomeState extends State<ServersHome> {
   Future<void> _connect(ServerProfile p) async {
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ServerSession(profile: p, store: _store),
+    ));
+  }
+
+  void _openFleet() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => FleetScreen(store: _store),
+    ));
+  }
+
+  void _openOpsCenter() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => const OpsCenterScreen(),
+    ));
+  }
+
+  void _openAccess() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => AccessScreen(store: _store),
+    ));
+  }
+
+  void _openAlerts() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => const AlertsScreen(),
     ));
   }
 
@@ -332,10 +368,59 @@ class _ServersHomeState extends State<ServersHome> {
             Text('TETHER · SERVERS', style: T.label),
             const Spacer(),
             TextButton.icon(
+              onPressed: _openFleet,
+              icon: const Icon(Icons.monitor_heart_rounded,
+                  size: 16, color: T.signal),
+              label: Text('Monitor',
+                  style: T.body.copyWith(fontSize: 12, color: T.signal)),
+            ),
+            const SizedBox(width: 4),
+            TextButton.icon(
+              onPressed: _openAccess,
+              icon: const Icon(Icons.key_rounded, size: 16, color: T.inkDim),
+              label: Text('Access',
+                  style: T.body.copyWith(fontSize: 12, color: T.inkDim)),
+            ),
+            AnimatedBuilder(
+              animation: AlertEngine.instance,
+              builder: (_, __) {
+                final n = AlertEngine.instance.unread;
+                return IconButton(
+                  tooltip: 'Alerts',
+                  onPressed: _openAlerts,
+                  icon: Badge(
+                    isLabelVisible: n > 0,
+                    label: Text('$n'),
+                    backgroundColor: T.danger,
+                    child: Icon(Icons.notifications_none_rounded,
+                        size: 18,
+                        color: n > 0 ? T.danger : T.inkDim),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(width: 4),
+            TextButton.icon(
               onPressed: _importSshConfig,
               icon: const Icon(Icons.download_rounded, size: 16, color: T.inkDim),
-              label: Text('Import from SSH config',
+              label: Text('Import',
                   style: T.body.copyWith(fontSize: 12, color: T.inkDim)),
+            ),
+            AnimatedBuilder(
+              animation: OpsSettings.instance,
+              builder: (_, __) => IconButton(
+                tooltip: OpsSettings.instance.readOnly
+                    ? 'Audit & Safety — read-only ON'
+                    : 'Audit & Safety',
+                icon: Icon(
+                  OpsSettings.instance.readOnly
+                      ? Icons.lock_rounded
+                      : Icons.shield_outlined,
+                  size: 18,
+                  color: OpsSettings.instance.readOnly ? T.signal : T.inkDim,
+                ),
+                onPressed: _openOpsCenter,
+              ),
             ),
           ]),
           const SizedBox(height: 14),

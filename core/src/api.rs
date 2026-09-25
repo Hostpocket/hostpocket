@@ -235,7 +235,7 @@ mod imp {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[frb(ignore)]
 mod imp {
-    //! Non-host platforms (iOS/Android/Linux dev containers): injection is a no-op error.
+    // Non-host platforms (iOS/Android/Linux dev containers): injection is a no-op error.
     pub fn pointer_move(_: f64, _: f64, _: i32, _: i32, _: i32, _: i32) -> Result<(), String> {
         Err("input injection unsupported on this platform".into())
     }

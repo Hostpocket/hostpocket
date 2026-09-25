@@ -113,9 +113,19 @@ class _DesktopShellState extends State<DesktopShell> {
             safety: a.safety,
           ),
         const WalkthroughStep(
+          title: 'Power tips',
+          body:
+              '⌘⇧P opens the command palette. In a Terminal, ⌘K clears it — and you can open several Terminals or Logs at once from the dock. Snippets saves the commands you run often.',
+        ),
+        const WalkthroughStep(
+          title: 'Fleet, access & safety',
+          body:
+              'Back on "All servers": Monitor watches many boxes live (tap one for full htop), Access grants/revokes SSH by pubkey, Alerts notify on thresholds, and Audit & Safety holds the change log + a read-only switch.',
+        ),
+        const WalkthroughStep(
           title: 'You\'re set',
           body:
-              'Green = read-only, amber = changes the server. Tap the ? in the top bar to replay this anytime.',
+              'Green = read-only, amber = changes the server, and every change is audited. Tap the ? in the top bar to replay this anytime.',
         ),
       ];
 
@@ -201,9 +211,12 @@ class _DesktopShellState extends State<DesktopShell> {
   Widget build(BuildContext context) {
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _openPalette,
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+        // Command palette on ⌘⇧P / Ctrl+⇧P (VS Code style) — ⌘K is left free
+        // for the terminal's clear-scrollback, matching the OS standard.
+        const SingleActivator(LogicalKeyboardKey.keyP, meta: true, shift: true):
             _openPalette,
+        const SingleActivator(LogicalKeyboardKey.keyP,
+            control: true, shift: true): _openPalette,
         // Shift so it never clobbers a normal paste inside the terminal.
         const SingleActivator(LogicalKeyboardKey.keyV, meta: true, shift: true):
             _pasteToTmp,
@@ -298,7 +311,7 @@ class _DesktopShellState extends State<DesktopShell> {
           children: [
             for (final w in wins)
               ServerWindowFrame(
-                key: ValueKey(w.id),
+                key: ValueKey(w.wid),
                 window: w,
                 manager: widget.windows,
                 focused: focused?.id == w.id,
