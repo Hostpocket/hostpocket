@@ -188,6 +188,92 @@ class ServerStore extends ChangeNotifier {
     return found;
   }
 
+  /// Parse `~/.ssh/known_hosts` and return importable hosts not already
+  /// present. Many people never create a `~/.ssh/config` (they just run
+  /// `ssh user@host`), so known_hosts is where their servers actually live.
+  /// Hashed entries (HashKnownHosts `|1|...`) can't be reversed and are
+  /// skipped. known_hosts carries no username, so default to the local login
+  /// name — exactly what a bare `ssh <host>` would use.
+  Future<List<ServerProfile>> discoverFromKnownHosts() async {
+    final home = _homeDir();
+    if (home == null) return const [];
+    final defaultUser = _loginName();
+    final found = <ServerProfile>[];
+    final seen = <String>{};
+    for (final name in const ['known_hosts', 'known_hosts2']) {
+      final file = File('$home/.ssh/$name');
+      if (!await file.exists()) continue;
+      List<String> lines;
+      try {
+        lines = await file.readAsLines();
+      } catch (_) {
+        continue;
+      }
+      for (final raw in lines) {
+        final line = raw.trim();
+        // Skip blanks, comments, hashed (|1|…) and @marker (cert/revoked) lines.
+        if (line.isEmpty ||
+            line.startsWith('#') ||
+            line.startsWith('|') ||
+            line.startsWith('@')) {
+          continue;
+        }
+        final firstField = line.split(RegExp(r'\s+')).first;
+        for (final token in firstField.split(',')) {
+          final parsed = _parseHostToken(token);
+          if (parsed == null) continue;
+          final host = parsed.$1;
+          final port = parsed.$2;
+          if (host.isEmpty || host.contains('*') || host.contains('?')) {
+            continue;
+          }
+          final key = '$host:$port';
+          if (!seen.add(key)) continue;
+          if (_profiles.any((p) => p.host == host && p.port == port)) continue;
+          found.add(ServerProfile(
+            id: _uuid.v4(),
+            label: host,
+            host: host,
+            username: defaultUser,
+            port: port,
+            authMode: ServerAuthMode.defaultKeys,
+          ));
+        }
+      }
+    }
+    return found;
+  }
+
+  /// All importable hosts from the user's SSH setup: `~/.ssh/config` first
+  /// (richest — aliases + users), then anything in `known_hosts` not already
+  /// covered. Deduped by host:port.
+  Future<List<ServerProfile>> discoverImportableHosts() async {
+    final fromConfig = await discoverFromSshConfig();
+    final merged = <ServerProfile>[...fromConfig];
+    final seen = <String>{for (final p in fromConfig) '${p.host}:${p.port}'};
+    for (final p in await discoverFromKnownHosts()) {
+      if (seen.add('${p.host}:${p.port}')) merged.add(p);
+    }
+    return merged;
+  }
+
+  /// Parse a known_hosts host token: plain `host`, or `[host]:port` for a
+  /// non-standard port. Returns (host, port) or null when unusable.
+  static (String, int)? _parseHostToken(String token) {
+    final t = token.trim();
+    if (t.isEmpty) return null;
+    final m = RegExp(r'^\[(.+)\]:(\d+)$').firstMatch(t);
+    if (m != null) return (m.group(1)!, int.tryParse(m.group(2)!) ?? 22);
+    return (t, 22);
+  }
+
+  /// Local login name — the default SSH user when none is specified.
+  static String _loginName() {
+    final env = Platform.environment;
+    final u = env['USER'] ?? env['LOGNAME'] ?? env['USERNAME'];
+    return (u == null || u.trim().isEmpty) ? 'root' : u.trim();
+  }
+
   static String _expand(String path, String home) =>
       path.startsWith('~') ? path.replaceFirst('~', home) : path;
 

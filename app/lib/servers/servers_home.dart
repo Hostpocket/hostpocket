@@ -1,7 +1,7 @@
 // Servers module — the "Your Servers" picker: the entry screen for the Servers
 // experience. Lists saved servers as cards (connect / test / edit / delete),
-// an add tile, and seeds the docs box on first run. Tapping Connect pushes a
-// ServerSession. This is the widget host_home.dart routes to.
+// an add tile, and an Import button (pull hosts from ~/.ssh). Tapping Connect
+// pushes a ServerSession. This is the widget host_home.dart routes to.
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,38 +51,30 @@ class _ServersHomeState extends State<ServersHome> {
     AlertEngine.instance.load();
     MetricsHistory.instance.load();
     await _store.load();
-    // First run: seed the docs box so there's something to connect to.
-    if (_store.isEmpty) {
-      await _store.add(
-        label: 'docs box',
-        host: '16.16.57.247',
-        username: 'aryaman.gupta',
-        wallpaper: 'aurora',
-        color: 0xFF62E88B,
-        codeServerUrl: 'https://yelo-llama.yelo.solutions/code',
-      );
-    } else {
-      await _backfill();
-    }
+    // No seeding: new installs start empty (the picker shows an Add tile and
+    // an Import button). Clean up the hardcoded demo server that early builds
+    // seeded on first run, so it doesn't linger on existing installs.
+    await _removeSeededDemoServer();
     if (mounted) setState(() {});
   }
 
-  /// One-time migration: profiles created before a field existed (e.g. the
-  /// docs box before codeServerUrl) get sensible defaults filled in, without
-  /// touching servers the user has since customized. Runs once per install.
-  Future<void> _backfill() async {
+  /// One-time cleanup: builds up to v0.17.4 seeded a hardcoded demo server on
+  /// first run (a specific internal box). Remove it from existing installs,
+  /// matched by its exact seeded signature (host + its code-server URL) so a
+  /// server the user created themselves is never touched. Runs once.
+  Future<void> _removeSeededDemoServer() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('tether.servers.backfill.v1') ?? false) return;
-      await prefs.setBool('tether.servers.backfill.v1', true);
+      if (prefs.getBool('tether.servers.unseed.v1') ?? false) return;
+      await prefs.setBool('tether.servers.unseed.v1', true);
     } catch (_) {
       return;
     }
+    const seededHost = '16.16.57.247';
+    const seededCode = 'https://yelo-llama.yelo.solutions/code';
     for (final p in _store.profiles) {
-      if (p.host == '16.16.57.247' &&
-          (p.codeServerUrl == null || p.codeServerUrl!.isEmpty)) {
-        await _store.update(
-            p.copyWith(codeServerUrl: 'https://yelo-llama.yelo.solutions/code'));
+      if (p.host == seededHost && p.codeServerUrl == seededCode) {
+        await _store.remove(p.id);
       }
     }
   }
@@ -250,12 +242,13 @@ class _ServersHomeState extends State<ServersHome> {
     );
   }
 
-  /// Termius/OpenSSH migration: pull hosts straight from ~/.ssh/config.
+  /// Termius/OpenSSH migration: pull hosts from ~/.ssh — both `config`
+  /// (aliases + users) and `known_hosts` (everywhere you've `ssh`'d).
   Future<void> _importSshConfig() async {
-    final found = await _store.discoverFromSshConfig();
+    final found = await _store.discoverImportableHosts();
     if (!mounted) return;
     if (found.isEmpty) {
-      _toast('No new hosts found in ~/.ssh/config');
+      _toast('No new hosts found in ~/.ssh (config or known_hosts)');
       return;
     }
     final selected = <ServerProfile>{...found};
@@ -271,7 +264,9 @@ class _ServersHomeState extends State<ServersHome> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Found in ~/.ssh/config — pick which to add.', style: T.body),
+                Text('Found in ~/.ssh (config + known_hosts) — pick which to '
+                    'add. You can set the login user after importing.',
+                    style: T.body),
                 const SizedBox(height: 8),
                 Flexible(
                   child: ListView(

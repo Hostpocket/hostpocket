@@ -214,3 +214,33 @@ jobs:
           repository: ggaryaman12/tether-releases
           token: ${{ secrets.RELEASES_TOKEN }}
           files: tether-linux.tar.gz
+
+  # Web remote-control client — the PWA at web-gold-three-59.vercel.app.
+  # SHIPS ON EVERY RELEASE so the browser client never drifts from the host's
+  # pairing/signaling protocol. A stale web build silently breaks "scan QR →
+  # connect" (host sees no peer), which is exactly what happened pre-0.17.5
+  # when the web app sat at 0.15.3 for weeks. Build always (a broken web build
+  # fails the release); deploy to Vercel when VERCEL_TOKEN is configured.
+  web:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      # Non-secret project linkage for the "web" project (web-gold-three-59).
+      VERCEL_ORG_ID: team_cP7mpiyqbHsgKZnVQ7QhTON2
+      VERCEL_PROJECT_ID: prj_aDdM3fDzrP0ZufLE0jOdiNgIbbLn
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build Flutter web
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
+      - name: Deploy to Vercel (production → web-gold-three-59)
+        if: startsWith(github.ref, 'refs/tags/') && env.VERCEL_TOKEN != ''
+        run: |
+          npm i -g vercel@latest
+          vercel deploy app/build/web --prod --yes --token="$VERCEL_TOKEN"
