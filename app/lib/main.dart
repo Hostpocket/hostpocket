@@ -35,11 +35,20 @@ Future<Uri> resolveSignalingUrl() async {
       (saved != null && saved.trim().isNotEmpty) ? saved.trim() : defaultSignalingUrl);
 }
 
-/// Web is always a remote (browser can't host); native desktop can host.
+/// Only macOS/Windows can be a *host* (screen capture + input injection).
 bool get isHostPlatform =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.windows);
+
+/// All desktop shells — including Linux — get the two-door hub so they can
+/// reach the Servers cockpit (pure-SSH, works everywhere). Linux can't host,
+/// so its first door is a remote client instead of the screen-share host.
+bool get isDesktop =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -148,9 +157,12 @@ class _RootState extends State<_Root> {
       true => isHostPlatform
           ? host.hostOnboarding(_hostEngine, _finishOnboarding)
           : host.remoteOnboarding(_finishOnboarding),
-      false => isHostPlatform
+      false => isDesktop
           ? TetherHub(
-              openScreen: () => host.hostHome(_hostEngine!),
+              hostMode: isHostPlatform,
+              openScreen: isHostPlatform
+                  ? () => host.hostHome(_hostEngine!)
+                  : () => ConnectPage(signalingUrl: _signaling!),
               openServers: () => const ServersHome(),
             )
           : ConnectPage(signalingUrl: _signaling!),

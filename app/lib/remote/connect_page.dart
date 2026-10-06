@@ -284,6 +284,14 @@ class _ConnectPageState extends State<ConnectPage> {
     }
   }
 
+  /// QR scanning uses the device camera (mobile_scanner), which only ships a
+  /// mobile implementation. On desktop (incl. Linux) and web there's no camera,
+  /// so the scan button is hidden and the Computer ID is typed instead.
+  bool get _cameraScanSupported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   /// Scan the host's pairing QR: fills the Computer ID (and signaling server
   /// when the QR carries one). Password stays manual — it's the secret; the
   /// QR only saves typing the public bits.
@@ -490,12 +498,14 @@ class _ConnectPageState extends State<ConnectPage> {
                   decoration: InputDecoration(
                     labelText: 'Computer ID',
                     hintText: 'THR-XXXX-XXXX',
-                    suffixIcon: IconButton(
-                      tooltip: 'Scan QR on your computer',
-                      icon: const Icon(Icons.qr_code_scanner_rounded,
-                          color: T.inkDim),
-                      onPressed: _scanQr,
-                    ),
+                    suffixIcon: _cameraScanSupported
+                        ? IconButton(
+                            tooltip: 'Scan QR on your computer',
+                            icon: const Icon(Icons.qr_code_scanner_rounded,
+                                color: T.inkDim),
+                            onPressed: _scanQr,
+                          )
+                        : null,
                   ),
                 ),
                 const SizedBox(height: 14),

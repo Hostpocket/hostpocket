@@ -143,9 +143,6 @@ class ServerStore extends ChangeNotifier {
       final a = alias;
       if (a == null || a.contains('*') || a.contains('?')) return;
       final host = hostName ?? a;
-      final existing = _profiles.any(
-          (p) => p.host == host && p.username == (user ?? p.username));
-      if (existing) return;
       final idf = identity;
       found.add(ServerProfile(
         id: _uuid.v4(),
@@ -197,7 +194,7 @@ class ServerStore extends ChangeNotifier {
   Future<List<ServerProfile>> discoverFromKnownHosts() async {
     final home = _homeDir();
     if (home == null) return const [];
-    final defaultUser = _loginName();
+    final userByHost = await _inferHostUsers();
     final found = <ServerProfile>[];
     final seen = <String>{};
     for (final name in const ['known_hosts', 'known_hosts2']) {
@@ -229,12 +226,11 @@ class ServerStore extends ChangeNotifier {
           }
           final key = '$host:$port';
           if (!seen.add(key)) continue;
-          if (_profiles.any((p) => p.host == host && p.port == port)) continue;
           found.add(ServerProfile(
             id: _uuid.v4(),
             label: host,
             host: host,
-            username: defaultUser,
+            username: userByHost[host] ?? _loginName(),
             port: port,
             authMode: ServerAuthMode.defaultKeys,
           ));
@@ -255,6 +251,40 @@ class ServerStore extends ChangeNotifier {
       if (seen.add('${p.host}:${p.port}')) merged.add(p);
     }
     return merged;
+  }
+
+  /// Best-guess login user per host from local, non-secret sources: your
+  /// existing saved servers (authoritative) and your shell history (`ssh
+  /// user@host`, scp, rsync — most recent wins). known_hosts has no username,
+  /// so this is what lets Import pre-fill the right user per server instead of
+  /// a blanket default. Never leaves the machine.
+  Future<Map<String, String>> _inferHostUsers() async {
+    final map = <String, String>{};
+    final home = _homeDir();
+    if (home != null) {
+      final re = RegExp(
+          r'\b(?:ssh|scp|rsync|sftp)\b[^|&;>]*?([A-Za-z0-9._-]+)@([A-Za-z0-9._-]+)');
+      for (final name in const ['.zsh_history', '.bash_history', '.sh_history']) {
+        final f = File('$home/$name');
+        if (!await f.exists()) continue;
+        List<String> lines;
+        try {
+          lines = await f.readAsLines();
+        } catch (_) {
+          continue;
+        }
+        for (final line in lines) {
+          for (final m in re.allMatches(line)) {
+            map[m.group(2)!] = m.group(1)!; // later line = more recent, wins
+          }
+        }
+      }
+    }
+    // Existing saved servers are authoritative — the user already set these.
+    for (final p in _profiles) {
+      map[p.host] = p.username;
+    }
+    return map;
   }
 
   /// Parse a known_hosts host token: plain `host`, or `[host]:port` for a

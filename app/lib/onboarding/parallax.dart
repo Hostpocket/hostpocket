@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
@@ -9,13 +11,22 @@ import 'package:sensors_plus/sensors_plus.dart';
 /// the screen" feel. Honors reduced motion by pinning to zero.
 class ParallaxController extends ChangeNotifier {
   ParallaxController({required this.enabled}) {
-    if (enabled) _listen();
+    if (enabled && _gyroSupported) _listen();
   }
 
   final bool enabled;
   Offset _target = Offset.zero;
   Offset offset = Offset.zero;
   StreamSubscription? _gyroSub;
+
+  /// The gyroscope exists only on mobile. On desktop (incl. Linux) and web,
+  /// sensors_plus has no implementation and calling it throws a noisy
+  /// MissingPluginException — so skip it entirely and let pointer hover drive
+  /// the parallax instead.
+  static bool get _gyroSupported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   void _listen() {
     _gyroSub = gyroscopeEventStream().listen((e) {

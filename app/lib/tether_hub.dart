@@ -20,9 +20,15 @@ class TetherHub extends StatelessWidget {
     super.key,
     required this.openScreen,
     required this.openServers,
+    this.hostMode = true,
   });
 
-  /// Returns the existing host-home widget (phone remote / screen control).
+  /// Host platforms (macOS/Windows): the first door opens the host home (be
+  /// controlled from your phone). Non-host desktop (Linux): it opens the remote
+  /// client (control one of your machines from here).
+  final bool hostMode;
+
+  /// Returns the host-home widget (hostMode) or the remote connect page.
   final Widget Function() openScreen;
 
   /// Returns the Servers picker.
@@ -61,10 +67,13 @@ class TetherHub extends StatelessWidget {
                   child: LayoutBuilder(builder: (context, c) {
                     final wide = c.maxWidth > 720;
                     final screen = _HubDoor(
-                      title: 'Screen',
-                      tagline: 'Control this machine from your phone — live '
-                          'screen, terminal and control center.',
-                      cta: 'Open remote',
+                      title: hostMode ? 'Screen' : 'Remote',
+                      tagline: hostMode
+                          ? 'Control this machine from your phone — live '
+                              'screen, terminal and control center.'
+                          : 'Connect to one of your machines — live screen, '
+                              'terminal and control center, from here.',
+                      cta: hostMode ? 'Open remote' : 'Connect',
                       accent: const Color(0xFF5B8CFF),
                       motif: _HubMotif.screen,
                       onTap: () => _push(context, openScreen, floatingBack: true),

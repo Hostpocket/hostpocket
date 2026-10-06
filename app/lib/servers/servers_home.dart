@@ -243,47 +243,58 @@ class _ServersHomeState extends State<ServersHome> {
   }
 
   /// Termius/OpenSSH migration: pull hosts from ~/.ssh — both `config`
-  /// (aliases + users) and `known_hosts` (everywhere you've `ssh`'d).
+  /// (aliases + users) and `known_hosts` (everywhere you've `ssh`'d). Every row
+  /// has an inline, editable login user (guessed from your shell history), and
+  /// hosts already in the picker are shown but unticked so you can see what's
+  /// new vs already here.
   Future<void> _importSshConfig() async {
     final found = await _store.discoverImportableHosts();
     if (!mounted) return;
     if (found.isEmpty) {
-      _toast('No new hosts found in ~/.ssh (config or known_hosts)');
+      _toast('No hosts found in ~/.ssh (config or known_hosts)');
       return;
     }
-    final selected = <ServerProfile>{...found};
+    bool isSaved(ServerProfile f) =>
+        _store.profiles.any((p) => p.host == f.host && p.port == f.port);
+    final userCtl = {
+      for (final f in found) f.id: TextEditingController(text: f.username)
+    };
+    final selected = <String>{for (final f in found) if (!isSaved(f)) f.id};
+    final newCount = found.where((f) => !isSaved(f)).length;
+    final dupCount = found.length - newCount;
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setInner) => AlertDialog(
           backgroundColor: T.surfaceRaised,
-          title: Text('Import ${found.length} host${found.length == 1 ? "" : "s"}'),
+          title: const Text('Import servers'),
           content: SizedBox(
-            width: 440,
+            width: 480,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Found in ~/.ssh (config + known_hosts) — pick which to '
-                    'add. You can set the login user after importing.',
-                    style: T.body),
-                const SizedBox(height: 8),
+                Text(
+                    '$newCount new'
+                    '${dupCount > 0 ? ', $dupCount already added' : ''}'
+                    ' · from ~/.ssh (config + known_hosts). The login user is '
+                    'guessed from your history — fix any that are wrong.',
+                    style: T.body.copyWith(fontSize: 13)),
+                const SizedBox(height: 12),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
                     children: [
-                      for (final p in found)
-                        CheckboxListTile(
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          activeColor: T.signal,
-                          value: selected.contains(p),
-                          onChanged: (v) => setInner(() =>
-                              v == true ? selected.add(p) : selected.remove(p)),
-                          title: Text(p.label,
-                              style: T.bodyInk.copyWith(fontSize: 14)),
-                          subtitle: Text(p.target,
-                              style: T.body.copyWith(fontSize: 12)),
+                      for (final f in found)
+                        _ImportRow(
+                          host: f.host,
+                          port: f.port,
+                          saved: isSaved(f),
+                          selected: selected.contains(f.id),
+                          userCtl: userCtl[f.id]!,
+                          onToggle: (v) => setInner(() =>
+                              v ? selected.add(f.id) : selected.remove(f.id)),
                         ),
                     ],
                   ),
@@ -302,11 +313,25 @@ class _ServersHomeState extends State<ServersHome> {
         ),
       ),
     );
-    if (ok != true || selected.isEmpty) return;
-    await _store.importProfiles(selected.toList());
-    if (mounted) {
-      setState(() {});
-      _toast('Imported ${selected.length} host${selected.length == 1 ? "" : "s"}');
+
+    if (ok == true) {
+      final toAdd = <ServerProfile>[];
+      for (final f in found) {
+        if (!selected.contains(f.id)) continue;
+        final u = userCtl[f.id]!.text.trim();
+        toAdd.add(f.copyWith(username: u.isEmpty ? f.username : u));
+      }
+      if (toAdd.isNotEmpty) {
+        await _store.importProfiles(toAdd);
+        if (mounted) {
+          setState(() {});
+          _toast(
+              'Imported ${toAdd.length} server${toAdd.length == 1 ? "" : "s"}');
+        }
+      }
+    }
+    for (final c in userCtl.values) {
+      c.dispose();
     }
   }
 
@@ -604,6 +629,92 @@ class _CardShell extends StatelessWidget {
         onTap: onTap,
         padding: const EdgeInsets.all(18),
         child: child,
+      ),
+    );
+  }
+}
+
+
+/// One editable row in the SSH import sheet: a checkbox, the host:port, an
+/// "already added" chip for hosts already in the picker, and an inline,
+/// editable login-user field (pre-filled with a guess from your shell history).
+class _ImportRow extends StatelessWidget {
+  const _ImportRow({
+    required this.host,
+    required this.port,
+    required this.saved,
+    required this.selected,
+    required this.userCtl,
+    required this.onToggle,
+  });
+
+  final String host;
+  final int port;
+  final bool saved;
+  final bool selected;
+  final TextEditingController userCtl;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final endpoint = port == 22 ? host : '$host:$port';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 34,
+            child: Checkbox(
+              value: selected,
+              activeColor: T.signal,
+              onChanged: (v) => onToggle(v ?? false),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(endpoint,
+                        style: T.bodyInk.copyWith(fontSize: 13),
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  if (saved) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: T.inkFaint.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text('ALREADY ADDED',
+                          style:
+                              T.label.copyWith(fontSize: 8.5, letterSpacing: 0.6)),
+                    ),
+                  ],
+                ]),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 34,
+                  child: TextField(
+                    controller: userCtl,
+                    enabled: selected,
+                    style: T.mono.copyWith(fontSize: 12, letterSpacing: 0),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      prefixText: 'login user:  ',
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
