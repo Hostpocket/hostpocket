@@ -241,6 +241,13 @@ jobs:
           flutter build web --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
       - name: Deploy to Vercel (production → web-gold-three-59)
         if: startsWith(github.ref, 'refs/tags/') && env.VERCEL_TOKEN != ''
+        working-directory: app/build/web
         run: |
+          # Link this output dir to the "web" project the same way the local
+          # deploy does (env-var linking alone made the CLI prompt and hang).
+          mkdir -p .vercel
+          printf '{"projectId":"%s","orgId":"%s","projectName":"web"}' \
+            "$VERCEL_PROJECT_ID" "$VERCEL_ORG_ID" > .vercel/project.json
           npm i -g vercel@latest
-          vercel deploy app/build/web --prod --yes --token="$VERCEL_TOKEN"
+          # timeout guards against any interactive prompt hanging the job.
+          timeout 420 vercel deploy --prod --yes --token="$VERCEL_TOKEN" --archive=tgz
