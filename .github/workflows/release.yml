@@ -242,13 +242,21 @@ jobs:
       - name: Deploy to Vercel (production → web-gold-three-59)
         if: startsWith(github.ref, 'refs/tags/') && env.VERCEL_TOKEN != ''
         working-directory: app/build/web
+        # Non-fatal: the native app assets are what a release actually ships.
+        # The Vercel CLI has repeatedly hung on the runner; if it does, don't
+        # drag the whole release red — the web client is redeployed out-of-band.
+        continue-on-error: true
+        env:
+          VERCEL_TELEMETRY_DISABLED: "1"
         run: |
           # Link this output dir to the "web" project the same way the local
           # deploy does (env-var linking alone made the CLI prompt and hang).
           mkdir -p .vercel
           printf '{"projectId":"%s","orgId":"%s","projectName":"web"}' \
             "$VERCEL_PROJECT_ID" "$VERCEL_ORG_ID" > .vercel/project.json
-          npm i -g vercel@latest
+          # Pin to the CLI version verified working from the local machine;
+          # vercel@latest periodically ships prompts that hang in non-TTY CI.
+          npm i -g vercel@54.17.0
           # timeout guards against any interactive prompt hanging the job.
           # (no --archive: it made the CLI wait ~7min and hit the timeout.)
-          timeout 420 vercel deploy --prod --yes --token="$VERCEL_TOKEN"
+          timeout 300 vercel deploy --prod --yes --token="$VERCEL_TOKEN"
