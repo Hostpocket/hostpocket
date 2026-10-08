@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// The running app's version. Bump together with pubspec.yaml `version:` —
 /// release tags are `v<this>`.
-const kTetherVersion = '0.17.8';
+const kTetherVersion = '0.17.9';
 
 /// Where updates live.
 const kReleasesPage = 'https://github.com/ggaryaman12/tether-releases/releases/latest';

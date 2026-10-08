@@ -170,13 +170,16 @@ class KeyStore extends ChangeNotifier {
     String? source,
   }) async {
     final text = pem.trim();
-    if (!text.contains('PRIVATE KEY')) {
+    if (!text.contains('-----BEGIN') || !text.contains('PRIVATE KEY')) {
       throw const FormatException(
           'Not a private key — expected a PEM/OpenSSH private key (not a .pub).');
     }
-    final encrypted = SSHKeyPair.isEncryptedPem(text);
-    if (!encrypted) {
-      SSHKeyPair.fromPem(text); // validate; throws if malformed
+    bool encrypted = false;
+    try {
+      encrypted = SSHKeyPair.isEncryptedPem(text);
+      if (!encrypted) SSHKeyPair.fromPem(text); // validate unencrypted keys
+    } catch (_) {
+      throw const FormatException('Could not parse that key — invalid PEM.');
     }
     final key = SshKey(
       id: _uuid.v4(),
@@ -260,14 +263,25 @@ class KeyStore extends ChangeNotifier {
         } catch (_) {
           continue;
         }
-        if (!raw.contains('PRIVATE KEY')) continue;
+        // Must actually look like a PEM private key, not merely contain the
+        // words. isEncryptedPem throws on non-PEM text, so guard it and skip
+        // anything that isn't a parseable key rather than aborting the scan.
+        if (!raw.contains('-----BEGIN') || !raw.contains('PRIVATE KEY')) {
+          continue;
+        }
         if (!seen.add(e.path)) continue;
         if (existing.contains(name.toLowerCase())) continue;
+        bool enc;
+        try {
+          enc = SSHKeyPair.isEncryptedPem(raw);
+        } catch (_) {
+          continue;
+        }
         out.add(DiscoveredKey(
           path: e.path,
           label: name,
           type: _typeOf(raw),
-          encrypted: SSHKeyPair.isEncryptedPem(raw),
+          encrypted: enc,
         ));
       }
     }
