@@ -151,15 +151,23 @@ class _KeyVaultScreenState extends State<KeyVaultScreen> {
 
   Future<void> _scanImport() async {
     setState(() => _busy = true);
-    List<DiscoveredKey> found;
+    List<DiscoveredKey> found = const [];
+    Object? err;
     try {
       found = await _ks.scanCommonLocations();
+    } catch (e) {
+      err = e;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
+    if (err != null) {
+      _toast('Scan failed: $err');
+      return;
+    }
     if (found.isEmpty) {
-      _toast('No new keys found in ~/.ssh, ~/Downloads or ~/.aws');
+      _toast('No private keys found in ~/.ssh, ~/Downloads or ~/.aws — '
+          'use Add to paste one.');
       return;
     }
     final selected = <String>{...found.map((f) => f.path)};

@@ -245,9 +245,18 @@ class KeyStore extends ChangeNotifier {
             name == 'authorized_keys') {
           continue;
         }
+        // Only small, regular files. ~/.ssh is full of control-master SOCKETS
+        // (and agent pipes) that would hang or error on read — skip them.
+        try {
+          final st = await e.stat();
+          if (st.type != FileSystemEntityType.file) continue;
+          if (st.size <= 0 || st.size > 1024 * 1024) continue;
+        } catch (_) {
+          continue;
+        }
         String raw;
         try {
-          raw = await e.readAsString();
+          raw = await e.readAsString().timeout(const Duration(seconds: 2));
         } catch (_) {
           continue;
         }
