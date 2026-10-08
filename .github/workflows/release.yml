@@ -250,4 +250,5 @@ jobs:
             "$VERCEL_PROJECT_ID" "$VERCEL_ORG_ID" > .vercel/project.json
           npm i -g vercel@latest
           # timeout guards against any interactive prompt hanging the job.
-          timeout 420 vercel deploy --prod --yes --token="$VERCEL_TOKEN" --archive=tgz
+          # (no --archive: it made the CLI wait ~7min and hit the timeout.)
+          timeout 420 vercel deploy --prod --yes --token="$VERCEL_TOKEN"
