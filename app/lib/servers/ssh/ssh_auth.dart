@@ -11,6 +11,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../models/key_store.dart';
 import '../models/server_profile.dart';
 
 /// Per-profile secret vault backed by the OS keychain. Keys are namespaced by
@@ -105,6 +106,14 @@ class SshAuth {
         final id = await _loadKey(profile, path, secrets: secrets, prompt: prompt);
         return ResolvedAuth(identities: id);
 
+      case ServerAuthMode.vaultKey:
+        final keyId = profile.keyId;
+        if (keyId == null || keyId.isEmpty) {
+          throw const SshAuthNeeded('No key selected from the vault.');
+        }
+        return ResolvedAuth(
+            identities: await _loadVaultKey(keyId, prompt: prompt));
+
       case ServerAuthMode.defaultKeys:
         final home = Platform.environment['HOME'] ??
             Platform.environment['USERPROFILE'] ??
@@ -159,6 +168,39 @@ class SshAuth {
       // Wrong passphrase: drop the bad cached value so the next try re-prompts.
       await secrets.forget(profile.id);
       throw SshAuthNeeded('Wrong passphrase for $keyName.');
+    }
+  }
+
+  /// Load a key from the in-app vault (KeyStore): the PEM + passphrase live in
+  /// the keychain. Decrypts encrypted keys off the UI isolate and caches a
+  /// freshly entered passphrase back into the vault.
+  static Future<List<SSHKeyPair>> _loadVaultKey(
+    String keyId, {
+    SecretPrompt? prompt,
+  }) async {
+    final ks = KeyStore.instance;
+    final pem = await ks.rawPem(keyId);
+    if (pem == null || pem.isEmpty) {
+      throw const SshAuthNeeded('The selected vault key is missing.');
+    }
+    if (!SSHKeyPair.isEncryptedPem(pem)) {
+      return SSHKeyPair.fromPem(pem);
+    }
+    final label = ks.byId(keyId)?.label ?? 'key';
+    var phrase = await ks.passphrase(keyId);
+    if (phrase == null || phrase.isEmpty) {
+      phrase = await prompt?.call('Passphrase for $label', true);
+      if (phrase == null || phrase.isEmpty) {
+        throw SshAuthNeeded('Passphrase required for $label.');
+      }
+    }
+    try {
+      final keys = await compute(_decrypt, [pem, phrase]);
+      await ks.setPassphrase(keyId, phrase);
+      return keys;
+    } catch (_) {
+      await ks.forgetPassphrase(keyId);
+      throw SshAuthNeeded('Wrong passphrase for $label.');
     }
   }
 

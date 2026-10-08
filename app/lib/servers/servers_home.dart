@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ui/liquid_glass.dart';
 import '../ui/tether_style.dart';
+import 'keys/key_vault_screen.dart';
+import 'models/key_store.dart';
 import 'models/server_profile.dart';
 import 'models/server_store.dart';
 import 'server_form.dart';
@@ -50,6 +52,7 @@ class _ServersHomeState extends State<ServersHome> {
     OpsAudit.instance.load();
     AlertEngine.instance.load();
     MetricsHistory.instance.load();
+    KeyStore.instance.load();
     await _store.load();
     // No seeding: new installs start empty (the picker shows an Add tile and
     // an Import button). Clean up the hardcoded demo server that early builds
@@ -100,6 +103,12 @@ class _ServersHomeState extends State<ServersHome> {
   void _openOpsCenter() {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => const OpsCenterScreen(),
+    ));
+  }
+
+  void _openKeys() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => const KeyVaultScreen(),
     ));
   }
 
@@ -158,6 +167,7 @@ class _ServersHomeState extends State<ServersHome> {
       port: result.port,
       authMode: result.authMode,
       identityFile: result.identityFile,
+      keyId: result.keyId,
       wallpaper: result.wallpaper,
       color: result.color,
       loginAs: result.loginAs,
@@ -178,6 +188,8 @@ class _ServersHomeState extends State<ServersHome> {
       authMode: result.authMode,
       identityFile: result.identityFile,
       clearIdentityFile: result.identityFile == null,
+      keyId: result.keyId,
+      clearKeyId: result.keyId == null,
       wallpaper: result.wallpaper,
       color: result.color,
       loginAs: result.loginAs,
@@ -399,6 +411,13 @@ class _ServersHomeState extends State<ServersHome> {
               onPressed: _openAccess,
               icon: const Icon(Icons.key_rounded, size: 16, color: T.inkDim),
               label: Text('Access',
+                  style: T.body.copyWith(fontSize: 12, color: T.inkDim)),
+            ),
+            const SizedBox(width: 4),
+            TextButton.icon(
+              onPressed: _openKeys,
+              icon: const Icon(Icons.vpn_key_rounded, size: 16, color: T.inkDim),
+              label: Text('Keys',
                   style: T.body.copyWith(fontSize: 12, color: T.inkDim)),
             ),
             AnimatedBuilder(

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/tether_style.dart';
 import 'desktop/wallpaper.dart';
+import 'models/key_store.dart';
 import 'models/server_profile.dart';
 
 class ServerFormResult {
@@ -16,6 +17,7 @@ class ServerFormResult {
     required this.port,
     required this.authMode,
     required this.identityFile,
+    required this.keyId,
     required this.wallpaper,
     required this.color,
     required this.loginAs,
@@ -29,6 +31,7 @@ class ServerFormResult {
   final int port;
   final ServerAuthMode authMode;
   final String? identityFile;
+  final String? keyId;
   final String wallpaper;
   final int color;
   final String? loginAs;
@@ -72,6 +75,7 @@ class _ServerFormState extends State<_ServerForm> {
   late final TextEditingController _group;
   late final TextEditingController _code;
   late ServerAuthMode _auth;
+  String? _keyId;
   late String _wallpaper;
   late int _color;
   String? _error;
@@ -89,6 +93,7 @@ class _ServerFormState extends State<_ServerForm> {
     _group = TextEditingController(text: i?.group ?? '');
     _code = TextEditingController(text: i?.codeServerUrl ?? '');
     _auth = i?.authMode ?? ServerAuthMode.defaultKeys;
+    _keyId = i?.keyId;
     _wallpaper = i?.wallpaper ?? 'aurora';
     _color = i?.color ?? _palette.first;
   }
@@ -125,6 +130,7 @@ class _ServerFormState extends State<_ServerForm> {
                 _identity.text.trim().isNotEmpty
             ? _identity.text.trim()
             : null,
+        keyId: _auth == ServerAuthMode.vaultKey ? _keyId : null,
         wallpaper: _wallpaper,
         color: _color,
         loginAs:
@@ -200,6 +206,9 @@ class _ServerFormState extends State<_ServerForm> {
                       value: ServerAuthMode.defaultKeys,
                       child: Text('Default SSH keys (~/.ssh)')),
                   DropdownMenuItem(
+                      value: ServerAuthMode.vaultKey,
+                      child: Text('Key from vault')),
+                  DropdownMenuItem(
                       value: ServerAuthMode.keyFile,
                       child: Text('Private key file')),
                   DropdownMenuItem(
@@ -207,6 +216,10 @@ class _ServerFormState extends State<_ServerForm> {
                 ],
                 onChanged: (v) => setState(() => _auth = v ?? _auth),
               ),
+              if (_auth == ServerAuthMode.vaultKey) ...[
+                const SizedBox(height: 8),
+                _vaultKeyPicker(),
+              ],
               if (_auth == ServerAuthMode.keyFile) ...[
                 const SizedBox(height: 8),
                 _field(_identity, 'Private key path',
@@ -250,6 +263,32 @@ class _ServerFormState extends State<_ServerForm> {
           isDense: true,
         ),
       ),
+    );
+  }
+
+  Widget _vaultKeyPicker() {
+    final keys = KeyStore.instance.keys;
+    if (keys.isEmpty) {
+      return Text(
+          'No keys in the vault yet. Add one from the Keys button on the '
+          'servers screen (import your AWS .pem files), then pick it here.',
+          style: T.body.copyWith(fontSize: 12, color: T.inkDim));
+    }
+    final valid = keys.any((k) => k.id == _keyId);
+    return DropdownButtonFormField<String>(
+      initialValue: valid ? _keyId : null,
+      dropdownColor: T.surfaceRaised,
+      style: T.bodyInk.copyWith(fontSize: 14),
+      decoration: const InputDecoration(isDense: true, labelText: 'Vault key'),
+      items: [
+        for (final k in keys)
+          DropdownMenuItem(
+            value: k.id,
+            child: Text('${k.label}  ·  ${k.type}',
+                overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) => setState(() => _keyId = v),
     );
   }
 

@@ -102,6 +102,7 @@ class SettingsApp extends StatelessWidget {
   static String _authLabel(ServerAuthMode m) => switch (m) {
         ServerAuthMode.defaultKeys => 'Default SSH keys (~/.ssh)',
         ServerAuthMode.keyFile => 'Private key file',
+        ServerAuthMode.vaultKey => 'Key from vault',
         ServerAuthMode.password => 'Password',
       };
 }

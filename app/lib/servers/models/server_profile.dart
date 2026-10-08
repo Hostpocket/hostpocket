@@ -15,10 +15,11 @@ import 'dart:convert';
 ///   passphrase is read from secure storage at connect time.
 /// - [password]: interactive password auth; the password is read from secure
 ///   storage (or prompted) at connect time, never persisted in plaintext.
-enum ServerAuthMode { defaultKeys, keyFile, password }
+enum ServerAuthMode { defaultKeys, keyFile, vaultKey, password }
 
 ServerAuthMode _authFromName(String? n) => switch (n) {
       'keyFile' => ServerAuthMode.keyFile,
+      'vaultKey' => ServerAuthMode.vaultKey,
       'password' => ServerAuthMode.password,
       _ => ServerAuthMode.defaultKeys,
     };
@@ -34,6 +35,7 @@ class ServerProfile {
     this.port = 22,
     this.authMode = ServerAuthMode.defaultKeys,
     this.identityFile,
+    this.keyId,
     this.wallpaper = 'aurora',
     this.color = 0xFF62E88B,
     this.loginAs,
@@ -55,6 +57,9 @@ class ServerProfile {
 
   /// Absolute path to a private key, used only when [authMode] is keyFile.
   final String? identityFile;
+
+  /// Vault key id (see KeyStore), used only when [authMode] is vaultKey.
+  final String? keyId;
 
   /// Desktop wallpaper key (see wallpaper.dart) — gives each server its own
   /// identity, the way ServerUI themes each machine's desktop.
@@ -88,6 +93,8 @@ class ServerProfile {
     ServerAuthMode? authMode,
     String? identityFile,
     bool clearIdentityFile = false,
+    String? keyId,
+    bool clearKeyId = false,
     String? wallpaper,
     int? color,
     String? loginAs,
@@ -105,6 +112,7 @@ class ServerProfile {
       authMode: authMode ?? this.authMode,
       identityFile:
           clearIdentityFile ? null : (identityFile ?? this.identityFile),
+      keyId: clearKeyId ? null : (keyId ?? this.keyId),
       wallpaper: wallpaper ?? this.wallpaper,
       color: color ?? this.color,
       loginAs: clearLoginAs ? null : (loginAs ?? this.loginAs),
@@ -123,6 +131,7 @@ class ServerProfile {
         'port': port,
         'authMode': authMode.name,
         if (identityFile != null) 'identityFile': identityFile,
+        if (keyId != null) 'keyId': keyId,
         'wallpaper': wallpaper,
         'color': color,
         if (loginAs != null) 'loginAs': loginAs,
@@ -140,6 +149,7 @@ class ServerProfile {
         port: (j['port'] as num?)?.toInt() ?? 22,
         authMode: _authFromName(j['authMode'] as String?),
         identityFile: j['identityFile'] as String?,
+        keyId: j['keyId'] as String?,
         wallpaper: j['wallpaper'] as String? ?? 'aurora',
         color: (j['color'] as num?)?.toInt() ?? 0xFF62E88B,
         loginAs: (j['loginAs'] as String?)?.trim().isNotEmpty == true
