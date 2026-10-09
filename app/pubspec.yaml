@@ -1,7 +1,7 @@
 name: tether
 description: "Tether — a phone remote for your always-on AI coding agents."
 publish_to: "none"
-version: 0.17.9
+version: 0.18.0
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -81,6 +81,7 @@ flutter:
   assets:
     - assets/brand/tether-logo.png
     - assets/sounds/
+    - assets/termius_migrate/
 
 flutter_launcher_icons:
   image_path: "../brand/tether-logo-1024.png"

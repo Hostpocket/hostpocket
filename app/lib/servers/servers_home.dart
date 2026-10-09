@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../ui/liquid_glass.dart';
 import '../ui/tether_style.dart';
 import 'keys/key_vault_screen.dart';
+import 'migrate/termius_migrate_screen.dart';
 import 'models/key_store.dart';
 import 'models/server_profile.dart';
 import 'models/server_store.dart';
@@ -109,6 +110,15 @@ class _ServersHomeState extends State<ServersHome> {
   void _openKeys() {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => const KeyVaultScreen(),
+    ));
+  }
+
+  void _openMigrate() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => TermiusMigrateScreen(
+        onImportServers: _importSshConfig,
+        onOpenKeys: _openKeys,
+      ),
     ));
   }
 
@@ -437,6 +447,13 @@ class _ServersHomeState extends State<ServersHome> {
                   ),
                 );
               },
+            ),
+            const SizedBox(width: 4),
+            TextButton.icon(
+              onPressed: _openMigrate,
+              icon: const Icon(Icons.swap_horiz_rounded, size: 16, color: T.inkDim),
+              label: Text('Migrate',
+                  style: T.body.copyWith(fontSize: 12, color: T.inkDim)),
             ),
             const SizedBox(width: 4),
             TextButton.icon(
