@@ -170,18 +170,20 @@ class _TermiusMigrateScreenState extends State<TermiusMigrateScreen> {
             Text('Needs Node.js + Termius installed and logged in. Quits Termius '
                 'briefly to read its store, then opens Import servers.',
                 style: T.body.copyWith(fontSize: 11, color: T.inkFaint)),
-            const SizedBox(height: 20),
-          ] else ...[
-            Text('Run the extractor in a terminal, then import:',
-                style: T.bodyInk.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _copyCmd,
-              icon: const Icon(Icons.content_copy_rounded, size: 16),
-              label: const Text('Copy extractor command'),
-            ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
           ],
+          Text(
+              Platform.isMacOS
+                  ? 'Prefer to run it yourself (or automatic didn\'t work)? Copy the command:'
+                  : 'Run the extractor in a terminal, then import:',
+              style: T.bodyInk.copyWith(fontSize: 14)),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _copyCmd,
+            icon: const Icon(Icons.content_copy_rounded, size: 16),
+            label: const Text('Copy extractor command'),
+          ),
+          const SizedBox(height: 20),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
               onPressed: () => widget.onImportServers(),
