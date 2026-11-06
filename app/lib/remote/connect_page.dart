@@ -284,13 +284,13 @@ class _ConnectPageState extends State<ConnectPage> {
     }
   }
 
-  /// QR scanning uses the device camera (mobile_scanner), which only ships a
-  /// mobile implementation. On desktop (incl. Linux) and web there's no camera,
-  /// so the scan button is hidden and the Computer ID is typed instead.
+  /// QR scanning uses the camera via mobile_scanner. Supported on mobile apps
+  /// AND in the browser (getUserMedia + zxing) — most useful on a phone browser
+  /// opening the web client. Hidden on native desktop (no mobile_scanner impl).
   bool get _cameraScanSupported =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
 
   /// Scan the host's pairing QR: fills the Computer ID (and signaling server
   /// when the QR carries one). Password stays manual — it's the secret; the

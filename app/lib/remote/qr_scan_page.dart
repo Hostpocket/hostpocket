@@ -66,7 +66,33 @@ class _QrScanPageState extends State<QrScanPage> {
       ),
       body: Stack(
         children: [
-          MobileScanner(onDetect: _onDetect),
+          MobileScanner(
+            onDetect: _onDetect,
+            errorBuilder: (context, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.no_photography_rounded,
+                        color: Colors.white54, size: 40),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Camera unavailable. Allow camera access in your browser, '
+                      'or go back and type the Computer ID.',
+                      textAlign: TextAlign.center,
+                      style: T.body.copyWith(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 20),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: const Text('Type it instead'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
           // Viewfinder frame.
           Center(
             child: Container(
