@@ -36,9 +36,13 @@ function resolveTermius() {
       const app = firstExisting(['/Applications/Termius.app', path.join(home, 'Applications/Termius.app')]);
       if (app) { executable ||= path.join(app, 'Contents/MacOS/Termius'); resources ||= path.join(app, 'Contents/Resources'); }
     } else if (process.platform === 'linux') {
+      // Covers .deb/.rpm (/opt, /usr), snap (/snap/termius-app/current), and
+      // AppImage (binary anywhere — rely on TERMIUS_EXECUTABLE for those).
       executable ||= firstExisting(['/opt/Termius/termius', '/opt/Termius/Termius', '/usr/bin/termius',
-        '/usr/lib/termius/termius', path.join(home, '.local/share/Termius/termius')]);
+        '/usr/lib/termius/termius', path.join(home, '.local/share/Termius/termius'),
+        '/snap/bin/termius-app', '/snap/termius-app/current/termius-app', '/snap/termius-app/current/Termius']);
       resources ||= firstExisting(['/opt/Termius/resources', '/usr/lib/termius/resources',
+        '/snap/termius-app/current/resources',
         executable && path.join(path.dirname(executable), 'resources')]);
     } else if (process.platform === 'win32') {
       const la = process.env.LOCALAPPDATA || path.join(home, 'AppData/Local');
@@ -47,7 +51,11 @@ function resolveTermius() {
     }
   }
   if (!executable || !resources) {
-    throw new Error('Could not locate Termius. Set TERMIUS_EXECUTABLE and TERMIUS_RESOURCES env vars.');
+    throw new Error(
+      'Could not locate Termius automatically (snap/flatpak/AppImage installs vary). Find it with:\n' +
+      '  snap list | grep -i termius ; flatpak list | grep -i termius\n' +
+      '  find / -type d -iname app.asar.unpacked -path "*ermius*" 2>/dev/null\n' +
+      'then set TERMIUS_EXECUTABLE (the binary) and TERMIUS_RESOURCES (the dir containing app.asar.unpacked).');
   }
   const unpacked = path.join(resources, 'app.asar.unpacked', 'node_modules');
   return { executable, keytar: path.join(unpacked, '@termius', 'keytar'), libtermius: path.join(unpacked, '@termius', 'libtermius') };

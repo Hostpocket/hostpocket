@@ -509,6 +509,7 @@ class _ServersHomeState extends State<ServersHome> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (profiles.isEmpty) _termiusHeadline(),
         for (final g in names) ...[
           if (showHeaders) _groupHeader(g, grouped[g]!.length),
           if (!_collapsed.contains(g))
@@ -545,6 +546,69 @@ class _ServersHomeState extends State<ServersHome> {
           Text('$count',
               style: T.label.copyWith(color: T.inkFaint, fontSize: 10)),
         ]),
+      ),
+    );
+  }
+
+  /// First-run headline: the fastest way into the product is bringing an
+  /// existing Termius setup over, so lead with it (one click, hosts + keys).
+  Widget _termiusHeadline() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: InkWell(
+        onTap: _openMigrate,
+        borderRadius: T.br,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
+          decoration: BoxDecoration(
+            borderRadius: T.br,
+            border: Border.all(color: T.signal.withValues(alpha: 0.45)),
+            gradient: LinearGradient(
+              colors: [
+                T.signal.withValues(alpha: 0.14),
+                T.signal.withValues(alpha: 0.03),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Row(children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: T.signal.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.swap_horiz_rounded,
+                  size: 22, color: T.signal),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Coming from Termius?',
+                      style: T.bodyInk.copyWith(
+                          fontSize: 17, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Bring your whole setup over in one click — every host and '
+                    'SSH key, decrypted locally and imported. Nothing is uploaded.',
+                    style: T.body.copyWith(fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text('MIGRATE',
+                  style: T.label.copyWith(color: T.signal, letterSpacing: 1.5)),
+              const SizedBox(width: 6),
+              const Icon(Icons.arrow_forward_rounded, size: 16, color: T.signal),
+            ]),
+          ]),
+        ),
       ),
     );
   }

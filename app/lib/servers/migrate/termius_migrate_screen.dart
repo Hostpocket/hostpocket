@@ -37,7 +37,13 @@ class _TermiusMigrateScreenState extends State<TermiusMigrateScreen> {
 
   bool get _termiusInstalled {
     const mac = ['/Applications/Termius.app'];
-    final linux = ['/opt/Termius', '/usr/lib/termius', '$_home/.local/share/Termius'];
+    // .deb/.rpm, snap, flatpak, and AppImage (data dir) layouts.
+    final linux = [
+      '/opt/Termius', '/usr/lib/termius', '$_home/.local/share/Termius',
+      '/snap/termius-app', '$_home/snap/termius-app',
+      '/var/lib/flatpak/app/com.termius.Termius', '$_home/.var/app/com.termius.Termius',
+      '$_home/.config/Termius',
+    ];
     final win = [
       '${Platform.environment['LOCALAPPDATA'] ?? ''}/Programs/Termius/Termius.exe',
       'C:/Program Files/Termius/Termius.exe',

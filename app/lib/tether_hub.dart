@@ -58,8 +58,8 @@ class TetherHub extends StatelessWidget {
                 Text('Reach your machines.',
                     style: T.display(context, size: 40)),
                 const SizedBox(height: 6),
-                Text('Pick a door — control this computer from your phone, or '
-                    'manage your servers over SSH.',
+                Text('Pick a door — reach any computer from anywhere, or bring '
+                    'your whole Termius setup over SSH.',
                     style: T.body.copyWith(fontSize: 15)),
                 const _UpdateBanner(),
                 const SizedBox(height: 26),
@@ -69,10 +69,12 @@ class TetherHub extends StatelessWidget {
                     final screen = _HubDoor(
                       title: hostMode ? 'Screen' : 'Remote',
                       tagline: hostMode
-                          ? 'Control this machine from your phone — live '
-                              'screen, terminal and control center.'
-                          : 'Connect to one of your machines — live screen, '
-                              'terminal and control center, from here.',
+                          ? 'Let your phone drive this Mac — live screen, '
+                              'terminal and touch control, even on a non-touch '
+                              'Mac. Like AnyDesk, but end-to-end encrypted.'
+                          : 'Reach any computer from here — live screen, '
+                              'terminal and touch control. Like AnyDesk, but '
+                              'end-to-end encrypted.',
                       cta: hostMode ? 'Open remote' : 'Connect',
                       accent: const Color(0xFF5B8CFF),
                       motif: _HubMotif.screen,
@@ -80,8 +82,9 @@ class TetherHub extends StatelessWidget {
                     );
                     final servers = _HubDoor(
                       title: 'Servers',
-                      tagline: 'Monitor, deploy and manage your servers — '
-                          'dashboard, files, terminal, pm2 and one-click deploys.',
+                      tagline: 'Switch from Termius in one click — bring your '
+                          'hosts and keys, then monitor, deploy and manage over '
+                          'SSH with a key vault and one-click deploys.',
                       cta: 'Open servers',
                       accent: T.signal,
                       motif: _HubMotif.servers,
