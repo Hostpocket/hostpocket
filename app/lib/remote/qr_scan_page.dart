@@ -43,6 +43,19 @@ class QrScanPage extends StatefulWidget {
 class _QrScanPageState extends State<QrScanPage> {
   bool _done = false; // debounce: detector fires many times per second
 
+  // Explicit controller so detection is reliable in the browser (zxing) as well
+  // as native: QR-only + no duplicate spam, auto-started.
+  final MobileScannerController _controller = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   void _onDetect(BarcodeCapture capture) {
     if (_done) return;
     for (final barcode in capture.barcodes) {
@@ -67,6 +80,7 @@ class _QrScanPageState extends State<QrScanPage> {
       body: Stack(
         children: [
           MobileScanner(
+            controller: _controller,
             onDetect: _onDetect,
             errorBuilder: (context, error) => Center(
               child: Padding(

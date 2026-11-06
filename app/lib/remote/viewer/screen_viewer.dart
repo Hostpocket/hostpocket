@@ -1041,15 +1041,23 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// bar, so on FIRST open the field isn't mounted yet in this frame — request
   /// focus AFTER the bar builds (post-frame), or iOS never shows the keyboard.
   void _toggleKeyboard() {
+    HapticFeedback.lightImpact();
     setState(() => _keyboardVisible = !_keyboardVisible);
     if (_keyboardVisible) {
+      // Focus inside the tap (a real user gesture) so iOS/Safari and mobile
+      // browsers actually raise the soft keyboard, then force-show it once the
+      // hidden field has mounted. Without the explicit TextInput.show the web
+      // keyboard often stays closed.
+      _keyboardFocus.requestFocus();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _keyboardVisible) _keyboardFocus.requestFocus();
+        if (!mounted || !_keyboardVisible) return;
+        _keyboardFocus.requestFocus();
+        SystemChannels.textInput.invokeMethod('TextInput.show');
       });
     } else {
       _keyboardFocus.unfocus();
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
     }
-    HapticFeedback.lightImpact();
   }
 
   /// Paste: read the phone clipboard and TYPE it into the focused app on the

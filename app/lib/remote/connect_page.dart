@@ -34,6 +34,7 @@ class ConnectPage extends StatefulWidget {
 class _ConnectPageState extends State<ConnectPage> {
   final _hostId = TextEditingController();
   final _password = TextEditingController();
+  final _passwordFocus = FocusNode();
   final _server = TextEditingController();
   RemoteEngine? _engine;
   bool _busy = false;
@@ -139,6 +140,7 @@ class _ConnectPageState extends State<ConnectPage> {
   @override
   void dispose() {
     _probeTimer?.cancel();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -299,13 +301,31 @@ class _ConnectPageState extends State<ConnectPage> {
     final payload = await Navigator.push<PairPayload>(
         context, MaterialPageRoute(builder: (_) => const QrScanPage()));
     if (payload == null || !mounted) return;
+    final id = payload.hostId;
     setState(() {
-      _hostId.text = payload.hostId;
+      _hostId.text = id;
       final s = payload.signalingUrl;
       if (s != null && s.isNotEmpty) _server.text = s;
       _error = null;
     });
     _probeServer();
+    // Smooth hand-off: if this computer's password is remembered, connect right
+    // away. Otherwise fill the ID and jump the cursor to the password field.
+    final messenger = ScaffoldMessenger.of(context);
+    final pw = await _secure.read(key: _pwKey(id));
+    if (!mounted) return;
+    if (pw != null && pw.isNotEmpty) {
+      _password.text = pw;
+      _rememberPassword = true;
+      _connect();
+    } else if (_password.text.isNotEmpty) {
+      _connect();
+    } else {
+      _passwordFocus.requestFocus();
+      messenger.showSnackBar(SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text('Scanned $id — enter your master password to connect')));
+    }
   }
 
   /// Effective signaling server: the editable field wins; persisted so
@@ -511,6 +531,7 @@ class _ConnectPageState extends State<ConnectPage> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: _password,
+                  focusNode: _passwordFocus,
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: 'Master password',
