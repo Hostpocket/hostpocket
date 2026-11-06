@@ -103,3 +103,21 @@ vercel deploy --prod   # or just `git push` if the Vercel project auto-deploys
 ```
 Verify: `curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | head -1`
 should print `#!/usr/bin/env bash`, not a 404 page.
+
+## CI notes (added 2026-10, as of v0.18.0)
+
+- **Android "Build APK" sometimes fails with SIGTERM (exit 143)** — a flaky GitHub
+  runner, not the code. After the run finishes, rerun just that job:
+  `gh run rerun --job <android-job-id>` (or `gh run rerun <run-id> --failed`). It
+  passes on retry with identical code.
+- **Web (Vercel) deploy** previously hung ~7 min and failed the run. Fixed by pinning
+  `npm i -g vercel@54.17.0`, setting `VERCEL_TELEMETRY_DISABLED=1`, and marking the
+  deploy step `continue-on-error: true` so a web hiccup never blocks the native
+  release. If it regresses, the native jobs still publish independently — deploy web
+  manually from `app/build/web` (`vercel deploy --prod --yes` after writing
+  `.vercel/project.json`).
+- **A job showing `*` (running) during post-steps** (cache save, esp. Windows) has
+  usually already uploaded its release assets — check the release, don't assume it's stuck.
+- **Verify the whole release landed:**
+  `gh release view vX.Y.Z --repo ggaryaman12/tether-releases --json assets --jq '[.assets[].name]'`
+  → expect all six (linux.tar.gz, macos.dmg, macos.zip, windows-setup.exe, windows.zip, android.apk).
