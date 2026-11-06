@@ -166,7 +166,10 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
+          # arm64-only: CargoKit otherwise compiles the Rust for 3 ABIs, which
+          # OOM/timeout-kills the runner (exit 143). arm64 covers all modern
+          # Android devices and the build is ~1/3 the work.
+          flutter build apk --release --target-platform android-arm64 --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
       - name: Rename artifact
         run: cp app/build/app/outputs/flutter-apk/app-release.apk tether-android.apk
       - uses: softprops/action-gh-release@v2
