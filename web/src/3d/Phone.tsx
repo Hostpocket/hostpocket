@@ -18,7 +18,7 @@ function makeDashboardTexture(): CanvasTexture {
   // Status bar + wordmark
   ctx.fillStyle = '#62e88b'
   ctx.font = '700 15px monospace'
-  ctx.fillText('TETHER', 18, 40)
+  ctx.fillText('BEAM', 18, 40)
   ctx.fillStyle = 'rgba(244,242,238,0.4)'
   ctx.font = '9px monospace'
   ctx.fillText('3 AGENTS · P2P · E2EE', 18, 58)

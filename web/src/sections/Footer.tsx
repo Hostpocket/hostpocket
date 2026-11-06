@@ -6,7 +6,7 @@ export function Footer() {
     <footer className="footer">
       <div className="container footer__inner">
         <span className="mono" style={{ letterSpacing: '0.3em', fontSize: '0.8rem' }}>
-          TETHER
+          BEAM
         </span>
         <nav className="footer__links" aria-label="Footer">
           <a href={WEB_APP} target="_blank" rel="noreferrer">

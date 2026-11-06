@@ -62,7 +62,7 @@ export function GetTether({ reducedMotion }: { reducedMotion: boolean }) {
               BEAT 05 / 05
             </span>
             <span data-reveal>
-              <Eyebrow>GET TETHER</Eyebrow>
+              <Eyebrow>GET BEAM</Eyebrow>
             </span>
             <h2 className="display-lg" data-reveal>
               Cut the desk.

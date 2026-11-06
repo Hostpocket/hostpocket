@@ -20,7 +20,7 @@ export function Nav() {
         }}
       >
         <span className="nav__dot" />
-        TETHER
+        BEAM
       </a>
       <nav className="nav__links" aria-label="Primary">
         {LINKS.map((l) => (
@@ -43,7 +43,7 @@ export function Nav() {
             scrollToTarget('#download')
           }}
         >
-          Get Tether
+          Get Beam
         </a>
       </nav>
     </header>
