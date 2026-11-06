@@ -121,3 +121,37 @@ should print `#!/usr/bin/env bash`, not a 404 page.
 - **Verify the whole release landed:**
   `gh release view vX.Y.Z --repo ggaryaman12/tether-releases --json assets --jq '[.assets[].name]'`
   → expect all six (linux.tar.gz, macos.dmg, macos.zip, windows-setup.exe, windows.zip, android.apk).
+
+## Per-platform auto-update — what "new version → GET → upgrade" does
+
+The in-app banner (hub + remote connect) appears whenever
+`checkForUpdate()` sees a newer GitHub release. What its GET/INSTALL button does:
+
+- **macOS / Windows** — Sparkle / WinSparkle (via `auto_updater`). Armed on every
+  desktop launch by `LiveUpdate.initDesktop()` in `main()` (sets the appcast feed +
+  a daily background check), reinforced by the Info.plist keys (`SUFeedURL`,
+  `SUPublicEDKey`, `SUEnableAutomaticChecks`, `SUAutomaticallyUpdate`). GET →
+  Sparkle verifies the EdDSA signature in `appcast.xml`, downloads, swaps the app
+  bundle, and relaunches. Silent and one-click. (The CI `macos` job regenerates +
+  signs `appcast.xml` each release — needs the `SPARKLE_ED_PRIVATE_KEY` secret.)
+- **Android** — in-app. GET downloads the latest `.apk` from the releases repo
+  inside the app (progress shown) and hands it to the system installer: one confirm.
+- **Web** — the PWA self-heals: on launch `checkWebVersion()` compares the deployed
+  version and hard-reloads a stale cache. Every release redeploys to Vercel, so web
+  is always the latest build. No user action.
+- **Linux** — no silent auto-update. The banner still shows the new version; users
+  re-run `install.sh` (or download the tarball). (GTK/WebKit build deps make the CI
+  linux job slow — 30-40 min is normal, not stuck.)
+- **iPhone / iOS** — Apple forbids third-party apps from silently self-updating, so
+  there is no "GET → auto-upgrade" like the desktop. iOS is **not in the CI release
+  set** today. The two real paths:
+  - **TestFlight** — needs a paid Apple Developer account ($99/yr); the TestFlight
+    app then auto-updates builds. Best for a team.
+  - **AltStore sideload** — free Apple ID; install the `.ipa` and AltStore re-signs
+    it ~every 7 days. To support this, add a best-effort CI job on the macos runner
+    (`flutter build ios --release --no-codesign`, zip `Runner.app` into
+    `Payload/` → `tether-ios.ipa`, `continue-on-error`) and point iPhone users at it.
+  The in-app banner sends iOS users to the releases page.
+
+Android's gradle "Build APK" step occasionally dies with a runner SIGTERM (exit 143)
+— flaky infra, not the code. Rerun just that job: `gh run rerun --job <android-id>`.

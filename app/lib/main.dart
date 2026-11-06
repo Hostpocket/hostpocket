@@ -12,6 +12,7 @@ import 'signaling/signaling_client.dart';
 import 'remote/connect_page.dart';
 import 'servers/servers_home.dart';
 import 'tether_hub.dart';
+import 'core/live_update.dart';
 import 'core/telemetry.dart';
 import 'core/version_gate.dart';
 import 'core/update_check.dart';
@@ -55,6 +56,10 @@ void main() async {
   // window_manager powers the onboarding's Perplexity-style overlay mode
   // (compact always-on-top card while granting permissions). Desktop only.
   await host.initWindowManager();
+  // Arm silent auto-update on EVERY desktop launch (mac/win), not just host
+  // mode — a Servers-only user must still get background update checks. Points
+  // Sparkle/WinSparkle at the appcast and schedules a daily check. Fail-silent.
+  unawaited(LiveUpdate.initDesktop());
   // PWA self-heal: if this cached web build is older than what's deployed,
   // clear caches + reload once so users aren't stuck on a stale bundle.
   unawaited(checkWebVersion());
