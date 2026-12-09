@@ -46,9 +46,9 @@ class _AgentDashboardState extends State<AgentDashboard> {
   @override
   void dispose() {
     engine.removeListener(_refresh);
-    // Leaving the dashboard = leaving the session (it's the session's root
-    // route; feature screens push on top of it). End it for real.
-    unawaited(engine.disconnect());
+    // NOT disconnecting here: a route rebuild/replacement must never kill a
+    // live session. Old sessions end when a new connect starts (connect())
+    // or via the overlay's EXIT.
     super.dispose();
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -249,6 +250,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
   void initState() {
     super.initState();
     engine.addListener(_refresh);
+    engine.renderer.addListener(_onRenderer);
+    _armSlowTimer();
     engine.setScreenView(true); // start capture — we're watching now
     // Immersive while watching: no status/navigation bars over the screen.
     if (!kIsWeb && !_desktop) {
@@ -265,13 +268,18 @@ class _ScreenViewerState extends State<ScreenViewer> {
     });
   }
 
-  void _refresh() => setState(() {});
+  void _refresh() => setState(() {
+        // Picture lost (reconnect / display switch): restart the slow-check.
+        if (!_hasPicture && _waitTick == null && !_slow) _armSlowTimer();
+      });
 
   @override
   void dispose() {
     if (!kIsWeb && !_desktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
+    engine.renderer.removeListener(_onRenderer);
+    _waitTick?.cancel();
     engine.setScreenView(false); // stop capture so host DRM playback works
     engine.removeListener(_refresh);
     _keyboardFocus.dispose();
@@ -689,11 +697,14 @@ class _ScreenViewerState extends State<ScreenViewer> {
                                     objectFit: RTCVideoViewObjectFit
                                         .RTCVideoViewObjectFitContain,
                                   )
-                                : _waiting(),
+                                : const SizedBox.expand(),
                           ),
                         ),
                       ),
                     ),
+                    // --- loading state (until the first real frame) ----------
+                    if (!_hasPicture)
+                      Positioned.fill(child: _waiting()),
                     // --- CURSOR-mode pointer dot ------------------------------
                     if (_mode == _TouchMode.cursor && engine.hasVideo)
                       Builder(builder: (_) {
@@ -820,25 +831,88 @@ class _ScreenViewerState extends State<ScreenViewer> {
     );
   }
 
-  Widget _waiting() => const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(strokeWidth: 2),
+  /// First frame not here yet. Counts as "loading" until the renderer has a
+  /// real size — `hasVideo` alone only means the track was negotiated, and
+  /// showing the raw element then is the grey box.
+  bool get _hasPicture =>
+      engine.hasVideo && engine.renderer.videoWidth > 0;
+
+  DateTime _waitingSince = DateTime.now();
+  Timer? _waitTick;
+  bool _slow = false;
+
+  void _onRenderer() {
+    if (!mounted) return;
+    setState(() {
+      if (_hasPicture) {
+        _slow = false;
+        _waitTick?.cancel();
+        _waitTick = null;
+      }
+    });
+  }
+
+  void _armSlowTimer() {
+    _waitTick?.cancel();
+    _waitingSince = DateTime.now();
+    _slow = false;
+    _waitTick = Timer(const Duration(seconds: 6), () {
+      if (mounted && !_hasPicture) setState(() => _slow = true);
+    });
+  }
+
+  /// Kick the host's capture again (stop + start) — recovers a capture that
+  /// came up without delivering frames.
+  void _retryPicture() {
+    HapticFeedback.lightImpact();
+    engine.setScreenView(false);
+    Future<void>.delayed(const Duration(milliseconds: 250), () {
+      if (mounted) engine.setScreenView(true);
+    });
+    setState(_armSlowTimer);
+  }
+
+  Widget _waiting() {
+    final live = engine.phase == RemotePhase.connected;
+    final secs = DateTime.now().difference(_waitingSince).inSeconds;
+    return Container(
+      color: Colors.black,
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 26,
+            height: 26,
+            child: CircularProgressIndicator(
+                strokeWidth: 2, color: Colors.white70),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            !live
+                ? 'RECONNECTING…'
+                : (_slow ? 'NO PICTURE YET' : 'CONNECTING TO YOUR SCREEN'),
+            style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                letterSpacing: 2.6,
+                fontWeight: FontWeight.w600),
+          ),
+          if (_slow && live) ...[
+            const SizedBox(height: 8),
+            Text('Waiting ${secs}s — the computer may be busy.',
+                style: const TextStyle(color: Colors.white38, fontSize: 12)),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _retryPicture,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('RETRY'),
             ),
-            SizedBox(height: 16),
-            Text('WAITING FOR SCREEN',
-                style: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 12,
-                    letterSpacing: 3,
-                    fontWeight: FontWeight.w600)),
           ],
-        ),
-      );
+        ],
+      ),
+    );
+  }
 
   // --- controls --------------------------------------------------------------
 

@@ -356,10 +356,14 @@ class _ConnectPageState extends State<ConnectPage> {
     );
     _engine = engine;
 
+    var navigated = false;
     engine.addListener(() {
-      if (!mounted) return;
+      if (!mounted || navigated) return;
       switch (engine.phase) {
         case RemotePhase.connected:
+          // ONCE. The engine notifies many times while connected; pushing
+          // again mid-transition replaced (and disposed) the first dashboard.
+          navigated = true;
           _rememberHost(_hostId.text.trim().toUpperCase(),
               name: engine.hostInfo?['name'] as String?);
           Navigator.pushReplacement(
