@@ -89,6 +89,28 @@ class ControlCenterService {
             _setSysmon(peer, msg['on'] == true);
           case 'cc-usage':
             peer.send(Channels.control, await _usage.snapshot());
+          case 'relief-scan':
+            peer.send(Channels.control, await _reliefState());
+          case 'relief-purge':
+            final notice = await _purgeMemory();
+            peer.send(Channels.control, ControlMsg.ccNotice(notice));
+            peer.send(Channels.control, await _reliefState());
+          case 'relief-clean':
+            if (_cleaning) break;
+            _cleaning = true;
+            peer.send(Channels.control, {'t': 'relief-cleaning', 'on': true});
+            try {
+              final notice = await _runCleanScript();
+              peer.send(Channels.control, ControlMsg.ccNotice(notice));
+            } finally {
+              _cleaning = false;
+              peer.send(Channels.control, {'t': 'relief-cleaning', 'on': false});
+              peer.send(Channels.control, await _reliefState());
+            }
+          case 'relief-quit':
+            await _reliefQuit(msg['app'] as String?, msg['pid'] as int?);
+            await Future<void>.delayed(const Duration(milliseconds: 800));
+            peer.send(Channels.control, await _reliefState());
           case 'cc-sensors':
             final notice = await _enableSensors();
             peer.send(Channels.control, ControlMsg.ccNotice(notice));
@@ -345,6 +367,8 @@ class ControlCenterService {
         'ramUsed': ramUsed,
         'ramTotal': ramTotal,
         'thermal': thermal,
+        'pressure': await pressureLevel(),
+        'swapUsed': await _swapUsedMb(),
       };
     }
     if (Platform.isWindows) {
@@ -562,6 +586,180 @@ class ControlCenterService {
   }
 
   /// Shorten a ps COMM path to an app-ish name.
+  // --- Relief: memory pressure + cleanup ---------------------------------
+
+  bool _cleaning = false;
+  static const _purgeRule = '/etc/sudoers.d/tether-purge';
+  static String get _cleanScript =>
+      '${Platform.environment['HOME'] ?? ''}/clean-caches.sh';
+
+  /// macOS's OWN memory-pressure verdict (what Activity Monitor's graph
+  /// colour shows): normal / warn / critical. Unlike "RAM used" — which on
+  /// macOS always reads ~full because of file cache — this is the real
+  /// "am I about to swap-thrash" signal. One cheap sysctl.
+  Future<String> pressureLevel() async {
+    if (!Platform.isMacOS) return 'normal';
+    try {
+      final r = await Process.run(
+          'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']);
+      return switch (int.tryParse((r.stdout as String).trim())) {
+        4 => 'critical',
+        2 => 'warn',
+        _ => 'normal',
+      };
+    } catch (_) {
+      return 'normal';
+    }
+  }
+
+  Future<int?> _swapUsedMb() async {
+    try {
+      final sw = (await Process.run('sysctl', ['-n', 'vm.swapusage'])).stdout
+          as String;
+      final m = RegExp(r'used = ([\d.]+)M').firstMatch(sw);
+      return m == null ? null : double.parse(m.group(1)!).round();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int?> _memFreePct() async {
+    try {
+      final mp = (await Process.run('memory_pressure', [])).stdout as String;
+      final m = RegExp(r'free percentage: (\d+)%').firstMatch(mp);
+      return m == null ? null : int.parse(m.group(1)!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Biggest memory users, grouped by APP (Chrome's 30 helper processes
+  /// count as one "Google Chrome"), plus big standalone processes (node,
+  /// java, language servers) with their pid so they can be stopped exactly.
+  Future<List<Map<String, dynamic>>> _memoryHogs() async {
+    if (!Platform.isMacOS) return const [];
+    final r = await Process.run('ps', ['-Axo', 'pid=,rss=,comm=']);
+    final apps = <String, Map<String, dynamic>>{};
+    final procs = <Map<String, dynamic>>[];
+    for (final line in (r.stdout as String).split('\n')) {
+      final m = RegExp(r'^\s*(\d+)\s+(\d+)\s+(.+)$').firstMatch(line);
+      if (m == null) continue;
+      final pid = int.parse(m.group(1)!);
+      final mb = int.parse(m.group(2)!) ~/ 1024;
+      final comm = m.group(3)!.trim();
+      final app = RegExp(r'/([^/]+)\.app/').firstMatch(comm)?.group(1);
+      if (app != null) {
+        if (app == 'tether' || comm.startsWith('/System/')) continue;
+        final a = apps.putIfAbsent(app, () => {'app': app, 'mb': 0, 'n': 0});
+        a['mb'] = (a['mb'] as int) + mb;
+        a['n'] = (a['n'] as int) + 1;
+      } else if (mb >= 150 && !comm.startsWith('/usr/libexec') &&
+          !comm.startsWith('/System/') && !comm.startsWith('/usr/sbin')) {
+        procs.add({'name': comm.split('/').last, 'pid': pid, 'mb': mb});
+      }
+    }
+    final all = [...apps.values, ...procs]
+      ..sort((a, b) => (b['mb'] as int).compareTo(a['mb'] as int));
+    return all.take(8).toList();
+  }
+
+  Future<Map<String, dynamic>> _reliefState() async {
+    final v = await vitals();
+    return {
+      't': 'relief',
+      'pressure': v['pressure'],
+      'swapUsed': v['swapUsed'],
+      'ramTotal': v['ramTotal'],
+      'cpu': v['cpu'],
+      'memFreePct': await _memFreePct(),
+      'hogs': await _memoryHogs(),
+      'hasScript': File(_cleanScript).existsSync(),
+      'purgeReady': File(_purgeRule).existsSync(),
+      'cleaning': _cleaning,
+    };
+  }
+
+  /// `purge`: flush the file cache + compressed memory back to free. Needs
+  /// root; first use installs a NARROW sudoers rule (purge only, nothing
+  /// else) after one admin approval at the Mac — same pattern as sensors.
+  Future<String> _purgeMemory() async {
+    if (!Platform.isMacOS) throw 'Free memory is macOS-only';
+    final before = await _memFreePct();
+    var r = await Process.run('sudo', ['-n', '/usr/sbin/purge']);
+    if (r.exitCode != 0) {
+      const rule = '%admin ALL=(root) NOPASSWD: /usr/sbin/purge';
+      final sh = [
+        'set -e',
+        r'TMP=$(mktemp)',
+        "printf '%s\\n' '$rule' > \"\$TMP\"",
+        r'/usr/sbin/visudo -cf "$TMP"',
+        'install -m 440 -o root -g wheel "\$TMP" $_purgeRule',
+        r'rm -f "$TMP"',
+      ].join(' ; ');
+      final escaped = sh.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+      final osa = await Process.run('osascript', [
+        '-e',
+        'do shell script "$escaped" with administrator privileges',
+      ]);
+      if (osa.exitCode != 0) {
+        throw 'Free memory needs one-time approval AT the Mac (admin '
+            'password prompt). Approve it once — then it works from the '
+            'phone forever.';
+      }
+      r = await Process.run('sudo', ['-n', '/usr/sbin/purge']);
+      if (r.exitCode != 0) throw 'purge failed: ${(r.stderr as String).trim()}';
+    }
+    final after = await _memFreePct();
+    if (before != null && after != null) {
+      return 'Memory freed: $before% → $after% available';
+    }
+    return 'Memory caches flushed';
+  }
+
+  /// Run the user's ~/clean-caches.sh at background priority (it also
+  /// renices itself) and report the disk space it reclaimed.
+  Future<String> _runCleanScript() async {
+    final f = File(_cleanScript);
+    if (!f.existsSync()) throw 'No ~/clean-caches.sh on this computer';
+    Future<int?> availKb() async {
+      try {
+        final r = await Process.run('df', ['-k', '/System/Volumes/Data']);
+        final row = (r.stdout as String).trim().split('\n').last
+            .split(RegExp(r'\s+'));
+        return int.tryParse(row[3]);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final before = await availKb();
+    final sw = Stopwatch()..start();
+    final r = await Process.run('/usr/bin/nice', ['-n', '15', '/bin/bash', f.path])
+        .timeout(const Duration(minutes: 15));
+    final after = await availKb();
+    final secs = sw.elapsed.inSeconds;
+    if (r.exitCode != 0 && after == null) {
+      throw 'Cleanup failed: ${(r.stderr as String).trim()}';
+    }
+    if (before != null && after != null) {
+      final gb = (after - before) / (1024 * 1024);
+      return 'Cleanup done in ${secs}s — freed ${gb.toStringAsFixed(1)} GB of disk';
+    }
+    return 'Cleanup done in ${secs}s';
+  }
+
+  /// Quit an APP gracefully (like ⌘Q — it can save), or stop a standalone
+  /// process by its exact pid with SIGTERM (never pkill-by-name, which would
+  /// hit every process sharing the name).
+  Future<void> _reliefQuit(String? app, int? pid) async {
+    if (app != null && app.isNotEmpty) {
+      final name = app.replaceAll('"', '');
+      await Process.run('osascript', ['-e', 'quit app "$name"']);
+    } else if (pid != null && pid > 1) {
+      await Process.run('kill', ['-TERM', '$pid']);
+    }
+  }
+
   String _prettyProc(String comm) {
     var s = comm.trim();
     final app = RegExp(r'/([^/]+)\.app/').firstMatch(s);

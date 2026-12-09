@@ -58,6 +58,7 @@ class HostEngine extends ChangeNotifier {
   Timer? _disconnectGrace;
   Timer? _vitalsTimer;
   Timer? _clipTimer;
+  Timer? _pressureTimer;
 
   /// True while the phone's live screen view is open for the current
   /// session. Capture (ScreenCaptureKit + VideoToolbox H.264 at Retina res)
@@ -328,11 +329,35 @@ class HostEngine extends ChangeNotifier {
       } catch (_) {/* peer gone; next tick cancels */}
     });
 
+    // Memory pressure watch: one cheap sysctl every 10s; the phone hears
+    // about a change immediately (drives its Relief "danger" orb) instead of
+    // on the next 30s vitals tick.
+    _pressureTimer?.cancel();
+    String? lastPressure;
+    _pressureTimer = Timer.periodic(const Duration(seconds: 10), (t) async {
+      if (_peer != peer) {
+        t.cancel();
+        return;
+      }
+      final level = await controlCenter.pressureLevel();
+      if (level != lastPressure) {
+        final first = lastPressure == null;
+        lastPressure = level;
+        if (!first) {
+          try {
+            peer.send(Channels.control,
+                ControlMsg.vitals(await controlCenter.vitals()));
+          } catch (_) {}
+        }
+      }
+    });
+
     // Both timers die with the session, not just when a newer one starts.
     peer.done.then((_) {
       if (_peer == peer || _peer == null) {
         _vitalsTimer?.cancel();
         _clipTimer?.cancel();
+        _pressureTimer?.cancel();
       }
     });
 
@@ -444,6 +469,7 @@ class HostEngine extends ChangeNotifier {
     connectedDeviceName = null;
     _vitalsTimer?.cancel();
     _clipTimer?.cancel();
+    _pressureTimer?.cancel();
     final p = _peer;
     if (p != null) terminals.unbind(p);
     unawaited(stopSharing());

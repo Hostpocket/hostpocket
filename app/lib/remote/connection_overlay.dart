@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../ui/tether_style.dart';
+import 'relief/relief_orb.dart';
 import 'remote_engine.dart';
 
 /// App-wide connection status, drawn ABOVE every route (installed via
@@ -82,6 +83,8 @@ class _ConnectionOverlayState extends State<ConnectionOverlay> {
     return Stack(
       children: [
         widget.child,
+        // Load "danger" orb (self-hides when the computer is fine).
+        ReliefOrb(navigatorKey: widget.navigatorKey),
         Positioned(
           top: MediaQuery.paddingOf(context).top + 8,
           left: 12,

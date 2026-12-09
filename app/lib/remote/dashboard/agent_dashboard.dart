@@ -8,6 +8,7 @@ import '../../ui/tether_style.dart';
 import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
 import '../dock/dock_page.dart';
+import '../relief/relief_page.dart';
 import '../monitor/system_monitor_page.dart';
 import '../../core/telemetry.dart';
 import '../usage/usage_page.dart';
@@ -158,7 +159,7 @@ class _AgentDashboardState extends State<AgentDashboard> {
                       // one row — 3 across made each tile ~270pt tall on a
                       // sideways phone and pushed the agents off screen.
                       crossAxisCount:
-                          MediaQuery.sizeOf(context).width >= 560 ? 7 : 4,
+                          MediaQuery.sizeOf(context).width >= 560 ? 8 : 4,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       mainAxisSpacing: 10,
@@ -201,6 +202,13 @@ class _AgentDashboardState extends State<AgentDashboard> {
                           label: 'MONITOR',
                           onTap: () => _openFeature(
                               'monitor', SystemMonitorPage(engine: engine)),
+                        ),
+                        _NavTile(
+                          icon: Icons.bolt_rounded,
+                          label: 'RELIEF',
+                          accent: engine.underPressure,
+                          onTap: () => _openFeature(
+                              'relief', ReliefPage(engine: engine)),
                         ),
                         _NavTile(
                           icon: Icons.data_usage_rounded,

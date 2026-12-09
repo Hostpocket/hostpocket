@@ -504,6 +504,16 @@ class RemoteEngine extends ChangeNotifier {
             _dockIconsDirty = true;
             notifyListeners();
           }
+        case 'relief':
+          relief = msg;
+          reliefCleaning = msg['cleaning'] == true;
+          if (msg['pressure'] != null) {
+            vitals = {...?vitals, 'pressure': msg['pressure']};
+          }
+          notifyListeners();
+        case 'relief-cleaning':
+          reliefCleaning = msg['on'] == true;
+          notifyListeners();
         case 'wn-list':
           windowsApp = msg['id'] as String?;
           windows = [
@@ -895,6 +905,34 @@ class RemoteEngine extends ChangeNotifier {
     _dockIconsDirty = false;
     return d;
   }
+
+  // --- relief (memory pressure / cleanup) ---------------------------------
+
+  /// Latest relief scan: pressure, memFreePct, swapUsed, hogs, hasScript…
+  Map<String, dynamic>? relief;
+  bool reliefCleaning = false;
+
+  /// "normal" | "warn" | "critical" — macOS's own memory-pressure level.
+  String get pressure => (vitals?['pressure'] as String?) ?? 'normal';
+
+  /// Show the danger orb: real memory pressure, or the CPU pinned.
+  bool get underPressure =>
+      phase == RemotePhase.connected &&
+      (pressure != 'normal' || ((vitals?['cpu'] as num?) ?? 0) >= 92);
+
+  void reliefScan() => _peer?.send(Channels.control, {'t': 'relief-scan'});
+  void reliefPurge() => _peer?.send(Channels.control, {'t': 'relief-purge'});
+  void reliefClean() {
+    reliefCleaning = true;
+    notifyListeners();
+    _peer?.send(Channels.control, {'t': 'relief-clean'});
+  }
+
+  void reliefQuit({String? app, int? pid}) => _peer?.send(Channels.control, {
+        't': 'relief-quit',
+        if (app != null) 'app': app,
+        if (pid != null) 'pid': pid,
+      });
 
   // --- window switcher ----------------------------------------------------
 
