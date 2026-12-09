@@ -1,6 +1,4 @@
-import 'dart:io' show Platform;
-
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -89,8 +87,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   /// Desktop remote: real mouse + physical keyboard instead of the touch
   /// gesture stack. The touch path is untouched — this is a parallel branch.
-  static final bool _desktop =
-      !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+  static bool get _desktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
 
   final _desktopFocus = FocusNode(debugLabel: 'tether-desktop-keys');
 
@@ -246,6 +247,15 @@ class _ScreenViewerState extends State<ScreenViewer> {
     super.initState();
     engine.addListener(_refresh);
     engine.setScreenView(true); // start capture — we're watching now
+    // Keyboard up (focus gained by tapping the capture field) → show the key
+    // bar. Keyboard dismissed by the OS (iOS "done", swipe) → keep the bar so
+    // the modifiers stay reachable; the button/TYPE chip re-raises it.
+    _keyboardFocus.addListener(() {
+      if (!mounted) return;
+      setState(() {
+        if (_keyboardFocus.hasFocus) _keyboardVisible = true;
+      });
+    });
   }
 
   void _refresh() => setState(() {});
@@ -721,13 +731,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         children: [
                           if (!_desktop) _modePill(),
                           if (!_desktop) const SizedBox(width: 12),
-                          if (!_desktop)
-                          _glassButton(
-                            icon: _keyboardVisible
-                                ? Icons.keyboard_hide
-                                : Icons.keyboard,
-                            onTap: _toggleKeyboard,
-                          ),
+                          if (!_desktop) _keyboardButton(),
                         ],
                       )),
                     ),
@@ -1037,27 +1041,78 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   // --- keyboard bar ------------------------------------------------------------
 
-  /// Raise/hide the soft keyboard. The hidden capture field lives inside the
-  /// bar, so on FIRST open the field isn't mounted yet in this frame — request
-  /// focus AFTER the bar builds (post-frame), or iOS never shows the keyboard.
-  void _toggleKeyboard() {
+  /// Hide the soft keyboard + key bar. (RAISING it never goes through here:
+  /// see [_keyboardButton] — the tap must land on the text field itself.)
+  void _hideKeyboard() {
     HapticFeedback.lightImpact();
-    setState(() => _keyboardVisible = !_keyboardVisible);
-    if (_keyboardVisible) {
-      // Focus inside the tap (a real user gesture) so iOS/Safari and mobile
-      // browsers actually raise the soft keyboard, then force-show it once the
-      // hidden field has mounted. Without the explicit TextInput.show the web
-      // keyboard often stays closed.
-      _keyboardFocus.requestFocus();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_keyboardVisible) return;
-        _keyboardFocus.requestFocus();
-        SystemChannels.textInput.invokeMethod('TextInput.show');
-      });
-    } else {
-      _keyboardFocus.unfocus();
-      SystemChannels.textInput.invokeMethod('TextInput.hide');
-    }
+    _keyboardFocus.unfocus();
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
+    setState(() => _keyboardVisible = false);
+  }
+
+  /// The invisible capture field that receives typing. It sits ON TOP of
+  /// whatever "open keyboard" control the user taps, so the tap itself
+  /// focuses a real text input. That is the only thing iOS Safari (and the
+  /// PWA) accepts: focus must happen synchronously inside the touch, on an
+  /// input that already exists. The old flow (tap → setState → mount field
+  /// in the bar → focus next frame) was outside the gesture, so iOS showed
+  /// the bar but never the keyboard.
+  ///
+  /// [enabled] false = let taps fall through (keyboard already up).
+  Widget _captureField({required bool enabled}) => IgnorePointer(
+        ignoring: !enabled,
+        child: Opacity(
+          // Not 0: some WebKit builds refuse to focus fully transparent
+          // inputs. Visually indistinguishable.
+          opacity: 0.011,
+          child: TextField(
+            controller: _textController,
+            focusNode: _keyboardFocus,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableInteractiveSelection: false,
+            showCursor: false,
+            keyboardType: TextInputType.visiblePassword,
+            // >= 16px or iOS Safari zooms the whole page on focus.
+            style: const TextStyle(fontSize: 16, color: Colors.transparent),
+            decoration: const InputDecoration(
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              isCollapsed: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+            onChanged: _onTyped,
+            onSubmitted: (_) {
+              _sendKey(PortableKey.enter);
+              _keyboardFocus.requestFocus();
+            },
+          ),
+        ),
+      );
+
+  /// Bottom-bar keyboard toggle. Keyboard down: the capture field covers the
+  /// button, so the tap raises the keyboard natively. Keyboard up: the field
+  /// lets taps through and the button hides everything.
+  Widget _keyboardButton() {
+    final up = _keyboardFocus.hasFocus;
+    return SizedBox(
+      width: 48,
+      height: 48,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _glassButton(
+            icon: up ? Icons.keyboard_hide : Icons.keyboard,
+            onTap: up
+                ? _hideKeyboard
+                : () => _keyboardFocus.requestFocus(), // non-web fallback
+          ),
+          Positioned.fill(child: _captureField(enabled: !up)),
+        ],
+      ),
+    );
   }
 
   /// Paste: read the phone clipboard and TYPE it into the focused app on the
@@ -1153,6 +1208,48 @@ class _ScreenViewerState extends State<ScreenViewer> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  // Re-raise the keyboard after iOS dismissed it. Same trick
+                  // as the bottom button: the tap lands on the capture field
+                  // only while the keyboard is down.
+                  if (!_keyboardFocus.hasFocus)
+                    GestureDetector(
+                      onTap: () => _keyboardFocus.requestFocus(),
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.keyboard,
+                                  size: 16, color: Colors.black),
+                              SizedBox(width: 6),
+                              Text('TYPE',
+                                  style: TextStyle(
+                                      color: Colors.black,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700)),
+                            ]),
+                      ),
+                    ),
+                  if (!_keyboardFocus.hasFocus)
+                    GestureDetector(
+                      onTap: _hideKeyboard,
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF23262E),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.close_rounded,
+                            size: 16, color: Colors.white),
+                      ),
+                    ),
                   keyChip(PortableKey.escape, 'ESC'),
                   keyChip(PortableKey.tab, 'TAB'),
                   keyChip(PortableKey.enter, 'RET'),
@@ -1189,27 +1286,6 @@ class _ScreenViewerState extends State<ScreenViewer> {
                     ),
                   ),
                 ],
-              ),
-            ),
-            // Hidden capture field: keeps the soft keyboard up and lets us
-            // observe typing (incl. backspace via the sentinel).
-            SizedBox(
-              height: 1,
-              child: Opacity(
-                opacity: 0,
-                child: TextField(
-                  controller: _textController,
-                  focusNode: _keyboardFocus,
-                  autofocus: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  keyboardType: TextInputType.visiblePassword,
-                  onChanged: _onTyped,
-                  onSubmitted: (_) {
-                    _sendKey(PortableKey.enter);
-                    _keyboardFocus.requestFocus();
-                  },
-                ),
               ),
             ),
           ],
