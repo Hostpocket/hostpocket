@@ -192,7 +192,6 @@ class RemoteEngine extends ChangeNotifier {
   bool _disposed = false;
   bool _reconnecting = false;
   Timer? _discTimer;
-  DateTime _lastPong = DateTime.now();
 
   Future<void> connect(String masterPassword) async {
     _password = masterPassword;
@@ -285,7 +284,6 @@ class RemoteEngine extends ChangeNotifier {
     }
 
     _listen(peer);
-    _lastPong = DateTime.now();
     _connectWatchdog?.cancel();
     _setPhase(RemotePhase.connected);
     _startPing(peer);
@@ -324,12 +322,21 @@ class RemoteEngine extends ChangeNotifier {
     if (_disposed) return;
     if (phase == RemotePhase.offline) {
       reconnectNow();
-    } else if (phase == RemotePhase.connected &&
-        DateTime.now().difference(_lastPong) > const Duration(seconds: 8)) {
-      _scheduleReconnect();
-    } else if (phase == RemotePhase.connected) {
-      _peer?.send(Channels.control,
-          ControlMsg.ping(_pingSeq++, DateTime.now().microsecondsSinceEpoch));
+    } else if (phase == RemotePhase.connected && _peer != null) {
+      // Probe instead of guessing: ping now; if nothing answers within 5s
+      // the session really is dead — reconnect right away rather than
+      // waiting for the regular watchdog.
+      final peer = _peer!;
+      _outstandingPing = null;
+      _sendPing(peer);
+      final probe = _outstandingPing;
+      Timer(const Duration(seconds: 5), () {
+        if (!_disposed && _peer == peer && phase == RemotePhase.connected &&
+            _outstandingPing != null && _outstandingPing == probe) {
+          RemoteLog.emit('conn', 'resume probe unanswered — reconnecting');
+          _scheduleReconnect();
+        }
+      });
     }
     if (_clipboardPushOnResume && phase == RemotePhase.connected) {
       unawaited(pushClipboard());
@@ -483,7 +490,7 @@ class RemoteEngine extends ChangeNotifier {
           final sent = msg['ts'] as int;
           lastRtt = Duration(
               microseconds: DateTime.now().microsecondsSinceEpoch - sent);
-          _lastPong = DateTime.now();
+          _outstandingPing = null;
           notifyListeners();
       }
     });
@@ -499,10 +506,12 @@ class RemoteEngine extends ChangeNotifier {
           // to recover before rebuilding the whole session.
           _discTimer ??= Timer(const Duration(seconds: 6), () {
             _discTimer = null;
+            RemoteLog.emit('conn', 'ICE disconnected 6s — reconnecting');
             _scheduleReconnect();
           });
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
         case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
+          RemoteLog.emit('conn', 'peer connection $st — reconnecting');
           _scheduleReconnect();
         default:
           break;
@@ -569,19 +578,39 @@ class RemoteEngine extends ChangeNotifier {
     });
   }
 
+  DateTime? _outstandingPing; // oldest ping sent since the last pong
+
+  void _sendPing(PeerSession peer) {
+    _outstandingPing ??= DateTime.now();
+    peer.send(Channels.control,
+        ControlMsg.ping(_pingSeq++, DateTime.now().microsecondsSinceEpoch));
+  }
+
+  /// Dead = a ping has gone unanswered for 15s (several pings in a row
+  /// lost). Tolerates host hiccups; never fires just because WE were asleep.
+  bool _pingDead() {
+    final o = _outstandingPing;
+    return o != null &&
+        DateTime.now().difference(o) > const Duration(seconds: 15);
+  }
+
   void _startPing(PeerSession peer) {
+    _outstandingPing = null;
     _pingTimer?.cancel();
     _pingTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       // Watchdog: a killed host app leaves the connection half-open — the
       // ICE state can dangle for a long time, but pongs stop immediately.
-      // 3 missed pings (12s) = gone.
-      if (phase == RemotePhase.connected &&
-          DateTime.now().difference(_lastPong) > const Duration(seconds: 12)) {
+      //
+      // Judge by an UNANSWERED ping, never by "time since last pong": a
+      // backgrounded tab/app has its timers throttled (Safari: ~1/min), so
+      // "no pong for 60s" just means we never asked. Killing on that tore
+      // down healthy sessions over and over.
+      if (phase == RemotePhase.connected && _pingDead()) {
+        RemoteLog.emit('conn', 'no pong for 15s after ping — reconnecting');
         _scheduleReconnect();
         return;
       }
-      peer.send(Channels.control,
-          ControlMsg.ping(_pingSeq++, DateTime.now().microsecondsSinceEpoch));
+      _sendPing(peer);
     });
   }
 

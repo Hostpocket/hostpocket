@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'host_log.dart';
@@ -22,9 +24,55 @@ class ScreenPublisher {
   /// ScreenCaptureKit/DXGI session that blocks DRM playback on the host.
   final _liveStreams = <MediaStream>{};
 
-  /// Available screens (multi-monitor). Call before [publish] to offer a picker.
+  List<DesktopCapturerSource>? _screens;
+  String? _screensKey;
+  Future<List<DesktopCapturerSource>>? _screensInFlight;
+
+  static const _displaysChannel = MethodChannel('tether/displays');
+
+  /// Available screens (multi-monitor), CACHED.
+  ///
+  /// flutter_webrtc's getSources() is brutally expensive on macOS: it runs
+  /// RTCDesktopMediaList.UpdateSourceList(updateAllThumbnails: YES)
+  /// synchronously on the main thread — a full-resolution capture of EVERY
+  /// display plus JPEG encodes, hundreds of MB transient. With Flutter's
+  /// merged UI/platform thread that freezes Dart too, so pongs stop, the
+  /// phone reconnects, the new session lists screens again… a storm.
+  ///
+  /// It only has to run once: it fills the native source table that
+  /// getDisplayMedia(deviceId) looks ids up in. After that we re-list only
+  /// when the display set actually changes, detected via the cheap native
+  /// CGGetActiveDisplayList channel.
   Future<List<DesktopCapturerSource>> listScreens() async {
-    return desktopCapturer.getSources(types: [SourceType.Screen]);
+    final key = await _displayKey();
+    final cached = _screens;
+    if (cached != null && cached.isNotEmpty && key != null && key == _screensKey) {
+      return cached;
+    }
+    final inflight = _screensInFlight;
+    if (inflight != null) return inflight;
+    final f = desktopCapturer.getSources(types: [SourceType.Screen]).then((l) {
+      _screens = l;
+      _screensKey = key;
+      HostLog.emit('screen', 'display sources refreshed (${l.length})');
+      return l;
+    }).whenComplete(() => _screensInFlight = null);
+    _screensInFlight = f;
+    return f;
+  }
+
+  /// Sorted active display ids, e.g. "1,3" — null where unavailable (then
+  /// the cache is still used once filled; Windows/Linux have no such cost).
+  Future<String?> _displayKey() async {
+    if (!Platform.isMacOS) return 'static';
+    try {
+      final raw = await _displaysChannel.invokeMethod<List<dynamic>>('bounds');
+      final ids = [for (final d in raw ?? const []) (d as Map)['id'] as int]
+        ..sort();
+      return ids.join(',');
+    } catch (_) {
+      return null;
+    }
   }
 
   /// True once we've confirmed macOS will actually give us frames.
@@ -60,6 +108,7 @@ class ScreenPublisher {
     // That is the black screen. Default to the primary display.
     source ??= await _defaultSource();
     _source = source;
+    _paused = false; // a fresh publish is live by definition
     final constraints = <String, dynamic>{
       'audio': false,
       'video': {
@@ -232,7 +281,17 @@ class ScreenPublisher {
   /// and resume re-acquires getDisplayMedia and swaps it in with
   /// replaceTrack, which needs NO renegotiation (seamless, no black frame).
   Future<void> setPaused(bool paused) async {
-    if (_paused == paused) return;
+    // Trust the real capture state, not just the flag: a fresh publish()
+    // after a paused session must still be pausable, and a resume must never
+    // stack a second capture on top of a live one.
+    if (paused && _stream == null) {
+      _paused = true;
+      return;
+    }
+    if (!paused && _stream != null && !_paused) return;
+    if (_paused == paused && (paused ? _stream == null : _stream != null)) {
+      return;
+    }
     _paused = paused;
     if (paused) {
       _pausedSource = _source;
@@ -316,6 +375,7 @@ class ScreenPublisher {
     }
     _sender = null;
     _pc = null;
+    _paused = false; // next session starts clean (see setPaused)
     for (final st in _liveStreams.toList()) {
       await _disposeStream(st);
     }
