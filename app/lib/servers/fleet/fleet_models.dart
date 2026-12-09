@@ -373,3 +373,28 @@ String fmtUptime(double? seconds) {
   if (d.inMinutes > 0) return '${d.inMinutes}m';
   return '${d.inSeconds}s';
 }
+
+// ---------------------------------------------------------------------------
+// Static hardware / OS specs (fetched once when a server's detail opens).
+// ---------------------------------------------------------------------------
+
+/// One "label: value" line in a specs section (e.g. Model: HP 250 G7).
+class SpecRow {
+  const SpecRow(this.label, this.value);
+  final String label;
+  final String value;
+}
+
+/// A titled group of [SpecRow]s (System, CPU, Memory, Storage, …).
+class SpecSection {
+  const SpecSection(this.title, this.rows);
+  final String title;
+  final List<SpecRow> rows;
+}
+
+/// Everything the specs probe reported, in the order the server printed it.
+class ServerSpecs {
+  const ServerSpecs(this.sections);
+  final List<SpecSection> sections;
+  bool get isEmpty => sections.every((s) => s.rows.isEmpty);
+}

@@ -42,6 +42,11 @@ class _ServerScopeViewState extends State<ServerScopeView> {
   bool _paused = false;
   ProcSort _sort = ProcSort.cpu;
 
+  // Static hardware/OS specs: read once on open (and on manual refresh), never
+  // polled — they don't change between 2 s ticks.
+  ServerSpecs? _specs;
+  bool _specsLoading = true;
+
   FleetNode get node => widget.node;
   ServerStore get store => widget.store;
 
@@ -51,7 +56,23 @@ class _ServerScopeViewState extends State<ServerScopeView> {
     AppActivity.instance.retain();
     AppActivity.instance.state.addListener(_onActivity);
     _poll();
+    _loadSpecs();
     _timer = Timer.periodic(_interval, (_) => _poll());
+  }
+
+  Future<void> _loadSpecs() async {
+    if (mounted) setState(() => _specsLoading = true);
+    try {
+      final out = await node.conn.run(specsProbe);
+      if (!mounted) return;
+      setState(() {
+        _specs = parseSpecs(out);
+        _specsLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _specsLoading = false); // keep any earlier specs on screen
+    }
   }
 
   void _onActivity() {
@@ -276,6 +297,8 @@ class _ServerScopeViewState extends State<ServerScopeView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
       children: [
+        _specsCard(),
+        const SizedBox(height: 12),
         _coresCard(s),
         if (MetricsHistory.instance.cpu(node.profile.id).length >= 3) ...[
           const SizedBox(height: 12),
@@ -294,6 +317,71 @@ class _ServerScopeViewState extends State<ServerScopeView> {
         const SizedBox(height: 12),
         _procTable(s),
       ],
+    );
+  }
+
+  /// Static hardware/OS facts (model, CPU, RAM, disks, GPU, network, power).
+  Widget _specsCard() {
+    final sp = _specs;
+    final Widget body;
+    if (sp == null && _specsLoading) {
+      body = Row(children: [
+        const SizedBox(
+          width: 14,
+          height: 14,
+          child: CircularProgressIndicator(color: T.signal, strokeWidth: 2),
+        ),
+        const SizedBox(width: 10),
+        Text('Reading hardware…',
+            style: T.body.copyWith(fontSize: 12, color: T.inkFaint)),
+      ]);
+    } else if (sp == null || sp.isEmpty) {
+      body = Text("Couldn't read hardware specs from this server.",
+          style: T.body.copyWith(fontSize: 12, color: T.inkFaint));
+    } else {
+      body = Wrap(spacing: 32, runSpacing: 18, children: [
+        for (final sec in sp.sections)
+          SizedBox(
+            width: 320,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(sec.title.toUpperCase(),
+                  style: T.mono.copyWith(
+                      fontSize: 10, letterSpacing: 1.2, color: T.inkFaint)),
+              const SizedBox(height: 6),
+              for (final r in sec.rows)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 104,
+                          child: Text(r.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: T.body
+                                  .copyWith(fontSize: 12, color: T.inkFaint)),
+                        ),
+                        Expanded(
+                          child: SelectableText(r.value,
+                              style: T.bodyInk.copyWith(fontSize: 12.5)),
+                        ),
+                      ]),
+                ),
+            ]),
+          ),
+      ]);
+    }
+    return _panel(
+      'SPECS',
+      body,
+      trailing: IconButton(
+        tooltip: 'Re-read specs',
+        iconSize: 16,
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.refresh_rounded, color: T.inkDim),
+        onPressed: _specsLoading ? null : _loadSpecs,
+      ),
     );
   }
 
