@@ -521,7 +521,8 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
     return GestureDetector(
       onTap: () {
         HapticFeedback.mediumImpact();
-        engine.focusWindow(app.id, win['wid'] as int);
+        engine.focusWindow(app.id, win['wid'] as int,
+            asId: win['asId'] as int?);
       },
       child: Container(
         clipBehavior: Clip.antiAlias,

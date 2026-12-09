@@ -64,7 +64,7 @@ class _WindowSwitcherPageState extends State<WindowSwitcherPage> {
     HapticFeedback.mediumImpact();
     final wid = w['wid'] as int;
     engine.focusWindow(widget.app.id, wid,
-        tab: tab, asId: tab == null ? null : w['asId'] as int?);
+        tab: tab, asId: w['asId'] as int?);
     setState(() => _justFocused = wid);
     _clearFocused?.cancel();
     _clearFocused = Timer(const Duration(milliseconds: 1600), () {

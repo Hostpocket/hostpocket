@@ -239,15 +239,35 @@ class AppCatalog {
     }
   }
 
+  int _focusSeq = 0;
+
+  /// Bring one exact window forward. Only the LATEST request runs: taps
+  /// that queued up while the Mac was busy used to all fire in sequence,
+  /// flipping between windows/Spaces "on their own".
   Future<void> focusWindow(String id, int wid,
       {int? tabIndex, int? asId}) async {
     if (!Platform.isMacOS) return;
-    if (tabIndex != null && asId != null) {
-      final name = _appName(id).replaceAll('"', '');
+    final my = ++_focusSeq;
+    await Future<void>.delayed(const Duration(milliseconds: 60)); // coalesce
+    if (my != _focusSeq) return;
+    final name = _appName(id).replaceAll('"', '');
+    if (asId != null && _chromium.contains(name)) {
+      // Chromium knows its own windows across Spaces: put this one in front
+      // (and switch tab if asked) before activating.
       await Process.run('osascript', [
         '-e',
-        'tell application "$name" to set active tab index of window id $asId to $tabIndex',
+        'tell application "$name"',
+        '-e',
+        if (tabIndex != null)
+          'set active tab index of window id $asId to $tabIndex'
+        else
+          'set index of window id $asId to 1',
+        '-e',
+        if (tabIndex != null) 'set index of window id $asId to 1' else 'activate',
+        '-e',
+        'end tell',
       ]);
+      if (my != _focusSeq) return;
     }
     await _win.invokeMethod<bool>('focus', {'path': id, 'wid': wid});
   }

@@ -166,8 +166,21 @@ class MainFlutterWindow: NSWindow {
         DispatchQueue.global(qos: .userInitiated).async {
           let raised = TetherWindows.raise(appPath: path, wid: CGWindowID(wid))
           DispatchQueue.main.async {
-            TetherWindows.app(path)?.activate(options: [])
-            result(raised)
+            // macOS 14+ "cooperative activation" ignores activate() from a
+            // background app — the window got raised but stayed BEHIND the
+            // frontmost app, so taps looked dead. openApplication with
+            // activates=true is the permitted way (same as Dock launching).
+            let cfg = NSWorkspace.OpenConfiguration()
+            cfg.activates = true
+            NSWorkspace.shared.openApplication(
+              at: URL(fileURLWithPath: path), configuration: cfg
+            ) { _, _ in
+              // Re-raise after activation so the CHOSEN window ends on top.
+              DispatchQueue.global(qos: .userInitiated).async {
+                _ = TetherWindows.raise(appPath: path, wid: CGWindowID(wid))
+                DispatchQueue.main.async { result(raised) }
+              }
+            }
           }
         }
       default:
