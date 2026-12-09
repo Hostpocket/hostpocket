@@ -17,6 +17,7 @@ import 'core/telemetry.dart';
 import 'core/version_gate.dart';
 import 'core/update_check.dart';
 import 'ui/tether_style.dart';
+import 'remote/connection_overlay.dart';
 
 /// Default signaling server. Override at build time:
 ///   flutter run --dart-define=TETHER_SIGNALING=wss://your-server/ws
@@ -80,10 +81,16 @@ class TetherApp extends StatelessWidget {
       title: 'Tether',
       debugShowCheckedModeBanner: false,
       theme: T.theme(),
+      navigatorKey: _navKey,
+      // Connection status floats above EVERY route (see ConnectionOverlay).
+      builder: (context, child) => ConnectionOverlay(
+          navigatorKey: _navKey, child: child ?? const SizedBox.shrink()),
       home: const _Root(),
     );
   }
 }
+
+final _navKey = GlobalKey<NavigatorState>();
 
 /// First run -> immersive onboarding; afterwards straight to the mode's home.
 class _Root extends StatefulWidget {

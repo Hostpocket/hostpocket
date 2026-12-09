@@ -96,6 +96,10 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
+          # Runner images ship a stale CocoaPods spec index; a plugin bump
+          # (e.g. wakelock_plus) then fails "specs repository is too
+          # out-of-date". Refresh it and resolve before Xcode runs.
+          (cd macos && pod install --repo-update)
           flutter build macos --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
       - name: Bundle framework, sign, zip
         run: |

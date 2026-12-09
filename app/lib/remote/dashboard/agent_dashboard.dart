@@ -89,27 +89,7 @@ class _AgentDashboardState extends State<AgentDashboard> {
           child: SafeArea(
         child: Column(
           children: [
-            if (engine.phase == RemotePhase.reconnecting)
-              _ConnBanner(
-                color: T.amber,
-                text: 'CONNECTION LOST — RECONNECTING…',
-                trailing: const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: T.amber)),
-              )
-            else if (engine.phase == RemotePhase.failed)
-              _ConnBanner(
-                color: T.danger,
-                text: engine.failureReason ?? 'CONNECTION FAILED',
-                trailing: TextButton(
-                  onPressed: () =>
-                      Navigator.popUntil(context, (r) => r.isFirst),
-                  child: Text('BACK',
-                      style: T.label.copyWith(color: T.danger, fontSize: 11)),
-                ),
-              ),
+            // Drops/reconnects: the app-wide ConnectionOverlay.
             Expanded(child: _content(context)),
           ],
         ),
@@ -262,33 +242,6 @@ class _AgentDashboardState extends State<AgentDashboard> {
                 ),
               ),
       ],
-    );
-  }
-}
-
-/// Thin connection-state strip pinned above the dashboard content.
-class _ConnBanner extends StatelessWidget {
-  const _ConnBanner(
-      {required this.color, required this.text, required this.trailing});
-  final Color color;
-  final String text;
-  final Widget trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-      color: color.withValues(alpha: 0.12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(text.toUpperCase(),
-                style: T.label.copyWith(color: color, fontSize: 11)),
-          ),
-          trailing,
-        ],
-      ),
     );
   }
 }

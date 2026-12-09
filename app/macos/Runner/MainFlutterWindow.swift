@@ -1,4 +1,6 @@
+import ApplicationServices
 import Cocoa
+import ScreenCaptureKit
 import FlutterMacOS
 import macos_window_utils
 
@@ -132,6 +134,37 @@ class MainFlutterWindow: NSWindow {
       }
     }
 
+    // Window switcher (phone: "Windows" on a Dock app): list an app's
+    // windows, JPEG previews of them, and raise a specific one. On demand
+    // only — nothing here runs unless the phone opens the switcher.
+    let windows = FlutterMethodChannel(
+      name: "tether/windows",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    windows.setMethodCallHandler { call, result in
+      let args = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "list":
+        guard let path = args["path"] as? String else { result([]); return }
+        result(TetherWindows.list(appPath: path))
+      case "thumbs":
+        let ids = (args["ids"] as? [Int] ?? []).map { CGWindowID($0) }
+        let maxW = args["maxW"] as? Int ?? 640
+        TetherWindows.thumbs(ids: ids, maxW: maxW) { map in
+          DispatchQueue.main.async {
+            var out: [String: FlutterStandardTypedData] = [:]
+            for (k, v) in map { out[String(k)] = FlutterStandardTypedData(bytes: v) }
+            result(out)
+          }
+        }
+      case "focus":
+        guard let path = args["path"] as? String, let wid = args["wid"] as? Int
+        else { result(false); return }
+        result(TetherWindows.focus(appPath: path, wid: CGWindowID(wid)))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
     super.awakeFromNib()
   }
 }
@@ -208,5 +241,120 @@ enum TetherApps {
               operation: .copy, fraction: 1.0)
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])
+  }
+}
+
+/// Private but long-stable AX → CGWindowID bridge (used by every window
+/// manager on macOS). Lets us raise EXACTLY the window the phone picked.
+@_silgen_name("_AXUIElementGetWindow")
+func _AXUIElementGetWindow(_ el: AXUIElement, _ wid: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+enum TetherWindows {
+  static func app(_ path: String) -> NSRunningApplication? {
+    NSWorkspace.shared.runningApplications.first { $0.bundleURL?.path == path }
+  }
+
+  /// Real document windows of the app (all Spaces, incl. minimized):
+  /// layer 0, a sane size, and a title (titles need Screen Recording, which
+  /// the host already has for screen sharing).
+  static func list(appPath: String) -> [[String: Any]] {
+    guard let pid = app(appPath)?.processIdentifier else { return [] }
+    let info = CGWindowListCopyWindowInfo(
+      [.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    var minimized = Set<CGWindowID>()
+    let axApp = AXUIElementCreateApplication(pid)
+    var raw: CFTypeRef?
+    if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &raw) == .success,
+      let axWins = raw as? [AXUIElement]
+    {
+      for w in axWins {
+        var id: CGWindowID = 0
+        var m: CFTypeRef?
+        if _AXUIElementGetWindow(w, &id) == .success,
+          AXUIElementCopyAttributeValue(w, kAXMinimizedAttribute as CFString, &m) == .success,
+          (m as? Bool) == true
+        {
+          minimized.insert(id)
+        }
+      }
+    }
+    var out: [[String: Any]] = []
+    for w in info {
+      guard (w[kCGWindowOwnerPID as String] as? Int32) == pid,
+        (w[kCGWindowLayer as String] as? Int) == 0,
+        let id = w[kCGWindowNumber as String] as? Int,
+        let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+        let width = b["Width"], let height = b["Height"],
+        width >= 120, height >= 90
+      else { continue }
+      let title = (w[kCGWindowName as String] as? String) ?? ""
+      if title.isEmpty { continue }
+      out.append([
+        "wid": id, "title": title,
+        "x": Int(b["X"] ?? 0), "y": Int(b["Y"] ?? 0),
+        "w": Int(width), "h": Int(height),
+        "onscreen": (w[kCGWindowIsOnscreen as String] as? Bool) ?? false,
+        "minimized": minimized.contains(CGWindowID(id)),
+      ])
+    }
+    return out
+  }
+
+  /// JPEG previews via ScreenCaptureKit (macOS 14+; older → no previews,
+  /// the phone shows a title card). One shareable-content fetch per batch.
+  static func thumbs(ids: [CGWindowID], maxW: Int, done: @escaping ([CGWindowID: Data]) -> Void) {
+    guard #available(macOS 14.0, *), !ids.isEmpty else { done([:]); return }
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in
+      guard let content = content else { done([:]); return }
+      let wanted = content.windows.filter { ids.contains($0.windowID) }
+      if wanted.isEmpty { done([:]); return }
+      var out: [CGWindowID: Data] = [:]
+      let lock = NSLock()
+      let group = DispatchGroup()
+      for win in wanted {
+        group.enter()
+        let filter = SCContentFilter(desktopIndependentWindow: win)
+        let cfg = SCStreamConfiguration()
+        let scale = min(1.0, Double(maxW) / max(1.0, Double(win.frame.width)))
+        cfg.width = max(64, Int(Double(win.frame.width) * scale))
+        cfg.height = max(48, Int(Double(win.frame.height) * scale))
+        cfg.showsCursor = false
+        SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) { img, _ in
+          if let img = img,
+            let jpg = NSBitmapImageRep(cgImage: img).representation(
+              using: .jpeg, properties: [.compressionFactor: 0.55])
+          {
+            lock.lock()
+            out[win.windowID] = jpg
+            lock.unlock()
+          }
+          group.leave()
+        }
+      }
+      group.notify(queue: .global()) { done(out) }
+    }
+  }
+
+  /// Bring one specific window to the front (un-minimizing if needed).
+  static func focus(appPath: String, wid: CGWindowID) -> Bool {
+    guard let running = app(appPath) else { return false }
+    let axApp = AXUIElementCreateApplication(running.processIdentifier)
+    var raw: CFTypeRef?
+    var raised = false
+    if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &raw) == .success,
+      let axWins = raw as? [AXUIElement]
+    {
+      for w in axWins {
+        var id: CGWindowID = 0
+        guard _AXUIElementGetWindow(w, &id) == .success, id == wid else { continue }
+        AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+        raised = true
+        break
+      }
+    }
+    running.activate(options: [.activateIgnoringOtherApps])
+    return raised
   }
 }

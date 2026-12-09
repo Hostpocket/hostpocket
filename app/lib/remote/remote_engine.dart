@@ -52,6 +52,10 @@ enum RemotePhase {
   pendingApproval,
   connected,
   reconnecting,
+
+  /// Automatic retries are used up — the connection is down until the user
+  /// taps Reconnect (or brings the app back to the foreground).
+  offline,
   failed,
 }
 
@@ -74,6 +78,19 @@ class RemoteEngine extends ChangeNotifier {
   final Uri signalingUrl;
   final String hostDeviceId;
   final String deviceName;
+
+  /// The session the app-wide connection overlay follows (see
+  /// ConnectionOverlay). Set on connect, cleared on disconnect.
+  static final active = ValueNotifier<RemoteEngine?>(null);
+
+  /// Automatic reconnect attempts before giving up to [RemotePhase.offline].
+  static const maxAutoRetries = 2;
+
+  /// 1-based attempt currently running while [phase] is reconnecting.
+  int reconnectAttempt = 0;
+
+  /// When the session last came back after a drop (drives "Reconnected").
+  DateTime? recoveredAt;
 
   /// Structured device info ({os, model}) for the host's trust list.
   final Map<String, String>? deviceMeta;
@@ -125,7 +142,7 @@ class RemoteEngine extends ChangeNotifier {
   static bool get _clipboardPushOnResume =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  _ResumeObserver? _resumeObs;
+  _ResumeObserver? _lifecycle;
 
   /// Push the phone's clipboard to the computer if it changed. Only call
   /// from a user action or app resume (see [_clipboardPushOnResume]).
@@ -179,6 +196,9 @@ class RemoteEngine extends ChangeNotifier {
 
   Future<void> connect(String masterPassword) async {
     _password = masterPassword;
+    active.value = this;
+    _lifecycle ??= _ResumeObserver(_onResume);
+    WidgetsBinding.instance.addObserver(_lifecycle!);
     if (kIsWeb) unawaited(RemoteLog.start(signalingUrl, hostDeviceId));
     await renderer.initialize();
     // First-connect watchdog: the very first attempt sometimes stalls in
@@ -274,13 +294,8 @@ class RemoteEngine extends ChangeNotifier {
     // pauses when you CLOSE the screen view — which still frees DRM playback
     // whenever you're not actually watching, without any pause-while-watching
     // race.
-    // Phone -> computer clipboard: no polling (see _clipboardPushOnResume).
-    if (_clipboardPushOnResume && _resumeObs == null) {
-      _resumeObs = _ResumeObserver(() {
-        if (phase == RemotePhase.connected) unawaited(pushClipboard());
-      });
-      WidgetsBinding.instance.addObserver(_resumeObs!);
-    }
+    // Phone -> computer clipboard: no polling (see _clipboardPushOnResume);
+    // pushed from _onResume instead.
   }
 
   /// Kick off the background reconnect loop (idempotent). Called when the
@@ -289,16 +304,39 @@ class RemoteEngine extends ChangeNotifier {
   void _scheduleReconnect() {
     if (_disposed || _reconnecting) return;
     _reconnecting = true;
+    reconnectAttempt = 0;
     _setPhase(RemotePhase.reconnecting);
     unawaited(_reconnectLoop());
   }
 
-  Future<void> _reconnectLoop() async {
-    _pingTimer?.cancel();
-    _discTimer?.cancel();
-    _discTimer = null;
-    hasVideo = false;
-    notifyListeners();
+  /// User tapped Reconnect (or came back to the app while offline): a fresh
+  /// round of automatic attempts.
+  void reconnectNow() {
+    if (_disposed || _reconnecting) return;
+    HapticFeedback.lightImpact();
+    _scheduleReconnect();
+  }
+
+  /// App came back to the foreground. A phone that was locked/backgrounded
+  /// usually returns to a dead connection the pings haven't caught yet —
+  /// check right away instead of letting the user stare at a frozen screen.
+  void _onResume() {
+    if (_disposed) return;
+    if (phase == RemotePhase.offline) {
+      reconnectNow();
+    } else if (phase == RemotePhase.connected &&
+        DateTime.now().difference(_lastPong) > const Duration(seconds: 8)) {
+      _scheduleReconnect();
+    } else if (phase == RemotePhase.connected) {
+      _peer?.send(Channels.control,
+          ControlMsg.ping(_pingSeq++, DateTime.now().microsecondsSinceEpoch));
+    }
+    if (_clipboardPushOnResume && phase == RemotePhase.connected) {
+      unawaited(pushClipboard());
+    }
+  }
+
+  Future<void> _teardownTransport() async {
     try {
       await _peer?.close();
     } catch (_) {}
@@ -307,12 +345,28 @@ class RemoteEngine extends ChangeNotifier {
     } catch (_) {}
     _peer = null;
     _signal = null;
+  }
 
-    var delay = const Duration(seconds: 2);
-    while (!_disposed) {
+  /// Bounded: [maxAutoRetries] attempts (each capped at 25s so a stalled
+  /// ICE/auth can't eat the budget), short pause between them, then
+  /// [RemotePhase.offline] with a Reconnect button — never a silent spinner.
+  Future<void> _reconnectLoop() async {
+    _pingTimer?.cancel();
+    _discTimer?.cancel();
+    _discTimer = null;
+    hasVideo = false;
+    notifyListeners();
+    await _teardownTransport();
+
+    for (var i = 1; i <= maxAutoRetries && !_disposed; i++) {
+      reconnectAttempt = i;
+      _setPhase(RemotePhase.reconnecting);
       try {
-        await _establish();
+        await _establish().timeout(const Duration(seconds: 25));
         _reconnecting = false;
+        reconnectAttempt = 0;
+        recoveredAt = DateTime.now();
+        notifyListeners();
         return;
       } on _AuthRejected catch (e) {
         // Password/trust problem — no point hammering the host.
@@ -321,22 +375,16 @@ class RemoteEngine extends ChangeNotifier {
         _reconnecting = false;
         return;
       } catch (_) {
-        // Transport failure — clean up the half-open attempt and retry.
-        try {
-          await _peer?.close();
-        } catch (_) {}
-        try {
-          await _signal?.close();
-        } catch (_) {}
-        _peer = null;
-        _signal = null;
+        await _teardownTransport();
         if (_disposed) break;
-        _setPhase(RemotePhase.reconnecting);
-        await Future.delayed(delay);
-        if (delay < const Duration(seconds: 12)) delay *= 2;
+        if (i < maxAutoRetries) {
+          await Future.delayed(const Duration(seconds: 2));
+        }
       }
     }
     _reconnecting = false;
+    reconnectAttempt = 0;
+    if (!_disposed) _setPhase(RemotePhase.offline);
   }
 
   void _listen(PeerSession peer) {
@@ -405,6 +453,20 @@ class RemoteEngine extends ChangeNotifier {
             _dockIconsDirty = true;
             notifyListeners();
           }
+        case 'wn-list':
+          windowsApp = msg['id'] as String?;
+          windows = [
+            for (final w in (msg['windows'] as List? ?? const []))
+              (w as Map).cast<String, dynamic>(),
+          ];
+          windowsLoading = false;
+          notifyListeners();
+        case 'wn-thumb':
+          if (msg['id'] == windowsApp) {
+            windowThumbs[msg['wid'] as int] =
+                base64Decode(msg['jpg'] as String);
+            notifyListeners();
+          }
         case 'dk-running':
           dockRunning = {
             for (final id in (msg['ids'] as List? ?? const [])) id as String,
@@ -434,7 +496,7 @@ class RemoteEngine extends ChangeNotifier {
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
           // Often transient (network flip, brief radio dropout). Let ICE try
           // to recover before rebuilding the whole session.
-          _discTimer ??= Timer(const Duration(seconds: 10), () {
+          _discTimer ??= Timer(const Duration(seconds: 6), () {
             _discTimer = null;
             _scheduleReconnect();
           });
@@ -508,11 +570,12 @@ class RemoteEngine extends ChangeNotifier {
 
   void _startPing(PeerSession peer) {
     _pingTimer?.cancel();
-    _pingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _pingTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       // Watchdog: a killed host app leaves the connection half-open — the
       // ICE state can dangle for a long time, but pongs stop immediately.
+      // 3 missed pings (12s) = gone.
       if (phase == RemotePhase.connected &&
-          DateTime.now().difference(_lastPong) > const Duration(seconds: 20)) {
+          DateTime.now().difference(_lastPong) > const Duration(seconds: 12)) {
         _scheduleReconnect();
         return;
       }
@@ -720,6 +783,35 @@ class RemoteEngine extends ChangeNotifier {
     return d;
   }
 
+  // --- window switcher ----------------------------------------------------
+
+  /// App (Dock id) whose windows are listed in [windows].
+  String? windowsApp;
+  List<Map<String, dynamic>> windows = const [];
+  final windowThumbs = <int, Uint8List>{};
+  bool windowsLoading = false;
+
+  /// Ask the host for an app's windows; previews stream in after the list.
+  void requestWindows(String appId) {
+    if (windowsApp != appId) {
+      windows = const [];
+      windowThumbs.clear();
+    }
+    windowsApp = appId;
+    windowsLoading = true;
+    notifyListeners();
+    _peer?.send(Channels.control, {'t': 'wn-list', 'id': appId});
+  }
+
+  void focusWindow(String appId, int wid, {int? tab, int? asId}) =>
+      _peer?.send(Channels.control, {
+        't': 'wn-focus',
+        'id': appId,
+        'wid': wid,
+        if (tab != null) 'tab': tab,
+        if (asId != null) 'asId': asId,
+      });
+
   // --- terminal ----------------------------------------------------------
 
   PeerSession? get peer => _peer;
@@ -728,8 +820,23 @@ class RemoteEngine extends ChangeNotifier {
   /// Drives the local session-time log (see SessionLog — never leaves device).
   DateTime? _sessionStart;
 
+  /// Test hook: drive the phase machine without a network.
+  @visibleForTesting
+  void debugSetPhase(RemotePhase p, {int attempt = 0}) {
+    reconnectAttempt = attempt;
+    if (p == RemotePhase.connected && everConnected) {
+      recoveredAt = DateTime.now();
+    }
+    _setPhase(p);
+  }
+
+  /// True once this session has been live at least once — the overlay only
+  /// speaks up for DROPS, not for the initial connect (connect page owns that).
+  bool everConnected = false;
+
   void _setPhase(RemotePhase p) {
     if (p == RemotePhase.connected) {
+      everConnected = true;
       if (_sessionStart == null) {
         _sessionStart = DateTime.now();
         Telemetry.sessionStart('p2p');
@@ -754,13 +861,14 @@ class RemoteEngine extends ChangeNotifier {
   Future<void> disconnect() async {
     _flushSessionLog();
     _disposed = true;
+    if (active.value == this) active.value = null;
+    if (_lifecycle != null) {
+      WidgetsBinding.instance.removeObserver(_lifecycle!);
+      _lifecycle = null;
+    }
     _connectWatchdog?.cancel();
     _pingTimer?.cancel();
     _remoteStatsTimer?.cancel();
-    if (_resumeObs != null) {
-      WidgetsBinding.instance.removeObserver(_resumeObs!);
-      _resumeObs = null;
-    }
     _discTimer?.cancel();
     await _peer?.close();
     await _signal?.close();

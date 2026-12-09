@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
+import 'window_switcher_page.dart';
 
 /// The Dock: your most-used computer apps as big one-tap tiles.
 ///
@@ -73,6 +74,8 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
     _runningPoll?.cancel();
     _clock?.cancel();
     _saveIcons?.cancel();
+    _edgeFlip?.cancel();
+    _pager.dispose();
     for (final t in _launching.values) {
       t.cancel();
     }
@@ -200,6 +203,19 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
     );
   }
 
+  void _openWindows(DockApp app) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WindowSwitcherPage(
+          engine: engine,
+          app: app,
+          icon: _AppIcon(engine: engine, app: app, size: 30),
+        ),
+      ),
+    );
+  }
+
   Future<void> _showActions(DockApp app) async {
     HapticFeedback.mediumImpact();
     final running = engine.dockRunning.contains(app.id);
@@ -253,6 +269,10 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
                 const SizedBox(height: 10),
                 action(Icons.open_in_new_rounded,
                     running ? 'Bring to front' : 'Open', () => _open(app)),
+                if (running && engine.dockHasIcons)
+                  action(Icons.view_carousel_rounded, 'Switch window…',
+                      () => _openWindows(app),
+                      color: T.signal),
                 if (running) ...[
                   action(Icons.close_rounded, 'Quit',
                       () => engine.dockQuit(app.id)),
@@ -365,63 +385,198 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
         style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
       );
 
+  // --- paged grid ------------------------------------------------------------
+
+  static const _cols = 4;
+  final _pager = PageController();
+  int _page = 0;
+  bool _dragging = false;
+  Timer? _edgeFlip;
+
+  void _goPage(int p) {
+    if (!_pager.hasClients) return;
+    _pager.animateToPage(p,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic);
+  }
+
+  /// While dragging in edit mode, hovering a screen edge flips the page so
+  /// apps can move between pages.
+  void _edgeHover(int dir, int pages) {
+    _edgeFlip ??= Timer(const Duration(milliseconds: 450), () {
+      _edgeFlip = null;
+      final next = (_page + dir).clamp(0, pages - 1);
+      if (next != _page) {
+        HapticFeedback.selectionClick();
+        _goPage(next);
+      }
+    });
+  }
+
+  void _edgeLeave() {
+    _edgeFlip?.cancel();
+    _edgeFlip = null;
+  }
+
   Widget _body() {
     if (!_loaded) return const SizedBox.shrink();
     if (_pins.isEmpty) return _empty();
     return LayoutBuilder(builder: (context, c) {
-      const gap = 14.0;
-      const pad = 20.0;
-      final w = c.maxWidth - pad * 2;
-      // Target ~120pt tiles; a landscape phone gets 6-7 columns, portrait 3-4,
-      // a tablet more. Never fewer than 3.
-      final cols = ((w + gap) / (120 + gap)).floor().clamp(3, 10);
-      final tileW = (w - gap * (cols - 1)) / cols;
-      final icon = (tileW * 0.62).clamp(48.0, 96.0);
-      return GridView.builder(
-        padding: const EdgeInsets.fromLTRB(pad, 14, pad, 24),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: cols,
-          mainAxisSpacing: gap,
-          crossAxisSpacing: gap,
-          mainAxisExtent: icon + 50,
-        ),
-        itemCount: _pins.length,
-        itemBuilder: (_, i) {
-          final app = _pins[i];
-          final tile = _DockTile(
-            engine: engine,
-            app: app,
-            iconSize: icon,
-            running: engine.dockRunning.contains(app.id),
-            launching: _launching.containsKey(app.id),
-            editing: _editing,
-            onTap: _editing ? null : () => _open(app),
-            onLongPress: _editing ? null : () => _showActions(app),
-            onRemove: () => _togglePin(app),
-          );
-          if (!_editing) return tile;
-          return DragTarget<String>(
-            onWillAcceptWithDetails: (d) {
-              _move(d.data, i);
-              return true;
+      const gap = 12.0;
+      const hPad = 18.0;
+      const dotsH = 26.0;
+      final cellW = (c.maxWidth - hPad * 2 - gap * (_cols - 1)) / _cols;
+      final avail = c.maxHeight - dotsH - 10;
+      final landscape = c.maxWidth > c.maxHeight;
+      // Landscape: exactly 2 rows filling the height. Portrait: rows hug the
+      // icon (square-ish cells) and as many fit as the screen allows.
+      final rows = landscape
+          ? 2
+          : ((avail + gap) / (cellW * 0.78 + 56 + gap)).floor().clamp(2, 6);
+      final cellH = landscape
+          ? (avail - gap * (rows - 1)) / rows
+          : cellW * 0.78 + 56;
+      final perPage = _cols * rows;
+      final pages = (_pins.length / perPage).ceil();
+      if (_page >= pages) _page = pages - 1;
+      // Big: as large as the cell allows, leaving room for the label + dot.
+      final icon = (cellH - 50).clamp(44.0, cellW * 0.78).clamp(44.0, 150.0);
+
+      Widget cell(int index) {
+        if (index >= _pins.length) return const SizedBox.shrink();
+        final app = _pins[index];
+        final tile = _DockTile(
+          engine: engine,
+          app: app,
+          iconSize: icon,
+          running: engine.dockRunning.contains(app.id),
+          launching: _launching.containsKey(app.id),
+          editing: _editing,
+          onTap: _editing ? null : () => _open(app),
+          onLongPress: _editing ? null : () => _showActions(app),
+          onRemove: () => _togglePin(app),
+          onSwipeUp: !_editing &&
+                  engine.dockHasIcons &&
+                  engine.dockRunning.contains(app.id)
+              ? () => _openWindows(app)
+              : null,
+        );
+        if (!_editing) return tile;
+        return DragTarget<String>(
+          onWillAcceptWithDetails: (d) {
+            _move(d.data, index);
+            return true;
+          },
+          onAcceptWithDetails: (_) => unawaited(_savePins()),
+          builder: (_, __, ___) => LongPressDraggable<String>(
+            data: app.id,
+            delay: const Duration(milliseconds: 160),
+            onDragStarted: () => setState(() => _dragging = true),
+            onDragEnd: (_) {
+              _edgeLeave();
+              setState(() => _dragging = false);
+              unawaited(_savePins());
             },
-            onAcceptWithDetails: (_) => unawaited(_savePins()),
-            builder: (_, __, ___) => LongPressDraggable<String>(
-              data: app.id,
-              delay: const Duration(milliseconds: 180),
-              feedback: Material(
-                color: Colors.transparent,
-                child: SizedBox(
-                  width: tileW,
-                  height: icon + 50,
-                  child: Transform.scale(scale: 1.08, child: tile),
-                ),
+            feedback: Material(
+              color: Colors.transparent,
+              child: SizedBox(
+                width: cellW,
+                height: cellH,
+                child: Transform.scale(scale: 1.08, child: tile),
               ),
-              childWhenDragging: Opacity(opacity: 0.25, child: tile),
-              child: tile,
+            ),
+            childWhenDragging: Opacity(opacity: 0.25, child: tile),
+            child: tile,
+          ),
+        );
+      }
+
+      Widget page(int p) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: hPad),
+            child: Column(
+              children: [
+                for (var r = 0; r < rows; r++) ...[
+                  if (r > 0) const SizedBox(height: gap),
+                  SizedBox(
+                    height: cellH,
+                    child: Row(
+                      children: [
+                        for (var col = 0; col < _cols; col++) ...[
+                          if (col > 0) const SizedBox(width: gap),
+                          Expanded(
+                              child: Center(
+                                  child:
+                                      cell(p * perPage + r * _cols + col))),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
             ),
           );
-        },
+
+      Widget edge(int dir) => Positioned(
+            top: 0,
+            bottom: dotsH,
+            left: dir < 0 ? 0 : null,
+            right: dir > 0 ? 0 : null,
+            width: 34,
+            child: DragTarget<String>(
+              onWillAcceptWithDetails: (_) {
+                _edgeHover(dir, pages);
+                return false;
+              },
+              onLeave: (_) => _edgeLeave(),
+              builder: (_, __, ___) => const SizedBox.expand(),
+            ),
+          );
+
+      return Column(
+        children: [
+          const SizedBox(height: 10),
+          Expanded(
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _pager,
+                  itemCount: pages,
+                  onPageChanged: (p) => setState(() => _page = p),
+                  itemBuilder: (_, p) => page(p),
+                ),
+                if (_dragging && pages > 1) ...[edge(-1), edge(1)],
+              ],
+            ),
+          ),
+          SizedBox(
+            height: dotsH,
+            child: pages < 2
+                ? null
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < pages; i++)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _goPage(i),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 9),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              width: i == _page ? 18 : 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: i == _page ? T.ink : T.inkFaint,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ],
       );
     });
   }
@@ -483,6 +638,7 @@ class _DockTile extends StatefulWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onRemove,
+    this.onSwipeUp,
   });
 
   final RemoteEngine engine;
@@ -494,6 +650,9 @@ class _DockTile extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback onRemove;
+
+  /// Flick up on the tile → that app's window switcher.
+  final VoidCallback? onSwipeUp;
 
   @override
   State<_DockTile> createState() => _DockTileState();
@@ -515,6 +674,14 @@ class _DockTileState extends State<_DockTile> {
         onTapUp: (_) => setState(() => _down = false),
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
+        onVerticalDragEnd: widget.onSwipeUp == null
+            ? null
+            : (d) {
+                if ((d.primaryVelocity ?? 0) < -250) {
+                  HapticFeedback.mediumImpact();
+                  widget.onSwipeUp!();
+                }
+              },
         child: AnimatedScale(
           scale: _down ? 0.9 : 1,
           duration: const Duration(milliseconds: 110),
@@ -564,8 +731,8 @@ class _DockTileState extends State<_DockTile> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                    fontSize: 12.5,
+                style: TextStyle(
+                    fontSize: s >= 80 ? 13.5 : 12.5,
                     fontWeight: FontWeight.w500,
                     color: T.ink,
                     height: 1.2),

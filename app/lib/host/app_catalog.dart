@@ -31,7 +31,9 @@ class AppCatalog {
   void bind(PeerSession peer) {
     peer.on(Channels.control).listen((msg) async {
       final t = msg['t'];
-      if (t is! String || !t.startsWith('dk-')) return;
+      if (t is! String || !(t.startsWith('dk-') || t.startsWith('wn-'))) {
+        return;
+      }
       try {
         switch (t) {
           case 'dk-list':
@@ -60,6 +62,24 @@ class AppCatalog {
             await Future<void>.delayed(const Duration(milliseconds: 900));
             peer.send(Channels.control,
                 {'t': 'dk-running', 'ids': await running()});
+          case 'wn-list':
+            final id = msg['id'] as String;
+            final wins = await windows(id);
+            peer.send(Channels.control,
+                {'t': 'wn-list', 'id': id, 'windows': wins});
+            // Previews follow, one message each, as they're captured.
+            final thumbs = await _thumbs([
+              for (final w in wins)
+                if (w['minimized'] != true) w['wid'] as int,
+            ]);
+            thumbs.forEach((wid, jpg) {
+              if (jpg.length > 190000) return; // stay under the DC cap
+              peer.send(Channels.control,
+                  {'t': 'wn-thumb', 'id': id, 'wid': wid, 'jpg': jpg});
+            });
+          case 'wn-focus':
+            await focusWindow(msg['id'] as String, msg['wid'] as int,
+                tabIndex: msg['tab'] as int?, asId: msg['asId'] as int?);
           case 'dk-quit':
             await quit(msg['id'] as String, force: msg['force'] == true);
             _runningAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -166,6 +186,134 @@ class AppCatalog {
       await _ch.invokeMethod<bool>('quit', {'path': id, 'force': force});
     } else {
       throw 'Quit from the Dock is macOS-only for now — use Control → Open apps';
+    }
+  }
+
+  // --- window switcher (macOS) ----------------------------------------------
+
+  static const _win = MethodChannel('tether/windows');
+
+  /// Chromium browsers answer the same AppleScript dictionary (windows →
+  /// tabs, active tab index), so they get tab lists + tab switching.
+  static const _chromium = {
+    'Google Chrome', 'Google Chrome Beta', 'Google Chrome Canary',
+    'Chromium', 'Brave Browser', 'Microsoft Edge', 'Vivaldi',
+  };
+
+  static String _appName(String path) =>
+      path.split('/').last.replaceAll(RegExp(r'\.app$'), '');
+
+  /// The app's windows, each {wid, title, w, h, onscreen, minimized} plus,
+  /// for Chromium browsers, {asId, activeTab, tabs:[{title, url}]}.
+  Future<List<Map<String, dynamic>>> windows(String id) async {
+    if (!Platform.isMacOS) {
+      throw 'Window switching is macOS-only for now';
+    }
+    final raw = await _win.invokeMethod<List<dynamic>>('list', {'path': id}) ??
+        const [];
+    final wins = [for (final e in raw) (e as Map).cast<String, dynamic>()];
+    final name = _appName(id);
+    if (_chromium.contains(name) && wins.isNotEmpty) {
+      try {
+        _attachTabs(wins, await _chromeTabs(name));
+      } catch (_) {/* Automation not allowed yet — previews still work */}
+    }
+    // Front-most first is how CGWindowList orders them already; keep it.
+    return wins;
+  }
+
+  Future<Map<int, String>> _thumbs(List<int> wids) async {
+    if (!Platform.isMacOS || wids.isEmpty) return const {};
+    try {
+      final r = await _win.invokeMethod<Map<dynamic, dynamic>>(
+          'thumbs', {'ids': wids, 'maxW': 560});
+      return {
+        for (final e in (r ?? const {}).entries)
+          int.parse(e.key as String): base64Encode(e.value as Uint8List),
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> focusWindow(String id, int wid,
+      {int? tabIndex, int? asId}) async {
+    if (!Platform.isMacOS) return;
+    if (tabIndex != null && asId != null) {
+      final name = _appName(id).replaceAll('"', '');
+      await Process.run('osascript', [
+        '-e',
+        'tell application "$name" to set active tab index of window id $asId to $tabIndex',
+      ]);
+    }
+    await _win.invokeMethod<bool>('focus', {'path': id, 'wid': wid});
+  }
+
+  /// One AppleScript round-trip for every window + tab of a Chromium
+  /// browser. Fields separated by ASCII US (31), records by RS (30).
+  Future<List<Map<String, dynamic>>> _chromeTabs(String appName) async {
+    final name = appName.replaceAll('"', '');
+    final script = '''
+set RS to (ASCII character 30)
+set US to (ASCII character 31)
+set out to ""
+tell application "$name"
+  repeat with w in windows
+    set b to bounds of w
+    set out to out & "W" & US & (id of w) & US & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & US & (active tab index of w) & RS
+    repeat with t in tabs of w
+      set out to out & "T" & US & (title of t) & US & (URL of t) & RS
+    end repeat
+  end repeat
+end tell
+return out''';
+    final r = await Process.run('osascript', ['-e', script])
+        .timeout(const Duration(seconds: 4));
+    if (r.exitCode != 0) throw (r.stderr as String).trim();
+    final out = <Map<String, dynamic>>[];
+    for (final rec in (r.stdout as String).split(String.fromCharCode(30))) {
+      final f = rec.trim().split(String.fromCharCode(31));
+      if (f.first == 'W' && f.length >= 4) {
+        final b = f[2].split(',').map((v) => int.tryParse(v.trim()) ?? 0).toList();
+        out.add({
+          'asId': int.tryParse(f[1]),
+          'bounds': b,
+          'activeTab': int.tryParse(f[3]) ?? 1,
+          'tabs': <Map<String, String>>[],
+        });
+      } else if (f.first == 'T' && f.length >= 3 && out.isNotEmpty) {
+        (out.last['tabs'] as List).add({'title': f[1], 'url': f[2]});
+      }
+    }
+    return out;
+  }
+
+  /// AppleScript and CoreGraphics describe the same windows in the same
+  /// global top-left coordinates — pair them by bounds.
+  static void _attachTabs(
+      List<Map<String, dynamic>> wins, List<Map<String, dynamic>> asWins) {
+    final unused = [...asWins];
+    for (final w in wins) {
+      Map<String, dynamic>? best;
+      var bestD = 1 << 30;
+      for (final a in unused) {
+        final b = a['bounds'] as List<int>;
+        if (b.length < 4) continue;
+        final d = (b[0] - (w['x'] as int)).abs() +
+            (b[1] - (w['y'] as int)).abs() +
+            ((b[2] - b[0]) - (w['w'] as int)).abs() +
+            ((b[3] - b[1]) - (w['h'] as int)).abs();
+        if (d < bestD) {
+          bestD = d;
+          best = a;
+        }
+      }
+      if (best != null && bestD < 40) {
+        unused.remove(best);
+        w['asId'] = best['asId'];
+        w['activeTab'] = best['activeTab'];
+        w['tabs'] = best['tabs'];
+      }
     }
   }
 
