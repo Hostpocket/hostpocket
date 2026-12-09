@@ -1,0 +1,821 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../../ui/tether_style.dart';
+import '../remote_engine.dart';
+
+/// The Dock: your most-used computer apps as big one-tap tiles.
+///
+/// Designed for a phone standing in LANDSCAPE beside the desk all day:
+/// edge-to-edge, screen kept awake, a clock, and a grid that sizes itself to
+/// whatever width it gets (portrait works too). Tap = open on the computer.
+/// Long-press = quit / remove. Pencil = reorder (drag) and remove.
+///
+/// Idle cost is deliberately tiny on both ends: no looping animations here,
+/// one "what's running" poll every 6s only while the page is in the
+/// foreground, and the host answers it in-process (NSWorkspace).
+class DockPage extends StatefulWidget {
+  const DockPage({super.key, required this.engine});
+  final RemoteEngine engine;
+
+  @override
+  State<DockPage> createState() => _DockPageState();
+}
+
+class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
+  RemoteEngine get engine => widget.engine;
+
+  List<DockApp> _pins = [];
+  bool _loaded = false;
+  bool _editing = false;
+  final _launching = <String, Timer>{};
+  Timer? _runningPoll;
+  Timer? _clock;
+  Timer? _saveIcons;
+  DateTime _now = DateTime.now();
+  bool _foreground = true;
+
+  String get _pinsKey => 'tether.dock.v1.${engine.hostDeviceId}';
+  String get _iconsKey => 'tether.dock.icons.v1.${engine.hostDeviceId}';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    engine.addListener(_onEngine);
+    unawaited(_load());
+    engine.dockRequestList();
+    engine.dockRequestRunning();
+    _runningPoll = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (_foreground) engine.dockRequestRunning();
+    });
+    // Minute-accurate clock without a per-second rebuild.
+    _clock = Timer.periodic(const Duration(seconds: 15), (_) {
+      final n = DateTime.now();
+      if (n.minute != _now.minute && mounted) setState(() => _now = n);
+    });
+    unawaited(WakelockPlus.enable().catchError((_) {}));
+    if (!kIsWeb) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    engine.removeListener(_onEngine);
+    _runningPoll?.cancel();
+    _clock?.cancel();
+    _saveIcons?.cancel();
+    for (final t in _launching.values) {
+      t.cancel();
+    }
+    unawaited(WakelockPlus.disable().catchError((_) {}));
+    if (!kIsWeb) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      engine.dockRequestRunning();
+      setState(() => _now = DateTime.now());
+    }
+  }
+
+  // --- persistence -----------------------------------------------------------
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final raw = prefs.getString(_pinsKey);
+      if (raw != null) {
+        _pins = [
+          for (final e in jsonDecode(raw) as List)
+            DockApp.fromJson((e as Map).cast<String, dynamic>()),
+        ];
+      }
+      final icons = prefs.getString(_iconsKey);
+      if (icons != null) {
+        (jsonDecode(icons) as Map).forEach((k, v) {
+          engine.dockIcons.putIfAbsent(k as String, () => base64Decode(v as String));
+        });
+      }
+    } catch (_) {/* corrupt prefs: start empty */}
+    if (!mounted) return;
+    setState(() => _loaded = true);
+    engine.dockRequestIcons(_pins.map((p) => p.id));
+  }
+
+  Future<void> _savePins() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        _pinsKey, jsonEncode([for (final p in _pins) p.toJson()]));
+    _scheduleIconSave();
+  }
+
+  void _scheduleIconSave() {
+    _saveIcons?.cancel();
+    _saveIcons = Timer(const Duration(seconds: 1), () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_iconsKey, jsonEncode({
+        for (final p in _pins)
+          if (engine.dockIcons[p.id] != null)
+            p.id: base64Encode(engine.dockIcons[p.id]!),
+      }));
+    });
+  }
+
+  void _onEngine() {
+    if (!mounted) return;
+    if (engine.takeDockIconsDirty()) _scheduleIconSave();
+    // Something we're "opening" is now running → stop the spinner early.
+    for (final id in _launching.keys.toList()) {
+      if (engine.dockRunning.contains(id)) {
+        _launching.remove(id)?.cancel();
+      }
+    }
+    setState(() {});
+  }
+
+  // --- actions ---------------------------------------------------------------
+
+  void _open(DockApp app) {
+    HapticFeedback.lightImpact();
+    engine.dockOpen(app.id);
+    _launching[app.id]?.cancel();
+    _launching[app.id] = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _launching.remove(app.id));
+    });
+    setState(() {});
+  }
+
+  void _togglePin(DockApp app) {
+    setState(() {
+      final i = _pins.indexWhere((p) => p.id == app.id);
+      if (i >= 0) {
+        _pins.removeAt(i);
+      } else {
+        _pins.add(app);
+      }
+    });
+    engine.dockRequestIcons([app.id]);
+    unawaited(_savePins());
+  }
+
+  void _move(String id, int to) {
+    final from = _pins.indexWhere((p) => p.id == id);
+    if (from < 0 || from == to) return;
+    setState(() {
+      final a = _pins.removeAt(from);
+      _pins.insert(to.clamp(0, _pins.length), a);
+    });
+    HapticFeedback.selectionClick();
+  }
+
+  Future<void> _showAdd() async {
+    HapticFeedback.selectionClick();
+    engine.dockRequestList();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: T.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => _AddAppsSheet(
+        engine: engine,
+        isPinned: (id) => _pins.any((p) => p.id == id),
+        onToggle: _togglePin,
+      ),
+    );
+  }
+
+  Future<void> _showActions(DockApp app) async {
+    HapticFeedback.mediumImpact();
+    final running = engine.dockRunning.contains(app.id);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: T.surface,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) {
+        Widget action(IconData icon, String label, VoidCallback onTap,
+                {Color color = T.ink}) =>
+            ListTile(
+              leading: Icon(icon, color: color, size: 22),
+              title: Text(label, style: T.bodyInk.copyWith(color: color)),
+              onTap: () {
+                Navigator.pop(ctx);
+                onTap();
+              },
+            );
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(8, 18, 8, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(children: [
+                    _AppIcon(engine: engine, app: app, size: 44),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(app.name,
+                              style: T.bodyInk.copyWith(
+                                  fontSize: 17, fontWeight: FontWeight.w600),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis),
+                          Text(running ? 'RUNNING' : 'NOT RUNNING',
+                              style: T.label.copyWith(
+                                  fontSize: 10,
+                                  color: running ? T.signal : T.inkFaint)),
+                        ],
+                      ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 10),
+                action(Icons.open_in_new_rounded,
+                    running ? 'Bring to front' : 'Open', () => _open(app)),
+                if (running) ...[
+                  action(Icons.close_rounded, 'Quit',
+                      () => engine.dockQuit(app.id)),
+                  action(Icons.dangerous_outlined, 'Force quit',
+                      () => engine.dockQuit(app.id, force: true),
+                      color: T.danger),
+                ],
+                action(Icons.remove_circle_outline_rounded, 'Remove from Dock',
+                    () => _togglePin(app),
+                    color: T.inkDim),
+                action(Icons.drag_indicator_rounded, 'Rearrange Dock',
+                    () => setState(() => _editing = true),
+                    color: T.inkDim),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // --- build -----------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: T.bg,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-0.85, -1.2),
+            radius: 1.4,
+            colors: [Color(0x1462E88B), Color(0x0562E88B), Colors.transparent],
+            stops: [0, 0.45, 1],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              _topBar(),
+              Expanded(child: _body()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _topBar() {
+    final host = (engine.hostInfo?['name'] as String?) ?? 'Computer';
+    final live = engine.phase == RemotePhase.connected;
+    final hh = _now.hour.toString().padLeft(2, '0');
+    final mm = _now.minute.toString().padLeft(2, '0');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 10, 4),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: live ? T.signal : T.amber,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(host.toUpperCase(),
+                style: T.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(width: 14),
+          Text('$hh:$mm',
+              style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: T.ink,
+                  letterSpacing: 1,
+                  fontFeatures: [FontFeature.tabularFigures()])),
+          const Spacer(),
+          if (_editing)
+            TextButton(
+              onPressed: () {
+                setState(() => _editing = false);
+                unawaited(_savePins());
+              },
+              child: const Text('DONE',
+                  style: TextStyle(
+                      color: T.signal,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.5)),
+            )
+          else ...[
+            _barButton(Icons.add_rounded, 'Add apps', _showAdd),
+            if (_pins.isNotEmpty)
+              _barButton(Icons.edit_outlined, 'Rearrange',
+                  () => setState(() => _editing = true)),
+          ],
+          _barButton(Icons.close_rounded, 'Close',
+              () => Navigator.of(context).maybePop()),
+        ],
+      ),
+    );
+  }
+
+  Widget _barButton(IconData icon, String tip, VoidCallback onTap) =>
+      IconButton(
+        tooltip: tip,
+        onPressed: onTap,
+        icon: Icon(icon, color: T.inkDim, size: 22),
+        style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+      );
+
+  Widget _body() {
+    if (!_loaded) return const SizedBox.shrink();
+    if (_pins.isEmpty) return _empty();
+    return LayoutBuilder(builder: (context, c) {
+      const gap = 14.0;
+      const pad = 20.0;
+      final w = c.maxWidth - pad * 2;
+      // Target ~120pt tiles; a landscape phone gets 6-7 columns, portrait 3-4,
+      // a tablet more. Never fewer than 3.
+      final cols = ((w + gap) / (120 + gap)).floor().clamp(3, 10);
+      final tileW = (w - gap * (cols - 1)) / cols;
+      final icon = (tileW * 0.62).clamp(48.0, 96.0);
+      return GridView.builder(
+        padding: const EdgeInsets.fromLTRB(pad, 14, pad, 24),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: cols,
+          mainAxisSpacing: gap,
+          crossAxisSpacing: gap,
+          mainAxisExtent: icon + 50,
+        ),
+        itemCount: _pins.length,
+        itemBuilder: (_, i) {
+          final app = _pins[i];
+          final tile = _DockTile(
+            engine: engine,
+            app: app,
+            iconSize: icon,
+            running: engine.dockRunning.contains(app.id),
+            launching: _launching.containsKey(app.id),
+            editing: _editing,
+            onTap: _editing ? null : () => _open(app),
+            onLongPress: _editing ? null : () => _showActions(app),
+            onRemove: () => _togglePin(app),
+          );
+          if (!_editing) return tile;
+          return DragTarget<String>(
+            onWillAcceptWithDetails: (d) {
+              _move(d.data, i);
+              return true;
+            },
+            onAcceptWithDetails: (_) => unawaited(_savePins()),
+            builder: (_, __, ___) => LongPressDraggable<String>(
+              data: app.id,
+              delay: const Duration(milliseconds: 180),
+              feedback: Material(
+                color: Colors.transparent,
+                child: SizedBox(
+                  width: tileW,
+                  height: icon + 50,
+                  child: Transform.scale(scale: 1.08, child: tile),
+                ),
+              ),
+              childWhenDragging: Opacity(opacity: 0.25, child: tile),
+              child: tile,
+            ),
+          );
+        },
+      );
+    });
+  }
+
+  Widget _empty() {
+    final noHostSupport = engine.dockCatalog == null &&
+        engine.phase == RemotePhase.connected &&
+        engine.hostInfo != null;
+    return LayoutBuilder(builder: (context, c) {
+      final wide = c.maxWidth > c.maxHeight;
+      final text = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('YOUR APPS,\nONE TAP AWAY',
+              style: T.display(context, size: wide ? 40 : 34)),
+          const SizedBox(height: 12),
+          Text(
+            'Pin the apps you open all day. Stand your phone sideways next to '
+            'your desk and launch them without touching the mouse.',
+            style: T.body,
+          ),
+          if (noHostSupport) ...[
+            const SizedBox(height: 10),
+            Text('Waiting for your computer… if this stays, update Tether there.',
+                style: T.body.copyWith(color: T.amber, fontSize: 13)),
+          ],
+          const SizedBox(height: 22),
+          FilledButton.icon(
+            onPressed: _showAdd,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('ADD APPS'),
+          ),
+        ],
+      );
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: text,
+          ),
+        ),
+      );
+    });
+  }
+}
+
+// -----------------------------------------------------------------------------
+
+class _DockTile extends StatefulWidget {
+  const _DockTile({
+    required this.engine,
+    required this.app,
+    required this.iconSize,
+    required this.running,
+    required this.launching,
+    required this.editing,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onRemove,
+  });
+
+  final RemoteEngine engine;
+  final DockApp app;
+  final double iconSize;
+  final bool running;
+  final bool launching;
+  final bool editing;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback onRemove;
+
+  @override
+  State<_DockTile> createState() => _DockTileState();
+}
+
+class _DockTileState extends State<_DockTile> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.iconSize;
+    return Semantics(
+      button: true,
+      label: '${widget.app.name}${widget.running ? ', running' : ''}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: widget.onTap == null ? null : (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: (_) => setState(() => _down = false),
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: AnimatedScale(
+          scale: _down ? 0.9 : 1,
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOut,
+          child: Column(
+            children: [
+              SizedBox(
+                width: s + 12,
+                height: s + 12,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    _AppIcon(engine: widget.engine, app: widget.app, size: s),
+                    if (widget.launching)
+                      SizedBox(
+                        width: s + 10,
+                        height: s + 10,
+                        child: const CircularProgressIndicator(
+                            strokeWidth: 2, color: T.signal),
+                      ),
+                    if (widget.editing)
+                      Positioned(
+                        left: -2,
+                        top: -2,
+                        child: GestureDetector(
+                          onTap: widget.onRemove,
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: T.surfaceRaised,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: T.line),
+                            ),
+                            child: const Icon(Icons.remove_rounded,
+                                size: 18, color: T.ink),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.app.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: T.ink,
+                    height: 1.2),
+              ),
+              const SizedBox(height: 5),
+              AnimatedOpacity(
+                opacity: widget.running ? 1 : 0,
+                duration: const Duration(milliseconds: 250),
+                child: Container(
+                  width: 5,
+                  height: 5,
+                  decoration: const BoxDecoration(
+                      color: T.signal, shape: BoxShape.circle),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The host's real app icon when it sent one (macOS), else a calm monogram
+/// tile tinted from the app name so every app stays recognisable.
+class _AppIcon extends StatelessWidget {
+  const _AppIcon({required this.engine, required this.app, required this.size});
+  final RemoteEngine engine;
+  final DockApp app;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? png = engine.dockIcons[app.id];
+    if (png != null) {
+      return Image.memory(png,
+          width: size,
+          height: size,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium);
+    }
+    final hue = (app.name.codeUnits.fold<int>(0, (a, b) => a * 31 + b) % 360)
+        .toDouble();
+    final base = HSLColor.fromAHSL(1, hue, 0.35, 0.32).toColor();
+    final hi = HSLColor.fromAHSL(1, hue, 0.4, 0.42).toColor();
+    final letter = app.name.trim().isEmpty ? '?' : app.name.trim()[0].toUpperCase();
+    return Container(
+      width: size * 0.84,
+      height: size * 0.84,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [hi, base],
+        ),
+        border: Border.all(color: T.line),
+      ),
+      child: Text(letter,
+          style: TextStyle(
+              color: T.ink,
+              fontSize: size * 0.38,
+              fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+
+class _AddAppsSheet extends StatefulWidget {
+  const _AddAppsSheet({
+    required this.engine,
+    required this.isPinned,
+    required this.onToggle,
+  });
+
+  final RemoteEngine engine;
+  final bool Function(String id) isPinned;
+  final void Function(DockApp app) onToggle;
+
+  @override
+  State<_AddAppsSheet> createState() => _AddAppsSheetState();
+}
+
+class _AddAppsSheetState extends State<_AddAppsSheet> {
+  RemoteEngine get engine => widget.engine;
+  final _query = TextEditingController();
+  final _requested = <String>{};
+  final _want = <String>{};
+  Timer? _flush;
+  Timer? _giveUp;
+  bool _timedOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    engine.addListener(_rebuild);
+    _query.addListener(_rebuild);
+    _giveUp = Timer(const Duration(seconds: 6), () {
+      if (mounted && engine.dockCatalog == null) {
+        setState(() => _timedOut = true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    engine.removeListener(_rebuild);
+    _query.dispose();
+    _flush?.cancel();
+    _giveUp?.cancel();
+    super.dispose();
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  /// Icons are fetched lazily for rows actually built (i.e. on screen), in
+  /// small batches — never the whole catalog at once.
+  void _needIcon(String id) {
+    if (!engine.dockHasIcons ||
+        engine.dockIcons.containsKey(id) ||
+        _requested.contains(id)) {
+      return;
+    }
+    _want.add(id);
+    _flush ??= Timer(const Duration(milliseconds: 120), () {
+      _flush = null;
+      final batch = _want.toList();
+      _want.clear();
+      _requested.addAll(batch);
+      engine.dockRequestIcons(batch);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = engine.dockCatalog;
+    final q = _query.text.trim().toLowerCase();
+    final apps = all == null
+        ? const <DockApp>[]
+        : (q.isEmpty
+            ? all
+            : all.where((a) => a.name.toLowerCase().contains(q)).toList());
+    return FractionallySizedBox(
+      heightFactor: 0.92,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: T.inkFaint, borderRadius: BorderRadius.circular(2)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+                child: Row(children: [
+                  const Text('ADD TO DOCK', style: T.label),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('DONE',
+                        style: TextStyle(
+                            color: T.signal,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.5)),
+                  ),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  controller: _query,
+                  style: T.bodyInk,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    hintText: 'Search apps',
+                    prefixIcon: Icon(Icons.search_rounded, color: T.inkFaint),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: all == null
+                    ? Center(
+                        child: _timedOut
+                            ? Padding(
+                                padding: const EdgeInsets.all(28),
+                                child: Text(
+                                  'Your computer didn’t answer. Update Tether '
+                                  'on it to use the Dock, then try again.',
+                                  style: T.body,
+                                  textAlign: TextAlign.center,
+                                ),
+                              )
+                            : const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: T.inkDim)),
+                      )
+                    : apps.isEmpty
+                        ? Center(
+                            child: Text('No apps match “${_query.text}”',
+                                style: T.body))
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+                            itemCount: apps.length,
+                            itemExtent: 60,
+                            itemBuilder: (_, i) {
+                              final a = apps[i];
+                              _needIcon(a.id);
+                              final pinned = widget.isPinned(a.id);
+                              return ListTile(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  widget.onToggle(a);
+                                  setState(() {});
+                                },
+                                leading: _AppIcon(
+                                    engine: engine, app: a, size: 38),
+                                title: Text(a.name,
+                                    style: T.bodyInk,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis),
+                                trailing: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 160),
+                                  child: Icon(
+                                    pinned
+                                        ? Icons.check_circle_rounded
+                                        : Icons.add_circle_outline_rounded,
+                                    key: ValueKey(pinned),
+                                    color: pinned ? T.signal : T.inkFaint,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

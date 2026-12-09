@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import '../bridge/input_shim.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
@@ -82,6 +84,7 @@ class ControlCenterService {
         switch (msg['t']) {
           case 'cc-get':
             peer.send(Channels.control, await _snapshot());
+          // Everything below changes state — reply with a FRESH snapshot.
           case 'cc-sysmon':
             _setSysmon(peer, msg['on'] == true);
           case 'cc-usage':
@@ -95,27 +98,27 @@ class ControlCenterService {
                 ControlMsg.ccSysmonFrame(await _sysmonFrame()));
           case 'cc-quitapp':
             await _quitByName(msg['name'] as String);
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
           case 'cc-sleep':
             await _sleepNow();
           case 'cc-volume':
             await _setVolume((msg['v'] as num).round());
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
           case 'cc-mute':
             await _setMuted(msg['on'] == true);
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
           case 'cc-brightness':
             await _stepBrightness(
                 up: msg['up'] == true, steps: (msg['n'] as num?)?.toInt() ?? 1);
           case 'cc-wifi':
             await _setWifi(msg['on'] == true);
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
           case 'cc-vpn':
             await _setVpn(msg['name'] as String, connect: msg['on'] == true);
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
           case 'cc-app':
             await _appAction(msg['id'] as String, msg['a'] as String);
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
           case 'cc-lock':
             await _lock();
           case 'cc-media':
@@ -127,13 +130,13 @@ class ControlCenterService {
           case 'cc-rec':
             final notice = await _record(on: msg['on'] == true);
             peer.send(Channels.control, ControlMsg.ccNotice(notice));
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
           case 'cc-url':
             await _openUrl(msg['u'] as String);
           case 'cc-awake':
             final notice = await _setAwake(msg['on'] == true);
             peer.send(Channels.control, ControlMsg.ccNotice(notice));
-            peer.send(Channels.control, await _snapshot());
+            peer.send(Channels.control, await _snapshot(fresh: true));
         }
       } catch (e) {
         peer.send(Channels.control, ControlMsg.ccError('$e'));
@@ -143,41 +146,103 @@ class ControlCenterService {
 
   // --- snapshot --------------------------------------------------------------
 
-  Future<Map<String, dynamic>> _snapshot() async {
-    final (volume, muted) = await _volumeState();
+  Map<String, dynamic>? _snap;
+  DateTime _snapAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<Map<String, dynamic>>? _snapInFlight;
+
+  /// Control-center state. The phone polls this while the page is open, and
+  /// every field used to be its own sequential shell-out (osascript ×3,
+  /// networksetup, scutil, pmset — and PowerShell ×2 on Windows) every 4s.
+  /// Now: one shared running-apps query, all reads in parallel, and polls
+  /// inside 3s (or concurrent ones) share a single result. Actions pass
+  /// [fresh] so the phone sees their effect immediately.
+  Future<Map<String, dynamic>> _snapshot({bool fresh = false}) {
+    final cached = _snap;
+    if (!fresh &&
+        cached != null &&
+        DateTime.now().difference(_snapAt) < const Duration(seconds: 3)) {
+      return Future.value(cached);
+    }
+    if (!fresh && _snapInFlight != null) return _snapInFlight!;
+    final f = _buildSnapshot().then((m) {
+      _snap = m;
+      _snapAt = DateTime.now();
+      return m;
+    }).whenComplete(() => _snapInFlight = null);
+    _snapInFlight = f;
+    return f;
+  }
+
+  Future<Map<String, dynamic>> _buildSnapshot() async {
+    final runningF = _runningNames();
+    final volF = _volumeState();
+    final wifiF = _wifiOn();
+    final vpnF = _vpns();
+    final awakeF = _awakeOn();
+    final running = await runningF;
+    final (volume, muted) = await volF;
     return ControlMsg.ccState(
       volume: volume,
       muted: muted,
-      wifiOn: await _wifiOn(),
-      vpns: await _vpns(),
-      apps: await _apps(),
+      wifiOn: await wifiF,
+      vpns: await vpnF,
+      apps: await _apps(running),
     )
       ..['recording'] = _recorder != null
-      ..['awake'] = await _awakeOn()
-      ..['openApps'] = await _openApps();
+      ..['awake'] = await awakeF
+      ..['openApps'] = await _openApps(running);
+  }
+
+  static const _appsChannel = MethodChannel('tether/apps');
+  List<String>? _winOpenApps;
+  DateTime _winOpenAppsAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Names of running GUI apps. macOS: NSWorkspace in-process (was an
+  /// osascript→System Events round-trip, run TWICE per snapshot).
+  Future<Set<String>> _runningNames() async {
+    if (Platform.isMacOS) {
+      try {
+        final r = await _appsChannel.invokeMethod<List<dynamic>>('runningNames');
+        if (r != null) return r.cast<String>().toSet();
+      } catch (_) {/* older native build */}
+      final r = await Process.run('osascript', [
+        '-e',
+        'tell application "System Events" to get displayed name of processes whose background only is false',
+      ]);
+      return (r.stdout as String).split(', ').map((s) => s.trim()).toSet();
+    }
+    if (Platform.isWindows) {
+      final r = await Process.run('tasklist', ['/fo', 'csv', '/nh']);
+      return (r.stdout as String)
+          .split('\n')
+          .map((l) => l.split('","').first.replaceAll('"', '').trim())
+          .toSet();
+    }
+    return {};
   }
 
   /// Every currently-open GUI app (not just the curated launcher list) so the
   /// phone can quit any of them — the ⌘Q from your pocket.
-  Future<List<Map<String, dynamic>>> _openApps() async {
+  Future<List<Map<String, dynamic>>> _openApps(Set<String> running) async {
     try {
       if (Platform.isMacOS) {
-        final r = await Process.run('osascript', [
-          '-e',
-          'tell application "System Events" to get displayed name of processes whose background only is false',
-        ]);
-        return (r.stdout as String)
-            .split(', ')
-            .map((s) => s.trim())
+        return (running.toList()..sort())
             .where((s) => s.isNotEmpty && s != 'tether' && s != 'Finder')
             .map((name) => {'name': name})
             .toList();
       }
       if (Platform.isWindows) {
-        final r = await _ps(
-            r'Get-Process | Where-Object {$_.MainWindowTitle -ne ""} | ForEach-Object {$_.ProcessName} | Sort-Object -Unique');
-        return r
-            .split('\n')
+        // Windowed-process list needs PowerShell (~0.5s CPU per launch) —
+        // refresh it at most every 20s instead of on every 4s poll.
+        if (_winOpenApps == null ||
+            DateTime.now().difference(_winOpenAppsAt) >
+                const Duration(seconds: 20)) {
+          _winOpenApps = (await _ps(
+                  r'Get-Process | Where-Object {$_.MainWindowTitle -ne ""} | ForEach-Object {$_.ProcessName} | Sort-Object -Unique'))
+              .split('\n');
+          _winOpenAppsAt = DateTime.now();
+        }
+        return _winOpenApps!
             .map((s) => s.trim())
             .where((s) => s.isNotEmpty && !s.toLowerCase().contains('tether'))
             .map((name) => {'name': name})
@@ -514,23 +579,8 @@ class ControlCenterService {
     return 'Fan + temperature sensors enabled.';
   }
 
-  Future<List<Map<String, dynamic>>> _apps() async {
+  Future<List<Map<String, dynamic>>> _apps(Set<String> running) async {
     final installed = await _installedApps();
-    var running = <String>{};
-    if (Platform.isMacOS) {
-      // One round-trip for every process; displayed name matches processName.
-      final r = await Process.run('osascript', [
-        '-e',
-        'tell application "System Events" to get displayed name of processes whose background only is false',
-      ]);
-      running = (r.stdout as String).split(', ').map((s) => s.trim()).toSet();
-    } else if (Platform.isWindows) {
-      final r = await Process.run('tasklist', ['/fo', 'csv', '/nh']);
-      running = (r.stdout as String)
-          .split('\n')
-          .map((l) => l.split('","').first.replaceAll('"', '').trim())
-          .toSet();
-    }
     return [
       for (final a in installed)
         {
@@ -920,30 +970,20 @@ end tell''',
 
   // --- clipboard (bidirectional, only while connected) -----------------------
 
+  /// In-process clipboard (Flutter's platform clipboard: NSPasteboard /
+  /// Win32). Used to fork `pbpaste` — or on Windows a whole PowerShell —
+  /// every 1.2s while a phone was connected.
   Future<String?> getClipboard() async {
     try {
-      if (Platform.isMacOS) {
-        final r = await Process.run('pbpaste', []);
-        return r.stdout as String;
-      }
-      if (Platform.isWindows) {
-        return (await _ps('Get-Clipboard -Raw')).replaceAll('\r\n', '\n');
-      }
-    } catch (_) {}
-    return null;
+      return (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> setClipboard(String text) async {
     try {
-      if (Platform.isMacOS) {
-        final p = await Process.start('pbcopy', []);
-        p.stdin.write(text);
-        await p.stdin.close();
-      } else if (Platform.isWindows) {
-        final p = await Process.start('clip', []);
-        p.stdin.write(text);
-        await p.stdin.close();
-      }
+      await Clipboard.setData(ClipboardData(text: text));
     } catch (_) {}
   }
 

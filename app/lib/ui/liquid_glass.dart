@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Liquid-glass surface (iOS 26 design language): real backdrop blur, a
@@ -35,11 +36,12 @@ class LiquidGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final br = BorderRadius.circular(radius);
-    Widget core = ClipRRect(
-      borderRadius: br,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: DecoratedBox(
+    // Web (incl. the iOS PWA): every BackdropFilter is an extra offscreen
+    // layer re-blurred each frame — ~50 of these across the remote UI made
+    // Safari stutter and drain battery. There we draw the same frosted fill,
+    // slightly denser, without the live blur. Native keeps the real glass.
+    final realBlur = !kIsWeb && blur > 0;
+    final fill = DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: br,
             // Frosted fill: brighter at the top, like light entering glass.
@@ -77,8 +79,15 @@ class LiquidGlass extends StatelessWidget {
               Padding(padding: padding ?? EdgeInsets.zero, child: child),
             ],
           ),
-        ),
-      ),
+        );
+    Widget core = ClipRRect(
+      borderRadius: br,
+      child: realBlur
+          ? BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: fill,
+            )
+          : ColoredBox(color: const Color(0x0DFFFFFF), child: fill),
     );
 
     if (border) {

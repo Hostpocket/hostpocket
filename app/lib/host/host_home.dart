@@ -609,44 +609,28 @@ class _HostHomePageState extends State<HostHomePage> {
 }
 
 
-/// Soft breathing radial glow behind the borderless home — barely-there
-/// green light top-left, echoing the intro's aurora.
-class _HomeBackdrop extends StatefulWidget {
+/// Soft radial glow behind the borderless home — barely-there green light
+/// top-left, echoing the intro's aurora. Static on purpose: the old 9s
+/// "breathing" loop repainted the full window every frame for as long as
+/// Tether was open (it is always open), for a ±3% alpha change.
+class _HomeBackdrop extends StatelessWidget {
   const _HomeBackdrop();
-  @override
-  State<_HomeBackdrop> createState() => _HomeBackdropState();
-}
-
-class _HomeBackdropState extends State<_HomeBackdrop>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(seconds: 9))
-    ..repeat(reverse: true);
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (_, __) {
-          final b = Curves.easeInOut.transform(_c.value);
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(-0.9, -1.1),
-                radius: 1.3 + 0.1 * b,
-                colors: [
-                  T.signal.withValues(alpha: 0.055 + 0.03 * b),
-                  T.signal.withValues(alpha: 0.018),
-                  Colors.transparent,
-                ],
-                stops: const [0.0, 0.45, 1.0],
-              ),
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-0.9, -1.1),
+              radius: 1.35,
+              colors: [
+                T.signal.withValues(alpha: 0.07),
+                T.signal.withValues(alpha: 0.018),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.45, 1.0],
             ),
-          );
-        },
+          ),
+        ),
       );
 }

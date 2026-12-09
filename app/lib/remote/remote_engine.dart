@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/auth.dart';
@@ -13,6 +15,18 @@ import 'latency_tuner_io.dart' if (dart.library.js_interop) 'latency_tuner_web.d
 import 'remote_log.dart';
 import '../core/telemetry.dart';
 import 'session_log.dart';
+
+/// One launchable app on the host, as listed in the Dock. [id] is the host's
+/// own handle (bundle path on macOS, shortcut path on Windows).
+class DockApp {
+  const DockApp(this.id, this.name);
+  final String id;
+  final String name;
+
+  Map<String, String> toJson() => {'id': id, 'name': name};
+  static DockApp fromJson(Map<String, dynamic> j) =>
+      DockApp(j['id'] as String, j['name'] as String);
+}
 
 /// One agent session as seen on the dashboard.
 class AgentSessionInfo {
@@ -100,26 +114,30 @@ class RemoteEngine extends ChangeNotifier {
 
   /// Last clipboard text synced in either direction (dedupe).
   String? _lastClip;
-  Timer? _clipPushTimer;
 
-  /// True where a background pasteboard READ triggers a system permission
-  /// prompt: iOS shows "Allow paste from …?" every single poll when the
-  /// clipboard holds content from another device (Universal Clipboard from
-  /// the Mac makes this constant). Auto-polling there is prompt spam.
-  static bool get _clipboardReadPrompts =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  /// Where reading the clipboard WITHOUT a user gesture is free and silent.
+  /// Not iOS ("Allow paste from …?" prompt on every read), not web (Safari
+  /// rejects / shows the Paste callout, Chrome asks permission), not Android
+  /// 12+ (a "Tether pasted from your clipboard" toast on every read). So the
+  /// phone never polls: it pushes when the app comes back to the foreground
+  /// (you just copied something elsewhere) on Android, and from explicit user
+  /// actions everywhere.
+  static bool get _clipboardPushOnResume =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// Push the phone's clipboard to the Mac if it changed. On Android/desktop
-  /// this runs on a light timer while connected + on app resume. On iOS it
-  /// must only run from an explicit user action (the OS prompt is then a
-  /// one-time, expected ask) — never from the timer.
+  _ResumeObserver? _resumeObs;
+
+  /// Push the phone's clipboard to the computer if it changed. Only call
+  /// from a user action or app resume (see [_clipboardPushOnResume]).
   Future<void> pushClipboard() async {
-    final data = await Clipboard.getData('text/plain');
-    final text = data?.text;
-    if (text != null && text.isNotEmpty && text != _lastClip) {
-      _lastClip = text;
-      _peer?.send(Channels.control, ControlMsg.clipboard(text));
-    }
+    try {
+      final data = await Clipboard.getData('text/plain');
+      final text = data?.text;
+      if (text != null && text.isNotEmpty && text != _lastClip) {
+        _lastClip = text;
+        _peer?.send(Channels.control, ControlMsg.clipboard(text));
+      }
+    } catch (_) {/* denied / no gesture — fine, next explicit push wins */}
   }
 
   /// Displays advertised by the host (empty until host-info arrives).
@@ -165,12 +183,15 @@ class RemoteEngine extends ChangeNotifier {
     await renderer.initialize();
     // First-connect watchdog: the very first attempt sometimes stalls in
     // ICE/negotiation (a warm reconnect always works). Instead of making the
-    // user kill and retry, auto-reconnect if we're still not connected after
-    // 12s.
+    // user kill and retry, auto-reconnect if the TRANSPORT still isn't up
+    // after 12s. It is disarmed the moment the control channel opens (see
+    // _establish): past that point the slow part is the password KDF on the
+    // phone, and tearing the session down mid-KDF only restarts the KDF.
     _connectWatchdog?.cancel();
     _connectWatchdog = Timer(const Duration(seconds: 12), () {
       if (!_disposed && phase != RemotePhase.connected &&
-          phase != RemotePhase.failed) {
+          phase != RemotePhase.failed &&
+          phase != RemotePhase.pendingApproval) {
         _scheduleReconnect();
       }
     });
@@ -180,6 +201,12 @@ class RemoteEngine extends ChangeNotifier {
       failureReason = e.reason;
       _setPhase(RemotePhase.failed);
     } catch (e) {
+      // The watchdog (or a dropped PC) already handed this attempt to the
+      // reconnect loop, which closed our peer under us — the in-flight auth
+      // then dies with "Bad state: No element" (firstWhere on a closed
+      // stream). That is NOT a failure the user should see; the loop owns
+      // the connection now and will flip us to connected.
+      if (_reconnecting || _disposed) return;
       failureReason = '$e';
       _setPhase(RemotePhase.failed);
     }
@@ -212,6 +239,12 @@ class RemoteEngine extends ChangeNotifier {
     };
     if (kIsWeb) _startRemoteStats(peer);
 
+    // Transport is up once control opens — disarm the first-connect
+    // watchdog so it can't kill a healthy session during auth.
+    unawaited(peer.ready(Channels.control).then((_) {
+      if (_peer == peer) _connectWatchdog?.cancel();
+    }, onError: (_) {}));
+
     _setPhase(RemotePhase.authenticating);
     final identity = await DeviceIdentity.load();
     final auth = RemoteAuth(
@@ -241,13 +274,12 @@ class RemoteEngine extends ChangeNotifier {
     // pauses when you CLOSE the screen view — which still frees DRM playback
     // whenever you're not actually watching, without any pause-while-watching
     // race.
-    // Phone -> Mac clipboard: poll the phone clipboard while connected —
-    // except on iOS, where every read pops the system paste prompt (see
-    // _clipboardReadPrompts). iOS pushes only on explicit user action.
-    _clipPushTimer?.cancel();
-    if (!_clipboardReadPrompts) {
-      _clipPushTimer = Timer.periodic(const Duration(milliseconds: 1500),
-          (_) => unawaited(pushClipboard()));
+    // Phone -> computer clipboard: no polling (see _clipboardPushOnResume).
+    if (_clipboardPushOnResume && _resumeObs == null) {
+      _resumeObs = _ResumeObserver(() {
+        if (phase == RemotePhase.connected) unawaited(pushClipboard());
+      });
+      WidgetsBinding.instance.addObserver(_resumeObs!);
     }
   }
 
@@ -359,6 +391,25 @@ class RemoteEngine extends ChangeNotifier {
         case 'cc-state':
           ccState = msg;
           notifyListeners();
+        case 'dk-list':
+          dockCatalog = [
+            for (final a in (msg['apps'] as List? ?? const []))
+              DockApp((a as Map)['id'] as String, a['name'] as String),
+          ];
+          dockHasIcons = msg['icons'] == true;
+          notifyListeners();
+        case 'dk-icon':
+          final png = msg['png'] as String?;
+          if (png != null) {
+            dockIcons[msg['id'] as String] = base64Decode(png);
+            _dockIconsDirty = true;
+            notifyListeners();
+          }
+        case 'dk-running':
+          dockRunning = {
+            for (final id in (msg['ids'] as List? ?? const [])) id as String,
+          };
+          notifyListeners();
         case 'cc-error':
           ccError = msg['msg'] as String?;
           notifyListeners();
@@ -405,8 +456,11 @@ class RemoteEngine extends ChangeNotifier {
   /// the host-side stats can't tell apart.
   void _startRemoteStats(PeerSession peer) {
     _remoteStatsTimer?.cancel();
+    // First ~60s only (negotiation forensics). Forever-on, this cost the
+    // phone a getStats walk + 3 websocket log sends every 3s.
+    var samples = 0;
     _remoteStatsTimer = Timer.periodic(const Duration(seconds: 3), (t) async {
-      if (_peer != peer) {
+      if (_peer != peer || ++samples > 20) {
         t.cancel();
         return;
       }
@@ -629,6 +683,43 @@ class RemoteEngine extends ChangeNotifier {
   void setQuality(String tier) =>
       _peer?.send(Channels.control, ControlMsg.quality(tier));
 
+  // --- dock (app launcher) -------------------------------------------------
+
+  /// Every launchable app on the host (null until the first dk-list reply —
+  /// stays null on hosts too old to know the Dock).
+  List<DockApp>? dockCatalog;
+  bool dockHasIcons = false;
+
+  /// id -> PNG bytes. Pinned ones are persisted per host so the Dock paints
+  /// instantly on the next connect, before the host answers.
+  final dockIcons = <String, Uint8List>{};
+  bool _dockIconsDirty = false;
+  Set<String> dockRunning = {};
+
+  void dockRequestList() => _peer?.send(Channels.control, {'t': 'dk-list'});
+  void dockRequestRunning() =>
+      _peer?.send(Channels.control, {'t': 'dk-running'});
+  void dockOpen(String id) =>
+      _peer?.send(Channels.control, {'t': 'dk-open', 'id': id});
+  void dockQuit(String id, {bool force = false}) => _peer
+      ?.send(Channels.control, {'t': 'dk-quit', 'id': id, 'force': force});
+
+  /// Ask for icons we don't have yet (the host sends one message each).
+  void dockRequestIcons(Iterable<String> ids) {
+    if (!dockHasIcons) return;
+    final missing = ids.where((id) => !dockIcons.containsKey(id)).toList();
+    if (missing.isEmpty) return;
+    _peer?.send(Channels.control, {'t': 'dk-icon', 'ids': missing});
+  }
+
+  /// True when new icons arrived since the last call (lets the Dock persist
+  /// the icons of pinned apps without writing prefs on every frame).
+  bool takeDockIconsDirty() {
+    final d = _dockIconsDirty;
+    _dockIconsDirty = false;
+    return d;
+  }
+
   // --- terminal ----------------------------------------------------------
 
   PeerSession? get peer => _peer;
@@ -666,10 +757,23 @@ class RemoteEngine extends ChangeNotifier {
     _connectWatchdog?.cancel();
     _pingTimer?.cancel();
     _remoteStatsTimer?.cancel();
-    _clipPushTimer?.cancel();
+    if (_resumeObs != null) {
+      WidgetsBinding.instance.removeObserver(_resumeObs!);
+      _resumeObs = null;
+    }
     _discTimer?.cancel();
     await _peer?.close();
     await _signal?.close();
     await renderer.dispose();
+  }
+}
+
+class _ResumeObserver with WidgetsBindingObserver {
+  _ResumeObserver(this.onResume);
+  final VoidCallback onResume;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) onResume();
   }
 }

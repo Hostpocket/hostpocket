@@ -34,14 +34,28 @@ abstract final class MasterPassword {
     return Uint8List.fromList(List.generate(n, (_) => rng.nextInt(256)));
   }
 
+  /// In-memory memo of the last derivation. Argon2id (64 MiB) is pure Dart
+  /// on the web build and takes many seconds on a phone; a reconnect to the
+  /// same host (same salt + params + password) must not pay that again.
+  /// Memory only — never persisted; the password itself is already held in
+  /// memory by RemoteEngine for silent re-auth.
+  static String? _memoKey;
+  static Uint8List? _memoVal;
+
   static Future<Uint8List> deriveKey(String password, List<int> salt,
       {int memoryKib = 65536, int iterations = 3, int parallelism = 1}) async {
+    final id = '${base64Encode(salt)}|$memoryKib|$iterations|$parallelism|'
+        '${base64Encode(utf8.encode(password))}';
+    if (_memoKey == id && _memoVal != null) return _memoVal!;
     final k = await kdf(
       memoryKib: memoryKib,
       iterations: iterations,
       parallelism: parallelism,
     ).deriveKeyFromPassword(password: password, nonce: salt);
-    return Uint8List.fromList(await k.extractBytes());
+    final bytes = Uint8List.fromList(await k.extractBytes());
+    _memoKey = id;
+    _memoVal = bytes;
+    return bytes;
   }
 
   static Future<Uint8List> proof(List<int> key, List<int> nonce) async {

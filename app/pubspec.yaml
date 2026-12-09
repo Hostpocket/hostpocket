@@ -1,7 +1,7 @@
 name: tether
 description: "Tether — a phone remote for your always-on AI coding agents."
 publish_to: "none"
-version: 0.19.4
+version: 0.20.0
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -67,6 +67,7 @@ dependencies:
   # server. Loaded only while the Code window is open, so zero idle cost.
   # Verified additive: adding it moved no existing package version.
   flutter_inappwebview: ^6.1.5
+  wakelock_plus: ^1.5.2
 
 dev_dependencies:
   flutter_test:

@@ -13,6 +13,7 @@ import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_service.dart';
+import 'app_catalog.dart';
 import '../core/live_update.dart';
 import 'host_log.dart';
 import 'control_center_service.dart';
@@ -48,12 +49,20 @@ class HostEngine extends ChangeNotifier {
   late final ControlCenterService controlCenter =
       ControlCenterService(inputSink.shim);
 
+  /// Dock: every launchable app + icons + running state (see AppCatalog).
+  final appCatalog = AppCatalog();
+
   SignalingClient? _signal;
   PeerSession? _peer;
   bool _running = false;
   Timer? _disconnectGrace;
   Timer? _vitalsTimer;
   Timer? _clipTimer;
+
+  /// True while the phone's live screen view is open for the current
+  /// session. Capture (ScreenCaptureKit + VideoToolbox H.264 at Retina res)
+  /// is the single heaviest thing Tether does — it runs only while this is set.
+  bool _viewing = false;
   String? _lastClip; // last clipboard text seen (either direction) — dedupe
 
   /// Remote activity hook (no-op). Screen capture is controlled solely by the
@@ -245,10 +254,24 @@ class HostEngine extends ChangeNotifier {
       await peer.renegotiate();
       // Encoder tuning must wait until the answer is applied: setParameters
       // on an un-negotiated sender wedges the native encoder.
+      _viewing = false;
       unawaited(peer.negotiationComplete
           .timeout(const Duration(seconds: 8))
           .then((_) => screen.setQuality('auto'))
-          .catchError((_) {}));
+          .then((_) => Future<void>.delayed(const Duration(seconds: 2)))
+          .then((_) async {
+        // The video m-line is negotiated and the remote has bound onTrack —
+        // the capture's job for the handshake is done. Unless the phone is
+        // already watching, stop it: otherwise the Mac encodes its full
+        // screen at 60fps for the whole session while the phone sits on the
+        // dashboard. Resume (screen-view open) re-acquires via replaceTrack,
+        // no renegotiation.
+        if (_peer == peer && !_viewing) {
+          await screen.setPaused(true);
+          HostLog.emit('screen', 'idle after negotiation — capture paused');
+          notifyListeners(); // clears the red "Screen is being shared" row
+        }
+      }).catchError((_) {}));
       // Capture stays live through the initial negotiation so the remote
       // actually receives the video track (onTrack). The remote then sends
       // screen-view=false right away when it isn't watching, which pauses
@@ -267,6 +290,7 @@ class HostEngine extends ChangeNotifier {
     terminals.bind(peer);
     agents.bind(peer);
     controlCenter.bind(peer);
+    appCatalog.bind(peer);
 
     // Live vitals (battery, awake) to the dashboard every 30s while connected.
     _vitalsTimer?.cancel();
@@ -285,10 +309,22 @@ class HostEngine extends ChangeNotifier {
     // and push changes to the phone. Cheap pbpaste poll; only while paired.
     _clipTimer?.cancel();
     _lastClip = null;
+    int? lastCount;
     _clipTimer = Timer.periodic(const Duration(milliseconds: 1200), (t) async {
       if (_peer != peer) {
         t.cancel();
         return;
+      }
+      // macOS: gate on NSPasteboard.changeCount (in-process int read) so we
+      // don't fork `pbpaste` ~50x a minute for the whole session.
+      if (Platform.isMacOS) {
+        try {
+          final c = await _pasteboardChannel.invokeMethod<int>('changeCount');
+          if (c != null) {
+            if (c == lastCount) return;
+            lastCount = c;
+          }
+        } catch (_) {/* older native build: fall back to plain poll */}
       }
       final clip = await controlCenter.getClipboard();
       if (clip != null && clip.isNotEmpty && clip != _lastClip) {
@@ -331,6 +367,7 @@ class HostEngine extends ChangeNotifier {
           // Capture only while the phone is actually watching — otherwise
           // stop it so DRM playback (Hotstar/Netflix) works on the Mac.
           final open = msg['open'] == true;
+          _viewing = open;
           if (open) _touchActivity();
           await screen.setPaused(!open);
           HostLog.emit('conn', open
@@ -389,6 +426,7 @@ class HostEngine extends ChangeNotifier {
   /// origins, watching a secondary monitor moved the cursor on the primary
   /// one (normalized coords were mapped into the wrong screen's rectangle).
   static const _displaysChannel = MethodChannel('tether/displays');
+  static const _pasteboardChannel = MethodChannel('tether/pasteboard');
 
   Future<void> _syncInputDisplay(int? sourceIndex, {String? sourceId}) async {
     if (sourceIndex == null) return;

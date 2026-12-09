@@ -115,11 +115,17 @@ class ScreenPublisher {
   /// (Screen Recording permission not actually in effect).
   void _startStats(RTCPeerConnection pc) {
     _statsTimer?.cancel();
+    // Forensics for the black-screen class of bugs — only useful around
+    // negotiation. Sample the first ~60s, then stop: running getStats + ~6
+    // log lines shipped to the signaling server every 3s for the whole
+    // session was pure overhead. Skipped entirely while capture is paused.
+    var samples = 0;
     _statsTimer = Timer.periodic(const Duration(seconds: 3), (t) async {
-      if (_pc != pc || _sender == null) {
+      if (_pc != pc || _sender == null || ++samples > 20) {
         t.cancel();
         return;
       }
+      if (_paused) return;
       try {
         final reports = await pc.getStats();
         // codecId -> mimeType/fmtp so the outbound log names the codec in use.

@@ -150,49 +150,28 @@ class TStatus extends StatelessWidget {
   }
 }
 
-class _PulseDot extends StatefulWidget {
+/// Status dot with a soft static glow. Deliberately NOT animated: a looping
+/// AnimationController keeps Flutter rendering 60-120 fps for as long as the
+/// dot is on screen (i.e. forever on the host home) — real idle CPU/GPU for a
+/// barely-visible pulse.
+class _PulseDot extends StatelessWidget {
   const _PulseDot({required this.color});
   final Color color;
 
   @override
-  State<_PulseDot> createState() => _PulseDotState();
-}
-
-class _PulseDotState extends State<_PulseDot>
-    with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(
-      vsync: this, duration: const Duration(seconds: 2))
-    ..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (_, __) {
-        final t = Curves.easeInOut.transform(
-            (_c.value < 0.5 ? _c.value : 1 - _c.value) * 2);
-        return Container(
-          width: 9,
-          height: 9,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: widget.color,
-            boxShadow: [
-              BoxShadow(
-                color: widget.color.withValues(alpha: 0.35 * t),
-                blurRadius: 8 + 6 * t,
-                spreadRadius: 1 + 2 * t,
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color,
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.25),
+              blurRadius: 11,
+              spreadRadius: 2,
+            ),
+          ],
+        ),
+      );
 }

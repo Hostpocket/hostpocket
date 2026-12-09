@@ -63,6 +63,12 @@ class _SetupChecklistState extends State<SetupChecklist> {
           OverlayMode.exit();
         }
       }
+      // Both granted and no relaunch pending → nothing left to watch; stop
+      // the 2s TCC probe instead of running it for the app's whole lifetime.
+      if (_allDone) {
+        _poll?.cancel();
+        _poll = null;
+      }
     });
   }
 

@@ -5,6 +5,7 @@ import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
+import '../dock/dock_page.dart';
 import '../monitor/system_monitor_page.dart';
 import '../../core/telemetry.dart';
 import '../usage/usage_page.dart';
@@ -168,13 +169,23 @@ class _AgentDashboardState extends State<AgentDashboard> {
                     ),
                     const SizedBox(height: 18),
                     GridView.count(
-                      crossAxisCount: 3,
+                      // Portrait phone: 4 across (2 rows). Landscape/tablet:
+                      // one row — 3 across made each tile ~270pt tall on a
+                      // sideways phone and pushed the agents off screen.
+                      crossAxisCount:
+                          MediaQuery.sizeOf(context).width >= 560 ? 7 : 4,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       mainAxisSpacing: 10,
                       crossAxisSpacing: 10,
-                      childAspectRatio: 1.02,
+                      childAspectRatio: 0.95,
                       children: [
+                        _NavTile(
+                          icon: Icons.apps_rounded,
+                          label: 'DOCK',
+                          onTap: () =>
+                              _openFeature('dock', DockPage(engine: engine)),
+                        ),
                         _NavTile(
                           icon: Icons.view_column_rounded,
                           label: 'BOARD',
@@ -377,13 +388,16 @@ class _NavTile extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 26, color: accent ? T.amber : T.ink),
+          Icon(icon, size: 24, color: accent ? T.amber : T.ink),
           const SizedBox(height: 8),
           Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
               style: T.label.copyWith(
                   color: accent ? T.amber : T.inkDim,
                   fontSize: 10,
-                  letterSpacing: 1.4)),
+                  letterSpacing: 1.1)),
         ],
       ),
     );

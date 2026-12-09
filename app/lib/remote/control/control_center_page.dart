@@ -83,8 +83,13 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     engine.ccRefresh();
     _loadSites();
     // Refresh while open: another hand on the Mac can change any of this.
-    _poll =
-        Timer.periodic(const Duration(seconds: 4), (_) => engine.ccRefresh());
+    // Only while actually on screen: a backgrounded/locked phone polling
+    // every few seconds kept the Mac shelling out for nobody.
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        engine.ccRefresh();
+      }
+    });
   }
 
   void _onEngine() {
