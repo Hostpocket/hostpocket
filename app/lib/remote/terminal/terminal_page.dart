@@ -16,12 +16,25 @@ import '../remote_engine.dart';
 /// Live terminal over the reliable `terminal` data channel: either a fresh
 /// shell on the host, or attached to an existing (agent) session by id.
 class TerminalPage extends StatefulWidget {
-  const TerminalPage({super.key, required this.engine, this.attachTo});
+  const TerminalPage(
+      {super.key,
+      required this.engine,
+      this.attachTo,
+      this.command,
+      this.args = const [],
+      this.title});
 
   final RemoteEngine engine;
 
   /// Existing host session id to attach to; null = spawn a new shell.
   final String? attachTo;
+
+  /// Spawn this instead of a login shell — e.g. `tmux attach` to join a
+  /// shared Claude Code session (closing the page detaches; the session
+  /// keeps running on the computer).
+  final String? command;
+  final List<String> args;
+  final String? title;
 
   @override
   State<TerminalPage> createState() => _TerminalPageState();
@@ -108,7 +121,10 @@ class _TerminalPageState extends State<TerminalPage> {
       peer.send(
         Channels.terminal,
         TerminalMsg.spawn(sessionId,
-            cols: terminal.viewWidth, rows: terminal.viewHeight),
+            command: widget.command,
+            args: widget.args,
+            cols: terminal.viewWidth,
+            rows: terminal.viewHeight),
       );
       spawned = true;
     }

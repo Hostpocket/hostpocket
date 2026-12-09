@@ -453,6 +453,30 @@ class RemoteEngine extends ChangeNotifier {
           agentSessions[info.id] = info;
         case 'tail':
           agentTails[msg['sid'] as String] = msg['text'] as String;
+        case 'board':
+          boardSessions = [
+            for (final x in (msg['sessions'] as List? ?? const []))
+              (x as Map).cast<String, dynamic>(),
+          ];
+          sharedSetup = (msg['setup'] as Map?)?.cast<String, dynamic>();
+        case 'ss-setup':
+          sharedSetup = (msg['setup'] as Map?)?.cast<String, dynamic>();
+          if (msg['ok'] != true) ccError = msg['error'] as String?;
+        case 'ss-error':
+          ccError = msg['error'] as String?;
+        case 'ss-started':
+          startedShared = msg['name'] as String?;
+        case 'tr':
+          final f = msg['file'] as String;
+          final items = [
+            for (final x in (msg['items'] as List? ?? const []))
+              (x as Map).cast<String, dynamic>(),
+          ];
+          if (msg['reset'] == true) {
+            transcripts[f] = items;
+          } else {
+            (transcripts[f] ??= []).addAll(items);
+          }
         case 'external':
           externalAgents = [
             for (final e in (msg['external'] as List? ?? const []))
@@ -515,6 +539,10 @@ class RemoteEngine extends ChangeNotifier {
           reliefCleaning = msg['on'] == true;
           notifyListeners();
         case 'wn-list':
+          windowsByApp[msg['id'] as String] = [
+            for (final w in (msg['windows'] as List? ?? const []))
+              (w as Map).cast<String, dynamic>(),
+          ];
           windowsApp = msg['id'] as String?;
           windows = [
             for (final w in (msg['windows'] as List? ?? const []))
@@ -523,11 +551,8 @@ class RemoteEngine extends ChangeNotifier {
           windowsLoading = false;
           notifyListeners();
         case 'wn-thumb':
-          if (msg['id'] == windowsApp) {
-            windowThumbs[msg['wid'] as int] =
-                base64Decode(msg['jpg'] as String);
-            notifyListeners();
-          }
+          windowThumbs[msg['wid'] as int] = base64Decode(msg['jpg'] as String);
+          notifyListeners();
         case 'dk-running':
           dockRunning = {
             for (final id in (msg['ids'] as List? ?? const [])) id as String,
@@ -706,6 +731,7 @@ class RemoteEngine extends ChangeNotifier {
   Timer? _moveFlush;
 
   void sendInput(Map<String, dynamic> msg) {
+    lastInteraction = DateTime.now();
     if (msg['t'] == 'mv') {
       _pendingMove = msg;
       _moveFlush ??= Timer(const Duration(milliseconds: 11), () {
@@ -728,6 +754,7 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   void selectDisplay(String id) {
+    lastInteraction = DateTime.now();
     _peer?.send(Channels.control, ControlMsg.selectDisplay(id));
     // Optimistic highlight — the host re-sends host-info once the switch
     // lands, which confirms (or corrects) this.
@@ -906,6 +933,24 @@ class RemoteEngine extends ChangeNotifier {
     return d;
   }
 
+  // --- Claude sessions (board) ---------------------------------------------
+
+  List<Map<String, dynamic>> boardSessions = const [];
+  Map<String, dynamic>? sharedSetup;
+  final transcripts = <String, List<Map<String, dynamic>>>{};
+  String? startedShared;
+
+  void requestBoard() => _peer?.send(Channels.agents, {'t': 'board'});
+  void setupShared() => _peer?.send(Channels.agents, {'t': 'ss-setup'});
+  void openTranscript(String file) =>
+      _peer?.send(Channels.agents, {'t': 'tr-open', 'file': file});
+  void closeTranscript() => _peer?.send(Channels.agents, {'t': 'tr-close'});
+  void continueShared(String session, String cwd) {
+    startedShared = null;
+    _peer?.send(Channels.agents,
+        {'t': 'ss-continue', 'session': session, 'cwd': cwd});
+  }
+
   // --- relief (memory pressure / cleanup) ---------------------------------
 
   /// Latest relief scan: pressure, memFreePct, swapUsed, hogs, hasScript…
@@ -943,11 +988,11 @@ class RemoteEngine extends ChangeNotifier {
   bool windowsLoading = false;
 
   /// Ask the host for an app's windows; previews stream in after the list.
+  /// Every app's windows seen so far (Dock "Windows" view).
+  final windowsByApp = <String, List<Map<String, dynamic>>>{};
+
   void requestWindows(String appId) {
-    if (windowsApp != appId) {
-      windows = const [];
-      windowThumbs.clear();
-    }
+    if (windowsApp != appId) windows = const [];
     windowsApp = appId;
     windowsLoading = true;
     notifyListeners();
@@ -967,24 +1012,47 @@ class RemoteEngine extends ChangeNotifier {
   /// (null = unknown). The only reliable "picture is actually showing"
   /// signal on web: Safari reports the video size from stream metadata
   /// before a single frame decodes.
-  Future<int?> framesDecoded() async {
+  Future<int?> framesDecoded() async => (await videoCounters())?.$1;
+
+  /// (framesDecoded, bytesReceived) for inbound video, or null.
+  Future<(int, int)?> videoCounters() async {
     final pc = _peer?.pc;
     if (pc == null) return null;
     try {
-      var total = 0;
-      var seen = false;
+      var frames = 0, bytes = 0;
       for (final r in await pc.getStats()) {
         final v = r.values;
         if (r.type == 'inbound-rtp' &&
             (v['kind'] == 'video' || v['mediaType'] == 'video')) {
-          seen = true;
-          total += (v['framesDecoded'] as num?)?.toInt() ?? 0;
+          frames += (v['framesDecoded'] as num?)?.toInt() ?? 0;
+          bytes += (v['bytesReceived'] as num?)?.toInt() ?? 0;
         }
       }
-      return seen ? total : 0;
+      return (frames, bytes);
     } catch (_) {
       return null;
     }
+  }
+
+  /// Last time the user did something that should change the picture.
+  DateTime lastInteraction = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastKick = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Restart the host capture (fresh stream + keyframe) to unstick a frozen
+  /// picture. Rate-limited.
+  bool kickScreen(String why) {
+    if (DateTime.now().difference(_lastKick) < const Duration(seconds: 4)) {
+      return false;
+    }
+    _lastKick = DateTime.now();
+    RemoteLog.emit('screen', 'picture frozen ($why) — restarting capture');
+    _peer?.send(Channels.control, ControlMsg.screenView(false));
+    Future<void>.delayed(const Duration(milliseconds: 200), () {
+      if (_screenViewOpen) {
+        _peer?.send(Channels.control, ControlMsg.screenView(true));
+      }
+    });
+    return true;
   }
 
   // --- terminal ----------------------------------------------------------

@@ -295,10 +295,11 @@ class AgentService {
   /// Push the external-agents list to a peer: running CLIs PLUS recent named
   /// Claude Code sessions (resumable by id), merged.
   Future<void> _pushExternal(PeerSession peer) async {
+    // Claude Code sessions now come from ClaudeSessions ('board': tail-read
+    // on an isolate). The old path here read whole multi-MB transcripts on
+    // the main thread and froze the Mac.
     final running = await discoverExternalAgents();
-    final sessions = await discoverClaudeSessions();
-    peer.send(
-        Channels.agents, AgentsMsg.externalAgents([...sessions, ...running]));
+    peer.send(Channels.agents, AgentsMsg.externalAgents(running));
   }
 
   /// Recent, named Claude Code sessions from ~/.claude/projects — each has a

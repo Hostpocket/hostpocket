@@ -5,6 +5,7 @@ import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
+import 'claude_sessions_view.dart';
 import '../terminal/terminal_page.dart';
 
 /// Parallel agent board — every AI session at once, built for the phone.
@@ -242,16 +243,15 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
           [for (final s in _inState(_done)) _card(s, T.inkFaint)]);
     }
 
-    if (children.isEmpty) {
-      return Center(
-        child: Text('Nothing here.',
-            style: T.body.copyWith(color: T.inkFaint)),
-      );
-    }
-
+    // Claude Code sessions (real names, live state, tap to join) always
+    // lead the board — they're what you come here for.
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-      children: children,
+      children: [
+        ClaudeSessionsSection(engine: engine),
+        const SizedBox(height: 14),
+        ...children,
+      ],
     );
   }
 

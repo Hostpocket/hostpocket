@@ -35,6 +35,22 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
   List<DockApp> _pins = [];
   bool _loaded = false;
   bool _editing = false;
+
+  /// "Windows" mode: every running pinned app's windows inline, as live
+  /// previews (tap = bring that exact window to the front).
+  bool _windowsMode = false;
+
+  void _toggleWindows() {
+    HapticFeedback.selectionClick();
+    setState(() => _windowsMode = !_windowsMode);
+    if (_windowsMode) _refreshWindows();
+  }
+
+  void _refreshWindows() {
+    for (final p in _pins) {
+      if (engine.dockRunning.contains(p.id)) engine.requestWindows(p.id);
+    }
+  }
   final _launching = <String, Timer>{};
   Timer? _runningPoll;
   Timer? _clock;
@@ -377,6 +393,16 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
                       letterSpacing: 1.5)),
             )
           else ...[
+            if (engine.dockHasIcons && _pins.isNotEmpty)
+              _barButton(
+                  _windowsMode
+                      ? Icons.apps_rounded
+                      : Icons.view_carousel_rounded,
+                  _windowsMode ? 'Show apps' : 'Show windows',
+                  _toggleWindows),
+            if (_windowsMode)
+              _barButton(Icons.refresh_rounded, 'Refresh previews',
+                  _refreshWindows),
             _barButton(Icons.add_rounded, 'Add apps', _showAdd),
             if (_pins.isNotEmpty)
               _barButton(Icons.edit_outlined, 'Rearrange',
@@ -430,9 +456,111 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
     _edgeFlip = null;
   }
 
+  Widget _windowsBody() {
+    final apps = [
+      for (final p in _pins)
+        if (engine.dockRunning.contains(p.id)) p,
+    ];
+    if (apps.isEmpty) {
+      return Center(
+          child: Text('None of your Dock apps are running.', style: T.body));
+    }
+    return LayoutBuilder(builder: (context, c) {
+      const pad = 18.0, gap = 12.0;
+      final cols = c.maxWidth > c.maxHeight ? 4 : 2;
+      final w = (c.maxWidth - pad * 2 - gap * (cols - 1)) / cols;
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(pad, 8, pad, 24),
+        children: [
+          for (final app in apps) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 10, bottom: 8),
+              child: Row(children: [
+                SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: _AppIcon(engine: engine, app: app, size: 22)),
+                const SizedBox(width: 8),
+                Text(app.name.toUpperCase(), style: T.label),
+                const SizedBox(width: 8),
+                if (engine.windowsByApp[app.id] case final ws?)
+                  Text('${ws.length}',
+                      style: T.label.copyWith(color: T.inkFaint)),
+              ]),
+            ),
+            Builder(builder: (_) {
+              final ws = engine.windowsByApp[app.id];
+              if (ws == null) {
+                return const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(
+                      height: 16,
+                      width: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: T.inkFaint)),
+                );
+              }
+              if (ws.isEmpty) {
+                return Text('No open windows',
+                    style: T.body.copyWith(fontSize: 13));
+              }
+              return Wrap(spacing: gap, runSpacing: gap, children: [
+                for (final win in ws)
+                  SizedBox(width: w, child: _windowCard(app, win)),
+              ]);
+            }),
+          ],
+        ],
+      );
+    });
+  }
+
+  Widget _windowCard(DockApp app, Map<String, dynamic> win) {
+    final thumb = engine.windowThumbs[win['wid'] as int];
+    final min = win['minimized'] == true;
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.mediumImpact();
+        engine.focusWindow(app.id, win['wid'] as int);
+      },
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: T.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: T.line),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AspectRatio(
+            aspectRatio: 16 / 10,
+            child: thumb != null
+                ? Image.memory(thumb,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    gaplessPlayback: true)
+                : Container(
+                    color: T.surfaceRaised,
+                    alignment: Alignment.center,
+                    child: Icon(
+                        min ? Icons.minimize_rounded : Icons.web_asset_rounded,
+                        color: T.inkFaint)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+            child: Text(win['title'] as String? ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: T.bodyInk.copyWith(fontSize: 12.5)),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _body() {
     if (!_loaded) return const SizedBox.shrink();
     if (_pins.isEmpty) return _empty();
+    if (_windowsMode) return _windowsBody();
     return LayoutBuilder(builder: (context, c) {
       const gap = 12.0;
       const hPad = 18.0;

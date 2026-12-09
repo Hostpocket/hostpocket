@@ -253,6 +253,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
     engine.renderer.addListener(_onRenderer);
     _armSlowTimer();
     _watchFrames();
+    _startFreezeWatch();
     engine.setScreenView(true); // start capture — we're watching now
     // Immersive while watching: no status/navigation bars over the screen.
     if (!kIsWeb && !_desktop) {
@@ -288,6 +289,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
     engine.renderer.removeListener(_onRenderer);
     _waitTick?.cancel();
     _framePoll?.cancel();
+    _freezeTick?.cancel();
     engine.setScreenView(false); // stop capture so host DRM playback works
     engine.removeListener(_refresh);
     _keyboardFocus.dispose();
@@ -850,6 +852,46 @@ class _ScreenViewerState extends State<ScreenViewer> {
   bool _framesFlowing = false;
   int? _framesBaseline;
   Timer? _framePoll;
+
+  // --- freeze watchdog --------------------------------------------------------
+  Timer? _freezeTick;
+  int _lastFrames = -1, _lastBytes = -1;
+  DateTime _lastFrameAt = DateTime.now();
+  DateTime _bytesNoFramesSince = DateTime.now();
+
+  /// While the picture is up: if the user acted (touch, swipe, display
+  /// switch) and no new frame decodes within 2.5s, or video bytes keep
+  /// arriving without decoding, restart the host capture for a keyframe.
+  void _startFreezeWatch() {
+    _freezeTick?.cancel();
+    _freezeTick = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (!mounted || !_framesFlowing) return;
+      final c = await engine.videoCounters();
+      if (c == null) return;
+      final (frames, bytes) = c;
+      final now = DateTime.now();
+      if (frames > _lastFrames) {
+        _lastFrameAt = now;
+        _bytesNoFramesSince = now;
+      } else if (bytes <= _lastBytes) {
+        _bytesNoFramesSince = now; // nothing arriving: just a still screen
+      }
+      _lastFrames = frames;
+      _lastBytes = bytes;
+      final acted = engine.lastInteraction;
+      final stuckAfterAction = acted.isAfter(_lastFrameAt) &&
+          now.difference(acted) > const Duration(milliseconds: 2500) &&
+          now.difference(acted) < const Duration(seconds: 15);
+      final stuckDecoder =
+          now.difference(_bytesNoFramesSince) > const Duration(seconds: 2);
+      if (stuckAfterAction || stuckDecoder) {
+        if (engine.kickScreen(stuckDecoder ? 'decoder stalled' : 'no frame after input')) {
+          _bytesNoFramesSince = now;
+          _lastFrameAt = now;
+        }
+      }
+    });
+  }
 
   void _watchFrames() {
     _framesFlowing = false;

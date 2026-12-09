@@ -14,6 +14,7 @@ import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_service.dart';
 import 'app_catalog.dart';
+import 'claude_sessions.dart';
 import '../core/live_update.dart';
 import 'host_log.dart';
 import 'control_center_service.dart';
@@ -51,6 +52,9 @@ class HostEngine extends ChangeNotifier {
 
   /// Dock: every launchable app + icons + running state (see AppCatalog).
   final appCatalog = AppCatalog();
+
+  /// Board: Claude Code sessions, shared (tmux) sessions, live transcripts.
+  final claudeSessions = ClaudeSessions();
 
   SignalingClient? _signal;
   PeerSession? _peer;
@@ -315,6 +319,7 @@ class HostEngine extends ChangeNotifier {
     agents.bind(peer);
     controlCenter.bind(peer);
     appCatalog.bind(peer);
+    claudeSessions.bind(peer);
 
     // Live vitals (battery, awake) to the dashboard every 30s while connected.
     _vitalsTimer?.cancel();
