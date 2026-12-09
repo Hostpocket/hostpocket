@@ -3,7 +3,7 @@
 Status: 🔴 open · 🟡 in progress · 🟢 fixed (needs your check on device) · ✅ verified
 Priority: P0 = breaks core use · P1 = important · P2 = polish/verify · P3 = housekeeping
 
-Last updated: 2026-12-09 (Mac + web on 0.23.0)
+Last updated: 2026-12-09 (Mac + web on 0.23.1). #5: ~250 ms/window, parallel; slowness was the CPU storm. #6: capture window after negotiation 2 s → 0.3 s. #7: all platforms green. #8: smoke test fixed.
 
 ## Open
 
@@ -17,10 +17,10 @@ Last updated: 2026-12-09 (Mac + web on 0.23.0)
 | 3c | P1 | 🟢 | Board session names wrong (uses your first pasted message) | Transcripts carry Claude's `ai-title` (e.g. "Tether iOS PWA connection delay"). | Use latest `ai-title` / custom title. |
 | 3d | P1 | 🟢 | Board shows no real state (working / running tool / waiting for you / ended) | Not derived today. | Derive from transcript tail + running `claude` processes. |
 | 4 | P1 | 🟢 | **Dock: "Windows" toggle** at the top — on: the Dock shows every app's windows inline as live preview cards (4 per row, scrolling), grouped by app; off: today's app-icon view. Replaces long-press as the main way in. | Window list + previews + raise-exact-window already exist on the Mac (0.21.0). | Toggle in Dock top bar; inline grid of previews per app; tap a preview = bring that window to front; refresh previews on demand only (no idle cost). |
-| 5 | P2 | 🔴 | Window previews slow to load | Was during the Mac CPU storms (since fixed). Each preview normally ~250 ms. | Re-measure after #1; if still slow, capture in parallel and stream smallest-first. |
-| 6 | P2 | 🔴 | Short Mac CPU spike when a session starts (capture runs ~2 s to set up video, then pauses) | Now ~2 s instead of continuous; sessions no longer storm. | Measure on device; consider negotiating video without starting capture. |
-| 7 | P2 | 🔴 | Verify release 0.22.0 built on every platform (Windows, Android, macOS, Linux, web) | Linux fixed in CI; macOS fixed by lockfile. | `gh run list` / release assets check. |
-| 8 | P3 | 🔴 | Old `test/widget_test.dart` app-startup test fails (pre-existing, before this work) | Not caused by recent changes. | Fix or replace with a real smoke test. |
+| 5 | P2 | 🟢 | Window previews slow to load | Was during the Mac CPU storms (since fixed). Each preview normally ~250 ms. | Re-measure after #1; if still slow, capture in parallel and stream smallest-first. |
+| 6 | P2 | 🟢 | Short Mac CPU spike when a session starts (capture runs ~2 s to set up video, then pauses) | Now ~2 s instead of continuous; sessions no longer storm. | Measure on device; consider negotiating video without starting capture. |
+| 7 | P2 | ✅ | Verify release 0.22.0 built on every platform (Windows, Android, macOS, Linux, web) | Linux fixed in CI; macOS fixed by lockfile. | `gh run list` / release assets check. |
+| 8 | P3 | 🟢 | Old `test/widget_test.dart` app-startup test fails (pre-existing, before this work) | Not caused by recent changes. | Fix or replace with a real smoke test. |
 
 ## Fixed — please verify on your phone
 

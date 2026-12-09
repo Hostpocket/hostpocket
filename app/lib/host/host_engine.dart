@@ -286,7 +286,7 @@ class HostEngine extends ChangeNotifier {
       unawaited(peer.negotiationComplete
           .timeout(const Duration(seconds: 8))
           .then((_) => screen.setQuality('auto'))
-          .then((_) => Future<void>.delayed(const Duration(seconds: 2)))
+          .then((_) => Future<void>.delayed(const Duration(milliseconds: 300)))
           .then((_) async {
         // The video m-line is negotiated and the remote has bound onTrack —
         // the capture's job for the handshake is done. Unless the phone is
