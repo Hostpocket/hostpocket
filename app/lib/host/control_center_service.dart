@@ -383,11 +383,27 @@ class ControlCenterService {
     // Push a frame immediately, then every 2s while the monitor is open.
     unawaited(_sysmonFrame().then(
         (f) => peer.send(Channels.control, ControlMsg.ccSysmonFrame(f))));
+    var busy = false;
     _sysmon = Timer.periodic(const Duration(seconds: 3), (_) async {
+      // A frame is ~10 shell-outs; never stack them if one runs long.
+      if (busy) return;
+      busy = true;
       try {
         peer.send(Channels.control,
             ControlMsg.ccSysmonFrame(await _sysmonFrame()));
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        busy = false;
+      }
+    });
+    // Phone dropped with the monitor open → stop sampling. (It used to run
+    // for the rest of the app's life.)
+    final t = _sysmon;
+    peer.done.then((_) {
+      if (identical(_sysmon, t)) {
+        _sysmon?.cancel();
+        _sysmon = null;
+      }
     });
   }
 

@@ -242,6 +242,16 @@ class HostEngine extends ChangeNotifier {
     connectedDeviceName = result.deviceName;
     _setStatus('connected: ${result.deviceName}');
 
+    // Track the phone's screen view from the very first message: a phone
+    // that RECONNECTS while watching re-sends screen-view=open right after
+    // auth — before the full control handler below is registered — and the
+    // post-negotiation auto-pause must see it.
+    _viewing = false;
+    peer
+        .on(Channels.control)
+        .where((m) => m['t'] == 'screen-view')
+        .listen((m) => _viewing = m['open'] == true);
+
     // Screen (Phase 1).
     try {
       final sources = await screen.listScreens();
@@ -254,7 +264,6 @@ class HostEngine extends ChangeNotifier {
       await peer.renegotiate();
       // Encoder tuning must wait until the answer is applied: setParameters
       // on an un-negotiated sender wedges the native encoder.
-      _viewing = false;
       unawaited(peer.negotiationComplete
           .timeout(const Duration(seconds: 8))
           .then((_) => screen.setQuality('auto'))
@@ -303,6 +312,14 @@ class HostEngine extends ChangeNotifier {
         peer.send(Channels.control,
             ControlMsg.vitals(await controlCenter.vitals()));
       } catch (_) {/* peer gone; next tick cancels */}
+    });
+
+    // Both timers die with the session, not just when a newer one starts.
+    peer.done.then((_) {
+      if (_peer == peer || _peer == null) {
+        _vitalsTimer?.cancel();
+        _clipTimer?.cancel();
+      }
     });
 
     // Clipboard sync (Mac -> phone): watch the host clipboard while connected
@@ -367,7 +384,6 @@ class HostEngine extends ChangeNotifier {
           // Capture only while the phone is actually watching — otherwise
           // stop it so DRM playback (Hotstar/Netflix) works on the Mac.
           final open = msg['open'] == true;
-          _viewing = open;
           if (open) _touchActivity();
           await screen.setPaused(!open);
           HostLog.emit('conn', open

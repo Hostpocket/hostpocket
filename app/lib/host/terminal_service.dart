@@ -178,8 +178,14 @@ class TerminalService {
   }
 
   /// Serve `terminal` channel messages from the remote for a live session.
+  /// Per-peer subscriptions to PTY output, cancelled on [unbind] — they
+  /// used to outlive their session forever (one more dead listener per
+  /// reconnect, each firing on every output chunk).
+  final _subs = <PeerSession, List<StreamSubscription>>{};
+
   void bind(PeerSession peer) {
     _peers.add(peer);
+    peer.done.then((_) => unbind(peer));
     // Stream output of attached sessions to the remote.
     for (final s in _sessions.values) {
       _pipe(peer, s);
@@ -227,16 +233,15 @@ class TerminalService {
     // Avoid double-wiring the same session to the same peer.
     final key = '${peer.hashCode}:${s.id}';
     if (!_piped.add(key)) return;
-    s.output.stream.listen((data) {
-      final att = _attached.contains(s.id);
-      final has = _peers.contains(peer);
-      if (att && has) {
+    // NO per-chunk logging here: this fires for every PTY write (hundreds
+    // per second while an agent streams) and each log line was a websocket
+    // send to the signaling server.
+    final sub = s.output.stream.listen((data) {
+      if (_attached.contains(s.id) && _peers.contains(peer)) {
         peer.send(Channels.terminal, TerminalMsg.data(s.id, base64Encode(data)));
-        _log('send ${s.id}: ${data.length}B');
-      } else {
-        _log('DROP ${s.id}: ${data.length}B (attached=$att peer=$has)');
       }
     });
+    (_subs[peer] ??= []).add(sub);
     s.pty.exitCode.then((code) {
       if (_peers.contains(peer)) {
         peer.send(Channels.terminal, TerminalMsg.exit(s.id, code));
@@ -258,6 +263,9 @@ class TerminalService {
   /// Drop a peer on disconnect so we stop piping to a dead socket.
   void unbind(PeerSession peer) {
     _peers.remove(peer);
+    for (final sub in _subs.remove(peer) ?? const <StreamSubscription>[]) {
+      sub.cancel();
+    }
     _piped.removeWhere((k) => k.startsWith('${peer.hashCode}:'));
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'host_log.dart';
@@ -64,7 +65,13 @@ class ScreenPublisher {
   /// Sorted active display ids, e.g. "1,3" — null where unavailable (then
   /// the cache is still used once filled; Windows/Linux have no such cost).
   Future<String?> _displayKey() async {
-    if (!Platform.isMacOS) return 'static';
+    if (!Platform.isMacOS) {
+      // Windows/Linux: Flutter's own display list (ids + sizes) notices a
+      // monitor being plugged/unplugged, so the cache never goes stale.
+      final ds = WidgetsBinding.instance.platformDispatcher.displays;
+      return [for (final d in ds) '${d.id}:${d.size.width}x${d.size.height}']
+          .join(',');
+    }
     try {
       final raw = await _displaysChannel.invokeMethod<List<dynamic>>('bounds');
       final ids = [for (final d in raw ?? const []) (d as Map)['id'] as int]

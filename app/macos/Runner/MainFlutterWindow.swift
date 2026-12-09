@@ -145,7 +145,11 @@ class MainFlutterWindow: NSWindow {
       switch call.method {
       case "list":
         guard let path = args["path"] as? String else { result([]); return }
-        result(TetherWindows.list(appPath: path))
+        // Off the main thread: AX calls into a busy app can block.
+        DispatchQueue.global(qos: .userInitiated).async {
+          let list = TetherWindows.list(appPath: path)
+          DispatchQueue.main.async { result(list) }
+        }
       case "thumbs":
         let ids = (args["ids"] as? [Int] ?? []).map { CGWindowID($0) }
         let maxW = args["maxW"] as? Int ?? 640
@@ -159,7 +163,13 @@ class MainFlutterWindow: NSWindow {
       case "focus":
         guard let path = args["path"] as? String, let wid = args["wid"] as? Int
         else { result(false); return }
-        result(TetherWindows.focus(appPath: path, wid: CGWindowID(wid)))
+        DispatchQueue.global(qos: .userInitiated).async {
+          let raised = TetherWindows.raise(appPath: path, wid: CGWindowID(wid))
+          DispatchQueue.main.async {
+            TetherWindows.app(path)?.activate(options: [])
+            result(raised)
+          }
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -263,6 +273,7 @@ enum TetherWindows {
       [.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     var minimized = Set<CGWindowID>()
     let axApp = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(axApp, 0.8) // never hang on a busy app
     var raw: CFTypeRef?
     if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &raw) == .success,
       let axWins = raw as? [AXUIElement]
@@ -335,10 +346,12 @@ enum TetherWindows {
     }
   }
 
-  /// Bring one specific window to the front (un-minimizing if needed).
-  static func focus(appPath: String, wid: CGWindowID) -> Bool {
+  /// Raise one specific window (un-minimizing if needed). AX only — safe
+  /// off the main thread; the caller activates the app on main.
+  static func raise(appPath: String, wid: CGWindowID) -> Bool {
     guard let running = app(appPath) else { return false }
     let axApp = AXUIElementCreateApplication(running.processIdentifier)
+    AXUIElementSetMessagingTimeout(axApp, 0.8)
     var raw: CFTypeRef?
     var raised = false
     if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &raw) == .success,
@@ -354,7 +367,6 @@ enum TetherWindows {
         break
       }
     }
-    running.activate(options: [.activateIgnoringOtherApps])
     return raised
   }
 }

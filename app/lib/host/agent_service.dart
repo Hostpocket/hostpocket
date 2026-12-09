@@ -148,6 +148,7 @@ class AgentService {
 
   void bind(PeerSession peer) {
     _peers.add(peer);
+    peer.done.then((_) => _peers.remove(peer));
     peer.connectionState.listen((st) {
       if (st == RTCPeerConnectionState.RTCPeerConnectionStateClosed ||
           st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {

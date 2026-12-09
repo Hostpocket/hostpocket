@@ -1,3 +1,5 @@
+import '../../session/peer_session.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
@@ -43,14 +45,33 @@ class _TerminalPageState extends State<TerminalPage> {
     terminal = Terminal(maxLines: 10000);
     sessionId = widget.attachTo ??
         'shell-${DateTime.now().millisecondsSinceEpoch}';
+    widget.engine.addListener(_onEngine);
     _wire();
+  }
+
+  /// Session the terminal is currently wired to. After a reconnect the
+  /// engine has a NEW PeerSession; the old one is dead, so re-wire and
+  /// re-attach to the same host PTY (it survives on the computer).
+  PeerSession? _wired;
+  StreamSubscription? _rx;
+
+  void _onEngine() {
+    final p = widget.engine.peer;
+    if (p != null &&
+        !identical(p, _wired) &&
+        widget.engine.phase == RemotePhase.connected) {
+      _wire();
+    }
   }
 
   Future<void> _wire() async {
     final peer = widget.engine.peer;
-    if (peer == null) return;
+    if (peer == null || identical(peer, _wired)) return;
+    final reconnect = _wired != null;
+    _wired = peer;
+    await _rx?.cancel();
 
-    peer.on(Channels.terminal).listen((msg) {
+    _rx = peer.on(Channels.terminal).listen((msg) {
       if (msg['sid'] != sessionId) return;
       switch (msg['t']) {
         case 'data':
@@ -62,21 +83,27 @@ class _TerminalPageState extends State<TerminalPage> {
       }
     });
 
-    // Local keystrokes -> host PTY.
-    terminal.onOutput = (data) {
-      peer.send(Channels.terminal,
-          TerminalMsg.data(sessionId, base64Encode(utf8.encode(data))));
-    };
-    _sendBytes = (bytes) => peer.send(Channels.terminal,
-        TerminalMsg.data(sessionId, base64Encode(bytes)));
-    terminal.onResize = (cols, rows, _, __) {
-      peer.send(Channels.terminal, TerminalMsg.resize(sessionId, cols, rows));
-    };
+    // Local keystrokes -> host PTY. Always the CURRENT session (never a
+    // captured, possibly dead one).
+    void send(Map<String, dynamic> m) =>
+        widget.engine.peer?.send(Channels.terminal, m);
+    terminal.onOutput = (data) =>
+        send(TerminalMsg.data(sessionId, base64Encode(utf8.encode(data))));
+    _sendBytes = (bytes) => send(TerminalMsg.data(sessionId, base64Encode(bytes)));
+    terminal.onResize = (cols, rows, _, __) =>
+        send(TerminalMsg.resize(sessionId, cols, rows));
 
     await peer.ready(Channels.terminal);
-    if (widget.attachTo != null) {
+    if (!identical(peer, _wired)) return;
+    if (widget.attachTo != null || reconnect) {
+      // Existing PTY (agent, or our own shell after a reconnect): attach;
+      // the host repaints the screen from its tail.
       peer.send(Channels.terminal, TerminalMsg.attach(sessionId));
       widget.engine.subscribeTail(sessionId);
+      if (reconnect) {
+        peer.send(Channels.terminal, TerminalMsg.resize(
+            sessionId, terminal.viewWidth, terminal.viewHeight));
+      }
     } else {
       peer.send(
         Channels.terminal,
@@ -89,6 +116,8 @@ class _TerminalPageState extends State<TerminalPage> {
 
   @override
   void dispose() {
+    widget.engine.removeListener(_onEngine);
+    _rx?.cancel();
     final peer = widget.engine.peer;
     if (peer != null) {
       if (spawned) {

@@ -287,6 +287,7 @@ class RemoteEngine extends ChangeNotifier {
     _connectWatchdog?.cancel();
     _setPhase(RemotePhase.connected);
     _startPing(peer);
+    _replayOpenViews(peer);
     // Capture stays live from connect (so the screen shows the instant you
     // open it, and the negotiated sendonly video keeps flowing). It only
     // pauses when you CLOSE the screen view — which still frees DRM playback
@@ -730,8 +731,10 @@ class RemoteEngine extends ChangeNotifier {
   void ccAwake(bool on) =>
       _peer?.send(Channels.control, ControlMsg.ccAwake(on));
   void ccSleep() => _peer?.send(Channels.control, ControlMsg.ccSleep());
-  void ccSysmon(bool on) =>
-      _peer?.send(Channels.control, ControlMsg.ccSysmon(on));
+  void ccSysmon(bool on) {
+    _sysmonOn = on;
+    _peer?.send(Channels.control, ControlMsg.ccSysmon(on));
+  }
 
   /// Ask the host for a fresh usage snapshot. Response arrives as a
   /// `cc-usage-frame` and lands in [usage].
@@ -770,11 +773,33 @@ class RemoteEngine extends ChangeNotifier {
 
   /// Tell the host the live screen view opened/closed so it only captures
   /// while you're watching (keeps DRM playback working otherwise).
-  void setScreenView(bool open) =>
-      _peer?.send(Channels.control, ControlMsg.screenView(open));
+  void setScreenView(bool open) {
+    _screenViewOpen = open;
+    _peer?.send(Channels.control, ControlMsg.screenView(open));
+  }
 
-  void setQuality(String tier) =>
-      _peer?.send(Channels.control, ControlMsg.quality(tier));
+  // What the user has open RIGHT NOW — replayed to a fresh session after a
+  // reconnect (the host starts every session blank: it would otherwise
+  // auto-pause capture under an open screen view → black, and stop the
+  // monitor feed).
+  bool _screenViewOpen = false;
+  bool _sysmonOn = false;
+  String? _qualityTier;
+
+  void _replayOpenViews(PeerSession peer) {
+    if (_screenViewOpen) {
+      peer.send(Channels.control, ControlMsg.screenView(true));
+    }
+    if (_qualityTier != null) {
+      peer.send(Channels.control, ControlMsg.quality(_qualityTier!));
+    }
+    if (_sysmonOn) peer.send(Channels.control, ControlMsg.ccSysmon(true));
+  }
+
+  void setQuality(String tier) {
+    _qualityTier = tier;
+    _peer?.send(Channels.control, ControlMsg.quality(tier));
+  }
 
   // --- dock (app launcher) -------------------------------------------------
 

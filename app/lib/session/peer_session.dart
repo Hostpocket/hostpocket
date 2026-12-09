@@ -426,7 +426,16 @@ class PeerSession {
     }
   }
 
+  final _closed = Completer<void>();
+
+  /// Completes when this session is closed — services hang their per-peer
+  /// cleanup on this. (Replacing a stale session closes it WITHOUT a final
+  /// "closed" connection-state event, so listening for that alone leaked
+  /// every replaced peer and its listeners.)
+  Future<void> get done => _closed.future;
+
   Future<void> close() async {
+    if (!_closed.isCompleted) _closed.complete();
     await _signalSub?.cancel();
     for (final dc in [input, terminal, control, agents]) {
       await dc?.close();
