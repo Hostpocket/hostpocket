@@ -72,6 +72,7 @@ class _ConnectionOverlayState extends State<ConnectionOverlay> {
   }
 
   void _exit() {
+    unawaited(_engine?.disconnect());
     widget.navigatorKey.currentState?.popUntil((r) => r.isFirst);
   }
 
@@ -131,7 +132,7 @@ class _ConnectionOverlayState extends State<ConnectionOverlay> {
           color: T.danger,
           leading: const Icon(Icons.wifi_off_rounded,
               size: 16, color: T.danger),
-          text: 'Disconnected from $host',
+          text: e.offlineReason ?? 'Disconnected from $host',
           actions: [
             _PillButton('EXIT', onTap: _exit, color: T.inkDim),
             _PillButton('RECONNECT',

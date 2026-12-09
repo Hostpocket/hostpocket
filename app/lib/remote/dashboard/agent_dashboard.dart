@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/protocol.dart';
@@ -44,6 +46,9 @@ class _AgentDashboardState extends State<AgentDashboard> {
   @override
   void dispose() {
     engine.removeListener(_refresh);
+    // Leaving the dashboard = leaving the session (it's the session's root
+    // route; feature screens push on top of it). End it for real.
+    unawaited(engine.disconnect());
     super.dispose();
   }
 

@@ -659,7 +659,7 @@ class _DockTile extends StatefulWidget {
   final VoidCallback? onLongPress;
   final VoidCallback onRemove;
 
-  /// Flick up on the tile → that app's window switcher.
+  /// Double-tap or flick up on the tile → that app's window switcher.
   final VoidCallback? onSwipeUp;
 
   @override
@@ -668,6 +668,24 @@ class _DockTile extends StatefulWidget {
 
 class _DockTileState extends State<_DockTile> {
   bool _down = false;
+  DateTime? _lastTap;
+
+  /// Single tap acts INSTANTLY (no double-tap wait); a second tap inside
+  /// 300ms additionally opens the window switcher.
+  void _handleTap() {
+    final now = DateTime.now();
+    final last = _lastTap;
+    _lastTap = now;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 300) &&
+        widget.onSwipeUp != null) {
+      _lastTap = null;
+      HapticFeedback.mediumImpact();
+      widget.onSwipeUp!();
+      return;
+    }
+    widget.onTap?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -681,7 +699,7 @@ class _DockTileState extends State<_DockTile> {
             widget.onTap == null ? null : (_) => setState(() => _down = true),
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
-        onTap: widget.onTap,
+        onTap: widget.onTap == null ? null : _handleTap,
         onLongPress: widget.onLongPress,
         onVerticalDragEnd: widget.onSwipeUp == null
             ? null

@@ -242,11 +242,18 @@ class _ScreenViewerState extends State<ScreenViewer> {
     engine.sendInput(InputMsg.scroll(e.scrollDelta.dx, e.scrollDelta.dy));
   }
 
+  /// Safe-area insets for the floating chrome only (video is full-bleed).
+  EdgeInsets get _inset => MediaQuery.paddingOf(context);
+
   @override
   void initState() {
     super.initState();
     engine.addListener(_refresh);
     engine.setScreenView(true); // start capture — we're watching now
+    // Immersive while watching: no status/navigation bars over the screen.
+    if (!kIsWeb && !_desktop) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
     // Keyboard up (focus gained by tapping the capture field) → show the key
     // bar. Keyboard dismissed by the OS (iOS "done", swipe) → keep the bar so
     // the modifiers stay reachable; the button/TYPE chip re-raises it.
@@ -262,6 +269,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   @override
   void dispose() {
+    if (!kIsWeb && !_desktop) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     engine.setScreenView(false); // stop capture so host DRM playback works
     engine.removeListener(_refresh);
     _keyboardFocus.dispose();
@@ -307,26 +317,71 @@ class _ScreenViewerState extends State<ScreenViewer> {
     return Offset(nx, ny);
   }
 
+  /// Keep the VIDEO (not the letterboxed view) covering the screen: per
+  /// axis, if the scaled video is larger than the view it may pan but never
+  /// reveal black beyond its edge; if smaller it stays centred.
   void _clampOffset() {
-    if (_scale <= 1.0) {
-      _offset = Offset.zero;
-      return;
+    final r = _fittedVideoRect();
+    double axis(double off, double viewSpan, double start, double span) {
+      final scaled = span * _scale;
+      if (scaled <= viewSpan + 0.5) {
+        return (viewSpan - scaled) / 2 - start * _scale;
+      }
+      final maxOff = -start * _scale;
+      final minOff = viewSpan - (start + span) * _scale;
+      return off.clamp(minOff, maxOff);
     }
-    // Content is view-sized, scaled by _scale: keep it covering the view.
-    final maxX = 0.0;
-    final minX = _viewSize.width * (1 - _scale);
-    final maxY = 0.0;
-    final minY = _viewSize.height * (1 - _scale);
+
     _offset = Offset(
-      _offset.dx.clamp(minX, maxX),
-      _offset.dy.clamp(minY, maxY),
+      axis(_offset.dx, _viewSize.width, r.left, r.width),
+      axis(_offset.dy, _viewSize.height, r.top, r.height),
     );
   }
 
-  void _resetZoom() => setState(() {
-        _scale = 1.0;
-        _offset = Offset.zero;
-      });
+  // --- Fill (borderless) ------------------------------------------------------
+
+  /// Fill = edge-to-edge, no black bars: the "contain" video zoomed just
+  /// enough to cover the screen. Built on the zoom/pan transform, so touch
+  /// mapping stays exact and the cropped edges are one drag away.
+  bool _fill = true;
+  String? _fitKey;
+
+  double get _baseScale {
+    if (!_fill) return 1.0;
+    final r = _fittedVideoRect();
+    if (r.width <= 0 || r.height <= 0) return 1.0;
+    final cover = [_viewSize.width / r.width, _viewSize.height / r.height]
+        .reduce((a, b) => a > b ? a : b);
+    return cover.clamp(1.0, 6.0);
+  }
+
+  void _applyBase() {
+    _scale = _baseScale;
+    _offset = Offset.zero;
+    _clampOffset();
+  }
+
+  /// Re-fit when the video size or the view changes (rotation, display
+  /// switch) — unless the user has zoomed in past the base.
+  void _maybeRefit() {
+    final key = '${engine.renderer.videoWidth}x${engine.renderer.videoHeight}'
+        '@${_viewSize.width.round()}x${_viewSize.height.round()}';
+    if (key == _fitKey) return;
+    _fitKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(_applyBase);
+    });
+  }
+
+  void _toggleFill() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _fill = !_fill;
+      _applyBase();
+    });
+  }
+
+  void _resetZoom() => setState(_applyBase);
 
   // ---------------------------------------------------------------------------
   // Gestures
@@ -379,7 +434,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
     if (d.pointerCount == 2) {
       // Pinch zoom + pan, focal-anchored (Photos-app feel).
       setState(() {
-        final newScale = (_startScale * d.scale).clamp(1.0, 6.0);
+        final newScale = (_startScale * d.scale).clamp(1.0, 8.0);
         // Content point under the starting focal:
         final anchor = (_startFocal - _startOffset) / _startScale;
         _offset = d.localFocalPoint - anchor * newScale;
@@ -605,13 +660,17 @@ class _ScreenViewerState extends State<ScreenViewer> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
-        bottom: false,
+      // Borderless: the video runs under the notch / home indicator; only
+      // the floating chrome is inset (see _inset).
+      body: SizedBox.expand(
         child: Column(
           children: [
             Expanded(
               child: LayoutBuilder(builder: (context, constraints) {
                 _viewSize = Size(constraints.maxWidth, constraints.maxHeight);
+                if (engine.hasVideo && engine.renderer.videoWidth > 0) {
+                  _maybeRefit();
+                }
                 return Stack(
                   children: [
                     // --- video, zoom/pan transformed --------------------------
@@ -667,9 +726,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
                       }),
                     // --- floating top bar -------------------------------------
                     Positioned(
-                      top: 8,
-                      left: 8,
-                      right: 8,
+                      top: 8 + _inset.top,
+                      left: 8 + _inset.left,
+                      right: 8 + _inset.right,
                       child: _chrome(Row(
                         children: [
                           _glassButton(
@@ -677,11 +736,18 @@ class _ScreenViewerState extends State<ScreenViewer> {
                             onTap: () => Navigator.of(context).maybePop(),
                           ),
                           const Spacer(),
-                          if (_scale > 1.01)
+                          if (_scale > _baseScale * 1.01)
                             _glassChip(
-                              label: '${_scale.toStringAsFixed(1)}x',
+                              label: '${(_scale / _baseScale).toStringAsFixed(1)}x',
                               onTap: _resetZoom,
                             ),
+                          const SizedBox(width: 8),
+                          _glassButton(
+                            icon: _fill
+                                ? Icons.fit_screen_rounded
+                                : Icons.fullscreen_rounded,
+                            onTap: _toggleFill,
+                          ),
                           const SizedBox(width: 8),
                           _glassButton(
                             icon: Icons.monitor,
@@ -695,7 +761,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                     // --- chrome reveal handle ---------------------------------
                     if (!_chromeVisible)
                       Positioned(
-                        top: 4,
+                        top: 4 + _inset.top,
                         left: 0,
                         right: 0,
                         child: Center(

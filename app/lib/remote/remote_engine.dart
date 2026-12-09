@@ -195,6 +195,12 @@ class RemoteEngine extends ChangeNotifier {
 
   Future<void> connect(String masterPassword) async {
     _password = masterPassword;
+    // Exactly ONE live session per app: a previous engine (failed connect,
+    // back-to-connect-page, double tap on Connect) used to live on forever,
+    // reconnecting on its own and kicking this one off the host — each kick
+    // a fresh host session + capture spike.
+    final prev = active.value;
+    if (prev != null && !identical(prev, this)) unawaited(prev.disconnect());
     active.value = this;
     _lifecycle ??= _ResumeObserver(_onResume);
     WidgetsBinding.instance.addObserver(_lifecycle!);
@@ -235,11 +241,30 @@ class RemoteEngine extends ChangeNotifier {
 
   /// One full connection attempt: signaling → offer → auth → live.
   /// Throws on transport failure; throws [_AuthRejected] when the host says no.
+  /// Bumped for every attempt. An attempt abandoned by the reconnect loop's
+  /// timeout keeps running in the background; when it notices it is stale
+  /// it closes what it built instead of becoming a second live session.
+  int _attemptSeq = 0;
+
   Future<void> _establish() async {
+    final my = ++_attemptSeq;
+    Future<void> bailIfStale(SignalingClient s, [PeerSession? p]) async {
+      if (my == _attemptSeq && !_disposed) return;
+      try {
+        await p?.close();
+      } catch (_) {}
+      try {
+        await s.close();
+      } catch (_) {}
+      throw StateError('superseded attempt');
+    }
+
     final signal =
         await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote');
+    await bailIfStale(signal);
     _signal = signal;
     final peer = await PeerSession.asRemote(signal);
+    await bailIfStale(signal, peer);
     _peer = peer;
 
     peer.pc.onTrack = (event) {
@@ -278,6 +303,7 @@ class RemoteEngine extends ChangeNotifier {
     final result = await auth.run(peer, _password ?? '');
     await pendingSub.cancel();
 
+    await bailIfStale(signal, peer);
     if (result['ok'] != true) {
       throw _AuthRejected(
           result['reason'] as String? ?? 'authentication failed');
@@ -300,8 +326,25 @@ class RemoteEngine extends ChangeNotifier {
   /// Kick off the background reconnect loop (idempotent). Called when the
   /// peer connection dies or the host stops answering pings — e.g. the host
   /// app was killed, the laptop slept, or the network flipped.
+  /// The host handed the session to another device. Don't fight for it.
+  bool _replaced = false;
+
+  /// Why we're offline, for the overlay (null = plain connection loss).
+  String? offlineReason;
+
   void _scheduleReconnect() {
     if (_disposed || _reconnecting) return;
+    if (_replaced) {
+      _replaced = false;
+      offlineReason = 'Opened on another device';
+      _pingTimer?.cancel();
+      _discTimer?.cancel();
+      hasVideo = false;
+      unawaited(_teardownTransport());
+      _setPhase(RemotePhase.offline);
+      return;
+    }
+    offlineReason = null;
     _reconnecting = true;
     reconnectAttempt = 0;
     _setPhase(RemotePhase.reconnecting);
@@ -320,7 +363,7 @@ class RemoteEngine extends ChangeNotifier {
   /// usually returns to a dead connection the pings haven't caught yet —
   /// check right away instead of letting the user stare at a frozen screen.
   void _onResume() {
-    if (_disposed) return;
+    if (_disposed || !identical(active.value, this)) return;
     if (phase == RemotePhase.offline) {
       reconnectNow();
     } else if (phase == RemotePhase.connected && _peer != null) {
@@ -487,6 +530,8 @@ class RemoteEngine extends ChangeNotifier {
         case 'cc-notice':
           ccNotice = msg['msg'] as String?;
           notifyListeners();
+        case 'replaced':
+          _replaced = true;
         case 'pong':
           final sent = msg['ts'] as int;
           lastRtt = Duration(
@@ -691,7 +736,18 @@ class RemoteEngine extends ChangeNotifier {
   /// Switch macOS Spaces (virtual desktops) on the host by injecting the
   /// system shortcut: ⌃← / ⌃→. Windows hosts use ⌘⌃← / ⌘⌃→ (Win+Ctrl+arrow —
   /// 'meta' maps to the Windows key in the shim).
-  void switchDesktop({required bool next}) {
+  /// macOS acts on the display under the POINTER for Spaces / Mission
+  /// Control shortcuts. With an external monitor the pointer may sit on a
+  /// different screen than the one being viewed — park it in the middle of
+  /// the streamed display first (coords are relative to that display).
+  Future<void> _pointerToViewedDisplay() async {
+    sendInput(InputMsg.pointerMove(0.5, 0.5));
+    // The input channel is unordered: let the move land before the keys.
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+  }
+
+  Future<void> switchDesktop({required bool next}) async {
+    await _pointerToViewedDisplay();
     final os = hostInfo?['os'] as String?;
     final mods = os == 'windows' ? ['meta', 'ctrl'] : ['ctrl'];
     final key = next ? PortableKey.right : PortableKey.left;
@@ -747,7 +803,8 @@ class RemoteEngine extends ChangeNotifier {
       _peer?.send(Channels.control, ControlMsg.ccQuitApp(name));
 
   /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).
-  void missionControl() {
+  Future<void> missionControl() async {
+    await _pointerToViewedDisplay();
     final os = hostInfo?['os'] as String?;
     if (os == 'windows') {
       sendInput(InputMsg.key(PortableKey.tab, modifiers: ['meta'], down: true));
@@ -760,7 +817,8 @@ class RemoteEngine extends ChangeNotifier {
 
   /// Show all windows of the current app — macOS App Exposé (⌃↓) /
   /// Windows: Win+Tab as a reasonable analogue.
-  void showAppWindows() {
+  Future<void> showAppWindows() async {
+    await _pointerToViewedDisplay();
     final os = hostInfo?['os'] as String?;
     if (os == 'windows') {
       sendInput(InputMsg.key(PortableKey.tab, modifiers: ['meta'], down: true));
@@ -914,8 +972,10 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
+    if (_disposed) return;
     _flushSessionLog();
     _disposed = true;
+    _attemptSeq++; // any in-flight attempt tears itself down
     if (active.value == this) active.value = null;
     if (_lifecycle != null) {
       WidgetsBinding.instance.removeObserver(_lifecycle!);

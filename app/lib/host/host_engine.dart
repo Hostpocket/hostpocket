@@ -63,6 +63,9 @@ class HostEngine extends ChangeNotifier {
   /// session. Capture (ScreenCaptureKit + VideoToolbox H.264 at Retina res)
   /// is the single heaviest thing Tether does — it runs only while this is set.
   bool _viewing = false;
+
+  /// Display the phone last switched to; survives reconnects.
+  String? _lastDisplayId;
   String? _lastClip; // last clipboard text seen (either direction) — dedupe
 
   /// Remote activity hook (no-op). Screen capture is controlled solely by the
@@ -163,6 +166,13 @@ class HostEngine extends ChangeNotifier {
       final stale = _peer;
       _peer = null;
       if (stale != null) {
+        // Tell the old device it was taken over, so it parks instead of
+        // auto-reconnecting and kicking this one off (two devices used to
+        // ping-pong the single host slot forever).
+        try {
+          stale.send(Channels.control, {'t': 'replaced'});
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        } catch (_) {}
         try {
           await stale.close();
         } catch (_) {}
@@ -255,8 +265,12 @@ class HostEngine extends ChangeNotifier {
     // Screen (Phase 1).
     try {
       final sources = await screen.listScreens();
-      await screen.publish(peer.pc,
-          source: sources.isNotEmpty ? sources.first : null);
+      // Resume on the display the user last picked (external monitor etc.)
+      // — a reconnect used to snap back to display 1, so touches and
+      // gestures silently landed on the wrong screen.
+      final start = sources.where((x) => x.id == _lastDisplayId).firstOrNull ??
+          (sources.isNotEmpty ? sources.first : null);
+      await screen.publish(peer.pc, source: start);
       // EXPLICIT renegotiation. The track above was added after the initial
       // offer/answer, so its m-line has never been negotiated — without this
       // the encoder never starts (framesEncoded=0) and the remote's screen
@@ -286,8 +300,8 @@ class HostEngine extends ChangeNotifier {
       // screen-view=false right away when it isn't watching, which pauses
       // capture (via replaceTrack(null)) so DRM playback works — without ever
       // dropping the negotiated track.
-      await _syncInputDisplay(sources.isNotEmpty ? 0 : null,
-          sourceId: sources.isNotEmpty ? sources.first.id : null);
+      await _syncInputDisplay(start == null ? null : sources.indexOf(start),
+          sourceId: start?.id);
       await _sendHostInfo(peer);
     } catch (e) {
       // No capture permission yet — session still serves terminal + agents.
@@ -372,6 +386,7 @@ class HostEngine extends ChangeNotifier {
           final sources = await screen.listScreens();
           final source = sources.where((s) => s.id == msg['id']).firstOrNull;
           if (source != null) {
+            _lastDisplayId = source.id;
             await screen.selectDisplay(peer.pc, source);
             await _syncInputDisplay(sources.indexOf(source),
                 sourceId: source.id);
