@@ -925,6 +925,30 @@ class RemoteEngine extends ChangeNotifier {
         if (asId != null) 'asId': asId,
       });
 
+  /// Total video frames DECODED on this device for the current session
+  /// (null = unknown). The only reliable "picture is actually showing"
+  /// signal on web: Safari reports the video size from stream metadata
+  /// before a single frame decodes.
+  Future<int?> framesDecoded() async {
+    final pc = _peer?.pc;
+    if (pc == null) return null;
+    try {
+      var total = 0;
+      var seen = false;
+      for (final r in await pc.getStats()) {
+        final v = r.values;
+        if (r.type == 'inbound-rtp' &&
+            (v['kind'] == 'video' || v['mediaType'] == 'video')) {
+          seen = true;
+          total += (v['framesDecoded'] as num?)?.toInt() ?? 0;
+        }
+      }
+      return seen ? total : 0;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // --- terminal ----------------------------------------------------------
 
   PeerSession? get peer => _peer;

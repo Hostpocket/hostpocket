@@ -252,6 +252,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
     engine.addListener(_refresh);
     engine.renderer.addListener(_onRenderer);
     _armSlowTimer();
+    _watchFrames();
     engine.setScreenView(true); // start capture — we're watching now
     // Immersive while watching: no status/navigation bars over the screen.
     if (!kIsWeb && !_desktop) {
@@ -268,7 +269,13 @@ class _ScreenViewerState extends State<ScreenViewer> {
     });
   }
 
+  bool _hadVideo = false;
+
   void _refresh() => setState(() {
+        // Track (re)negotiated after a reconnect: wait for NEW frames again.
+        if (engine.hasVideo && !_hadVideo) _watchFrames();
+        _hadVideo = engine.hasVideo;
+        if (!engine.hasVideo) _framesFlowing = false;
         // Picture lost (reconnect / display switch): restart the slow-check.
         if (!_hasPicture && _waitTick == null && !_slow) _armSlowTimer();
       });
@@ -280,6 +287,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
     }
     engine.renderer.removeListener(_onRenderer);
     _waitTick?.cancel();
+    _framePoll?.cancel();
     engine.setScreenView(false); // stop capture so host DRM playback works
     engine.removeListener(_refresh);
     _keyboardFocus.dispose();
@@ -835,7 +843,38 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// real size — `hasVideo` alone only means the track was negotiated, and
   /// showing the raw element then is the grey box.
   bool get _hasPicture =>
-      engine.hasVideo && engine.renderer.videoWidth > 0;
+      engine.hasVideo && engine.renderer.videoWidth > 0 && _framesFlowing;
+
+  /// Frames decoded since this view opened (or since the picture was last
+  /// lost) — polled from WebRTC stats until the first one lands.
+  bool _framesFlowing = false;
+  int? _framesBaseline;
+  Timer? _framePoll;
+
+  void _watchFrames() {
+    _framesFlowing = false;
+    _framesBaseline = null;
+    _framePoll?.cancel();
+    _framePoll = Timer.periodic(const Duration(milliseconds: 400), (t) async {
+      final n = await engine.framesDecoded();
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (n == null) return;
+      _framesBaseline ??= n;
+      if (n > _framesBaseline!) {
+        t.cancel();
+        _framePoll = null;
+        setState(() {
+          _framesFlowing = true;
+          _slow = false;
+          _waitTick?.cancel();
+          _waitTick = null;
+        });
+      }
+    });
+  }
 
   DateTime _waitingSince = DateTime.now();
   Timer? _waitTick;
@@ -869,7 +908,10 @@ class _ScreenViewerState extends State<ScreenViewer> {
     Future<void>.delayed(const Duration(milliseconds: 250), () {
       if (mounted) engine.setScreenView(true);
     });
-    setState(_armSlowTimer);
+    setState(() {
+      _armSlowTimer();
+      _watchFrames();
+    });
   }
 
   Widget _waiting() {
