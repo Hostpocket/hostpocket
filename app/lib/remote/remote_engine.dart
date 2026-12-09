@@ -471,6 +471,7 @@ class RemoteEngine extends ChangeNotifier {
           dockRunning = {
             for (final id in (msg['ids'] as List? ?? const [])) id as String,
           };
+          RemoteLog.emit('dock', 'running: ${dockRunning.length} apps');
           notifyListeners();
         case 'cc-error':
           ccError = msg['msg'] as String?;

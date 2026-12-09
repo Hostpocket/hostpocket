@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import 'host_log.dart';
 
 /// Host side of the phone's **Dock**: every launchable app on this machine
 /// (not a curated list), its icon, what's running, open / quit.
@@ -54,8 +55,9 @@ class AppCatalog {
               }
             }
           case 'dk-running':
-            peer.send(Channels.control,
-                {'t': 'dk-running', 'ids': await running()});
+            final ids = await running();
+            HostLog.emit('dock', 'running → ${ids.length} apps');
+            peer.send(Channels.control, {'t': 'dk-running', 'ids': ids});
           case 'dk-open':
             await open(msg['id'] as String);
             _runningAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -88,6 +90,7 @@ class AppCatalog {
                 {'t': 'dk-running', 'ids': await running()});
         }
       } catch (e) {
+        HostLog.emit('dock', '$t failed: $e');
         peer.send(Channels.control, ControlMsg.ccError('$e'));
       }
     });

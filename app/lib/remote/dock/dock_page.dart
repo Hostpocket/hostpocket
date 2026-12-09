@@ -110,7 +110,8 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
       final icons = prefs.getString(_iconsKey);
       if (icons != null) {
         (jsonDecode(icons) as Map).forEach((k, v) {
-          engine.dockIcons.putIfAbsent(k as String, () => base64Decode(v as String));
+          engine.dockIcons
+              .putIfAbsent(k as String, () => base64Decode(v as String));
         });
       }
     } catch (_) {/* corrupt prefs: start empty */}
@@ -130,11 +131,13 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
     _saveIcons?.cancel();
     _saveIcons = Timer(const Duration(seconds: 1), () async {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_iconsKey, jsonEncode({
-        for (final p in _pins)
-          if (engine.dockIcons[p.id] != null)
-            p.id: base64Encode(engine.dockIcons[p.id]!),
-      }));
+      await prefs.setString(
+          _iconsKey,
+          jsonEncode({
+            for (final p in _pins)
+              if (engine.dockIcons[p.id] != null)
+                p.id: base64Encode(engine.dockIcons[p.id]!),
+          }));
     });
   }
 
@@ -218,79 +221,88 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
 
   Future<void> _showActions(DockApp app) async {
     HapticFeedback.mediumImpact();
-    final running = engine.dockRunning.contains(app.id);
+    // Fresh state for the menu (the 6s poll may be stale), and the sheet
+    // rebuilds live when the answer lands.
+    engine.dockRequestRunning();
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: T.surface,
       useSafeArea: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) {
-        Widget action(IconData icon, String label, VoidCallback onTap,
-                {Color color = T.ink}) =>
-            ListTile(
-              leading: Icon(icon, color: color, size: 22),
-              title: Text(label, style: T.bodyInk.copyWith(color: color)),
-              onTap: () {
-                Navigator.pop(ctx);
-                onTap();
-              },
-            );
-        return ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(8, 18, 8, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(children: [
-                    _AppIcon(engine: engine, app: app, size: 44),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(app.name,
-                              style: T.bodyInk.copyWith(
-                                  fontSize: 17, fontWeight: FontWeight.w600),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis),
-                          Text(running ? 'RUNNING' : 'NOT RUNNING',
-                              style: T.label.copyWith(
-                                  fontSize: 10,
-                                  color: running ? T.signal : T.inkFaint)),
-                        ],
+      builder: (ctx) => ListenableBuilder(
+        listenable: engine,
+        builder: (ctx, _) {
+          final running = engine.dockRunning.contains(app.id);
+          // Mac hosts (they send icons) support window switching for any app;
+          // never hide it behind the running flag.
+          final mac = engine.dockHasIcons;
+          Widget action(IconData icon, String label, VoidCallback onTap,
+                  {Color color = T.ink}) =>
+              ListTile(
+                leading: Icon(icon, color: color, size: 22),
+                title: Text(label, style: T.bodyInk.copyWith(color: color)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onTap();
+                },
+              );
+          return ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(8, 18, 8, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(children: [
+                      _AppIcon(engine: engine, app: app, size: 44),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(app.name,
+                                style: T.bodyInk.copyWith(
+                                    fontSize: 17, fontWeight: FontWeight.w600),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis),
+                            Text(running ? 'RUNNING' : 'NOT RUNNING',
+                                style: T.label.copyWith(
+                                    fontSize: 10,
+                                    color: running ? T.signal : T.inkFaint)),
+                          ],
+                        ),
                       ),
-                    ),
-                  ]),
-                ),
-                const SizedBox(height: 10),
-                action(Icons.open_in_new_rounded,
-                    running ? 'Bring to front' : 'Open', () => _open(app)),
-                if (running && engine.dockHasIcons)
-                  action(Icons.view_carousel_rounded, 'Switch window…',
-                      () => _openWindows(app),
-                      color: T.signal),
-                if (running) ...[
-                  action(Icons.close_rounded, 'Quit',
-                      () => engine.dockQuit(app.id)),
-                  action(Icons.dangerous_outlined, 'Force quit',
-                      () => engine.dockQuit(app.id, force: true),
-                      color: T.danger),
+                    ]),
+                  ),
+                  const SizedBox(height: 10),
+                  action(Icons.open_in_new_rounded,
+                      running ? 'Bring to front' : 'Open', () => _open(app)),
+                  if (mac)
+                    action(Icons.view_carousel_rounded, 'Switch window…',
+                        () => _openWindows(app),
+                        color: T.signal),
+                  if (running) ...[
+                    action(Icons.close_rounded, 'Quit',
+                        () => engine.dockQuit(app.id)),
+                    action(Icons.dangerous_outlined, 'Force quit',
+                        () => engine.dockQuit(app.id, force: true),
+                        color: T.danger),
+                  ],
+                  action(Icons.remove_circle_outline_rounded,
+                      'Remove from Dock', () => _togglePin(app),
+                      color: T.inkDim),
+                  action(Icons.drag_indicator_rounded, 'Rearrange Dock',
+                      () => setState(() => _editing = true),
+                      color: T.inkDim),
                 ],
-                action(Icons.remove_circle_outline_rounded, 'Remove from Dock',
-                    () => _togglePin(app),
-                    color: T.inkDim),
-                action(Icons.drag_indicator_rounded, 'Rearrange Dock',
-                    () => setState(() => _editing = true),
-                    color: T.inkDim),
-              ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -433,9 +445,8 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
       final rows = landscape
           ? 2
           : ((avail + gap) / (cellW * 0.78 + 56 + gap)).floor().clamp(2, 6);
-      final cellH = landscape
-          ? (avail - gap * (rows - 1)) / rows
-          : cellW * 0.78 + 56;
+      final cellH =
+          landscape ? (avail - gap * (rows - 1)) / rows : cellW * 0.78 + 56;
       final perPage = _cols * rows;
       final pages = (_pins.length / perPage).ceil();
       if (_page >= pages) _page = pages - 1;
@@ -455,11 +466,8 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
           onTap: _editing ? null : () => _open(app),
           onLongPress: _editing ? null : () => _showActions(app),
           onRemove: () => _togglePin(app),
-          onSwipeUp: !_editing &&
-                  engine.dockHasIcons &&
-                  engine.dockRunning.contains(app.id)
-              ? () => _openWindows(app)
-              : null,
+          onSwipeUp:
+              !_editing && engine.dockHasIcons ? () => _openWindows(app) : null,
         );
         if (!_editing) return tile;
         return DragTarget<String>(
@@ -505,8 +513,7 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
                           if (col > 0) const SizedBox(width: gap),
                           Expanded(
                               child: Center(
-                                  child:
-                                      cell(p * perPage + r * _cols + col))),
+                                  child: cell(p * perPage + r * _cols + col))),
                         ],
                       ],
                     ),
@@ -601,7 +608,8 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
           ),
           if (noHostSupport) ...[
             const SizedBox(height: 10),
-            Text('Waiting for your computer… if this stays, update Tether there.',
+            Text(
+                'Waiting for your computer… if this stays, update Tether there.',
                 style: T.body.copyWith(color: T.amber, fontSize: 13)),
           ],
           const SizedBox(height: 22),
@@ -669,7 +677,8 @@ class _DockTileState extends State<_DockTile> {
       label: '${widget.app.name}${widget.running ? ', running' : ''}',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: widget.onTap == null ? null : (_) => setState(() => _down = true),
+        onTapDown:
+            widget.onTap == null ? null : (_) => setState(() => _down = true),
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: widget.onTap,
@@ -778,7 +787,8 @@ class _AppIcon extends StatelessWidget {
         .toDouble();
     final base = HSLColor.fromAHSL(1, hue, 0.35, 0.32).toColor();
     final hi = HSLColor.fromAHSL(1, hue, 0.4, 0.42).toColor();
-    final letter = app.name.trim().isEmpty ? '?' : app.name.trim()[0].toUpperCase();
+    final letter =
+        app.name.trim().isEmpty ? '?' : app.name.trim()[0].toUpperCase();
     return Container(
       width: size * 0.84,
       height: size * 0.84,
@@ -959,8 +969,8 @@ class _AddAppsSheetState extends State<_AddAppsSheet> {
                                   widget.onToggle(a);
                                   setState(() {});
                                 },
-                                leading: _AppIcon(
-                                    engine: engine, app: a, size: 38),
+                                leading:
+                                    _AppIcon(engine: engine, app: a, size: 38),
                                 title: Text(a.name,
                                     style: T.bodyInk,
                                     maxLines: 1,
