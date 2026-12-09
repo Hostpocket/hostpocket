@@ -945,6 +945,16 @@ class RemoteEngine extends ChangeNotifier {
   void openTranscript(String file) =>
       _peer?.send(Channels.agents, {'t': 'tr-open', 'file': file});
   void closeTranscript() => _peer?.send(Channels.agents, {'t': 'tr-close'});
+  /// Type into the computer's terminal tab running this session (matched by
+  /// its title). [key]: 'esc' | 'enter' | '1'..'9'.
+  void sendToSessionTab(String title, {String? text, String? key}) =>
+      _peer?.send(Channels.agents, {
+        't': 'tr-send',
+        'title': title,
+        if (text != null) 'text': text,
+        if (key != null) 'key': key,
+      });
+
   void continueShared(String session, String cwd) {
     startedShared = null;
     _peer?.send(Channels.agents,

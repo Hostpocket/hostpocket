@@ -270,11 +270,22 @@ class _TranscriptPageState extends State<TranscriptPage> {
     engine.removeListener(_onEngine);
     engine.closeTranscript();
     _scroll.dispose();
+    _input.dispose();
     super.dispose();
   }
 
   void _onEngine() {
     if (!mounted) return;
+    final err = engine.ccError;
+    if (err != null) {
+      engine.ccClearError();
+      _continuing = false;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(err, style: const TextStyle(color: T.danger)),
+        backgroundColor: T.surfaceRaised,
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
     final started = engine.startedShared;
     if (_continuing && started != null) {
       _continuing = false;
@@ -320,6 +331,66 @@ class _TranscriptPageState extends State<TranscriptPage> {
         widget.session['cwd'] as String);
   }
 
+  final _input = TextEditingController();
+
+  String get _title => (widget.session['title'] as String? ?? '').trim();
+
+  void _send({String? key}) {
+    final text = _input.text.trim();
+    if (key == null && text.isEmpty) return;
+    HapticFeedback.lightImpact();
+    engine.sendToSessionTab(_title, text: key == null ? text : null, key: key);
+    if (key == null) _input.clear();
+  }
+
+  Widget _composer() {
+    Widget chip(String label, String key) => Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: ActionChip(
+            label: Text(label, style: const TextStyle(fontSize: 12)),
+            onPressed: () => _send(key: key),
+            backgroundColor: T.surfaceRaised,
+            side: const BorderSide(color: T.line),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            chip('1 · Yes', '1'),
+            chip('2', '2'),
+            chip('Esc', 'esc'),
+            chip('Enter', 'enter'),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _input,
+              minLines: 1,
+              maxLines: 4,
+              style: T.bodyInk,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _send(),
+              decoration: const InputDecoration(
+                hintText: 'Message this session (types into its Mac tab)',
+                isDense: true,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            onPressed: _send,
+            icon: const Icon(Icons.arrow_upward_rounded),
+          ),
+        ]),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = engine.transcripts[_file] ?? const [];
@@ -351,11 +422,12 @@ class _TranscriptPageState extends State<TranscriptPage> {
                   itemBuilder: (_, i) => _Item(items[i]),
                 ),
         ),
+        if (widget.session['alive'] == true) _composer(),
         SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: FilledButton.icon(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: OutlinedButton.icon(
               onPressed: _continuing ? null : _continue,
               icon: _continuing
                   ? const SizedBox(

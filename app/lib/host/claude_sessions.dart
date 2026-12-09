@@ -57,6 +57,10 @@ class ClaudeSessions {
             _openFeed(peer, msg['file'] as String);
           case 'tr-close':
             _feeds.remove(peer)?.cancel();
+          case 'tr-send':
+            await sendToTerminal(msg['title'] as String,
+                text: msg['text'] as String?, key: msg['key'] as String?);
+            peer.send(Channels.agents, {'t': 'tr-sent'});
           case 'ss-continue':
             final name = await continueShared(
                 msg['session'] as String, msg['cwd'] as String);
@@ -375,6 +379,96 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
         }
       } catch (_) {}
     });
+  }
+
+  /// Type into a session running in an ordinary terminal tab (Warp has no
+  /// automation API). Claude Code sets the tab title to the session name, so:
+  /// bring the terminal forward, step through its tabs until the window
+  /// title matches, paste the text (or press a key), Enter, then hand focus
+  /// back to whatever app was in front. The clipboard is restored.
+  Future<void> sendToTerminal(String title, {String? text, String? key}) async {
+    if (!Platform.isMacOS) throw 'Sending to a terminal tab is macOS-only';
+    final want = title.replaceAll('"', '').replaceAll('\\', '').trim();
+    if (want.isEmpty) throw 'Session has no title to find its tab by';
+    String esc(String v) => v.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+    final keyScript = switch (key) {
+      'esc' => 'key code 53',
+      'enter' => 'key code 36',
+      final k? when RegExp(r'^[0-9]$').hasMatch(k) => 'keystroke "$k"',
+      _ => null,
+    };
+    if (text != null) {
+      // Paste is unicode-safe and lands as one bracketed paste in claude.
+      final prev = await Process.run('pbpaste', []);
+      final p = await Process.start('pbcopy', []);
+      p.stdin.write(text);
+      await p.stdin.close();
+      await p.exitCode;
+      try {
+        await _typeInTab(esc(want), 'keystroke "v" using command down\n'
+            '      delay 0.15\n      key code 36');
+      } finally {
+        final r = await Process.start('pbcopy', []);
+        r.stdin.write(prev.stdout as String);
+        await r.stdin.close();
+      }
+    } else if (keyScript != null) {
+      await _typeInTab(esc(want), keyScript);
+    }
+  }
+
+  Future<void> _typeInTab(String want, String action) async {
+    final script = '''
+set want to "$want"
+tell application "System Events"
+  set prevApp to name of first application process whose frontmost is true
+end tell
+set found to false
+repeat with appName in {"Warp", "Terminal", "iTerm2"}
+  if found then exit repeat
+  if application appName is running then
+    tell application appName to activate
+    repeat 20 times
+      tell application "System Events" to set n to count windows of process appName
+      if n > 0 then exit repeat
+      delay 0.1
+    end repeat
+    tell application "System Events" to tell process appName
+      repeat with w in windows
+        if found then exit repeat
+        perform action "AXRaise" of w
+        delay 0.1
+        repeat 25 times
+          if name of front window contains want then
+            set found to true
+            exit repeat
+          end if
+          keystroke "]" using {command down, shift down}
+          delay 0.35
+        end repeat
+      end repeat
+      if found then
+        $action
+      end if
+    end tell
+  end if
+end repeat
+delay 0.2
+if prevApp is not "tether" then
+  try
+    tell application prevApp to activate
+  end try
+end if
+if not found then error "tab not found"
+''';
+    final r = await Process.run('osascript', ['-e', script]);
+    if (r.exitCode != 0) {
+      final err = (r.stderr as String).trim();
+      throw err.contains('tab not found')
+          ? 'Could not find the tab "$want". If its Warp window is on another '
+              'desktop or full screen, move it to this desktop once.'
+          : 'Typing into the terminal needs Accessibility for Tether: $err';
+    }
   }
 
   /// Resume an existing conversation inside a NEW shared tmux session.
