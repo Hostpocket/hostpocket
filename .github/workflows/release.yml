@@ -212,6 +212,9 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
+          # flutter_webrtc 1.5.2's bundled libwebrtc headers use uint32_t
+          # without <cstdint>; newer GCC on the runner rejects that.
+          export CXXFLAGS="${CXXFLAGS:-} -include cstdint"
           flutter build linux --release --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
       - name: Bundle .so + tarball
         run: |
