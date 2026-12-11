@@ -23,7 +23,11 @@ export default async function handler(req, res) {
     .gte('ts', since)
     .order('ts', { ascending: false })
     .limit(20000);
-  if (error) return res.status(500).json({ ok: false });
+  if (error) {
+    // Most common cause on the free tier: the Supabase project auto-paused
+    // after a week idle. Say so instead of a bare 500.
+    return res.status(500).json({ ok: false, reason: 'database', detail: error.message });
+  }
 
   const byDay = {};        // day -> Set aid (DAU)
   const featUsers = {};    // feature -> Set aid  (reach)
