@@ -237,7 +237,7 @@ class _AgentDashboardState extends State<AgentDashboard> {
                               .copyWith(color: T.inkFaint)),
                       const SizedBox(height: 12),
                       Text(
-                        'Launch one below, or start claude / codex on $hostName through a Tether terminal — it shows up here automatically.',
+                        'Launch one below, or start claude / codex on $hostName through a Hostpocket terminal — it shows up here automatically.',
                         style: T.body,
                       ),
                       const SizedBox(height: 90),

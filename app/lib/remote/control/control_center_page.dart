@@ -430,7 +430,7 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         backgroundColor: T.surface,
         title: const Text('Sleep the Mac now?', style: T.bodyInk),
         content: const Text(
-            'It sleeps immediately and Tether disconnects until the Mac wakes. '
+            'It sleeps immediately and Hostpocket disconnects until the Mac wakes. '
             'Keep-awake turns off so it actually sleeps.',
             style: T.body),
         actions: [

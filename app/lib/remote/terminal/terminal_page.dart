@@ -233,7 +233,7 @@ class _TerminalPageState extends State<TerminalPage> {
                     const SizedBox(height: 4),
                     Text(
                       external.isEmpty
-                          ? 'No claude/codex/aider sessions found outside Tether.'
+                          ? 'No claude/codex/aider sessions found outside Hostpocket.'
                           : "Started in another terminal — can't hijack their I/O, but relaunch gives a joinable copy.",
                       style: const TextStyle(color: T.inkFaint, fontSize: 12),
                     ),

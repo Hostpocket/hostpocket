@@ -192,7 +192,7 @@ class _PermissionHeroState extends State<PermissionHero>
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               ),
-              child: const Text('Back to Tether',
+              child: const Text('Back to Hostpocket',
                   style: TextStyle(fontSize: 11.5)),
             ),
           ],

@@ -52,7 +52,7 @@ export function InstallCommand() {
         </div>
       ))}
       <span className="install-cmd__foot">
-        Installs the latest build and launches it. One time — Tether keeps itself updated after.
+        Installs the latest build and launches it. One time — Hostpocket keeps itself updated after.
       </span>
     </div>
   )

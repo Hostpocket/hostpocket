@@ -165,7 +165,7 @@ class ScreenPermission {
         'screen',
         granted
             ? 'permission: granted via prompt — RELAUNCH REQUIRED to take effect'
-            : 'permission: still denied — enable Tether in System Settings > '
+            : 'permission: still denied — enable Hostpocket in System Settings > '
                 'Privacy & Security > Screen & System Audio Recording, then relaunch');
     return false; // even if just granted, THIS process cannot capture yet
   }

@@ -159,7 +159,7 @@ class _FleetScreenState extends State<FleetScreen> {
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             const SizedBox(width: 4),
-            Text('TETHER · FLEET', style: T.label),
+            Text('HOSTPOCKET · FLEET', style: T.label),
             const Spacer(),
             Text(n == 0 ? 'nothing watched' : 'watching $n',
                 style: T.label.copyWith(color: n == 0 ? T.inkFaint : T.signal)),

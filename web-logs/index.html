@@ -69,7 +69,7 @@
   </div>
 
   <div id="app" style="display:none">
-    <h1>TETHER · MISSION CONTROL <button id="refresh" onclick="loadStats()">↻ refresh</button></h1>
+    <h1>HOSTPOCKET · MISSION CONTROL <button id="refresh" onclick="loadStats()">↻ refresh</button></h1>
     <div class="sub">anonymous usage analytics + live device logs · no content, no identity, ever</div>
     <div class="tabs">
       <div class="tab on" id="tab-a" onclick="show('a')">ANALYTICS</div>
@@ -148,6 +148,7 @@ function loadStats(){
 
     const ret=d.retention, intro=d.intro;
     document.getElementById('cards').innerHTML=
+      (d.downloads ? card('DOWNLOADS · LIKELY PEOPLE',`<div class="big">${d.downloads.human}</div><div class="sub2">${d.downloads.total} raw (bots fetch each file once) · </div><div class="sub2">${Object.entries(d.downloads.byAsset).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+v).join(' · ')}</div>`) : '')+
       card('ACTIVE · TODAY',`<div class="big">${dau[dau.length-1]}</div><div class="sub2">${d.unique_devices} unique · 14d</div>`)+
       card('RETURN RATE',`<div class="big">${ret.rate_pct}%</div><div class="sub2">${ret.returned}/${ret.cohort} came back after day 1</div>`)+
       card('INTRO SKIP',`<div class="big">${intro.skip_pct}%</div><div class="sub2">${intro.skipped}/${intro.reached} skipped onboarding</div>`)+

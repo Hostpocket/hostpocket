@@ -213,7 +213,7 @@ class AlertEngine extends ChangeNotifier {
     try {
       final safe = text.replaceAll('"', "'");
       Process.run('osascript',
-          ['-e', 'display notification "$safe" with title "Tether alert"']);
+          ['-e', 'display notification "$safe" with title "Hostpocket alert"']);
     } catch (_) {}
   }
 

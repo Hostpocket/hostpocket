@@ -94,7 +94,7 @@ class _KeyVaultScreenState extends State<KeyVaultScreen> {
             Text(
               'Bring your keys over from Termius: Import pulls every private key '
               'from ~/.ssh, ~/Downloads and ~/.aws; Add pastes one. Keys are '
-              'kept in your Mac keychain — never written to a file by Tether.',
+              'kept in your Mac keychain — never written to a file by Hostpocket.',
               textAlign: TextAlign.center,
               style: T.body.copyWith(fontSize: 13),
             ),

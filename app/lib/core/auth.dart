@@ -92,7 +92,35 @@ class HostAuth {
   /// UI hook: show "device X wants to connect — approve?" Returns the verdict.
   final Future<bool> Function(String deviceName, String pubKeyB64) onApprovalNeeded;
 
+  // Brute-force guard: master-password failures are counted across all
+  // sessions; 5 within 10 minutes locks auth for 10 minutes (the attacker
+  // pays the Argon2 cost per guess, but the host check alone is cheap).
+  static final _failures = <DateTime>[];
+  static DateTime? _lockedUntil;
+
+  static bool get _locked {
+    final l = _lockedUntil;
+    return l != null && DateTime.now().isBefore(l);
+  }
+
+  static void _recordFailure() {
+    final now = DateTime.now();
+    _failures
+      ..add(now)
+      ..removeWhere((t) => now.difference(t) > const Duration(minutes: 10));
+    if (_failures.length >= 5) {
+      _lockedUntil = now.add(const Duration(minutes: 10));
+      _failures.clear();
+    }
+  }
+
   Future<HostAuthResult> run(PeerSession peer) async {
+    if (_locked) {
+      await peer.ready(Channels.control).timeout(const Duration(seconds: 30));
+      peer.send(Channels.control, ControlMsg.authResult(
+          ok: false, reason: 'too many wrong passwords — try again in 10 minutes'));
+      return HostAuthResult(ok: false);
+    }
     final verifier = trust.masterVerifier;
     if (verifier == null) {
       // Not set up yet — refuse remotes until the host finishes onboarding.
@@ -130,6 +158,7 @@ class HostAuth {
         nonce, base64Decode(reply['sig'] as String), base64Decode(pubB64));
 
     if (!proofOk || !sigOk) {
+      _recordFailure();
       peer.send(Channels.control,
           ControlMsg.authResult(ok: false, reason: 'bad credentials'));
       return HostAuthResult(ok: false);

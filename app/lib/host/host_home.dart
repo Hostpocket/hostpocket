@@ -203,7 +203,7 @@ class _HostHomePageState extends State<HostHomePage> {
           DragToMoveArea(
             child: Text(
               _online
-                  ? 'TETHERED\nTO ${engine.connectedDeviceName!.toUpperCase()}'
+                  ? 'CONNECTED\nTO ${engine.connectedDeviceName!.toUpperCase()}'
                   : 'STANDING\nBY',
               style: T.display(context, size: 56),
             ),
@@ -243,7 +243,7 @@ class _HostHomePageState extends State<HostHomePage> {
               child: Row(children: [
                 Expanded(
                   child: Text(
-                      'Tether $_updateVersion is out — you have $kTetherVersion.',
+                      'Hostpocket $_updateVersion is out — you have $kTetherVersion.',
                       style: T.bodyInk),
                 ),
                 TextButton(
@@ -271,7 +271,7 @@ class _HostHomePageState extends State<HostHomePage> {
                       SelectableText(engine.identity.deviceId,
                           style: T.mono.copyWith(fontSize: 26, letterSpacing: 3)),
                       const SizedBox(height: 6),
-                      Text('Enter this ID in the Tether app on your phone.',
+                      Text('Enter this ID in the Hostpocket app on your phone.',
                           style: T.body),
                     ],
                   ),
@@ -329,7 +329,7 @@ class _HostHomePageState extends State<HostHomePage> {
             child: Row(children: [
               const Expanded(
                 child: Text(
-                  'Control a friend\u2019s or your other machine — they just need Tether running.',
+                  'Control a friend\u2019s or your other machine — they just need Hostpocket running.',
                   style: T.body,
                 ),
               ),

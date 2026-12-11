@@ -12,7 +12,7 @@ export function Hero({ reducedMotion }: { reducedMotion: boolean }) {
             <Eyebrow>REMOTE DESKTOP · SSH · FROM ANYWHERE</Eyebrow>
           </span>
           <h1 className="display-xl hero__title" data-reveal>
-            Beam
+            Hostpocket
           </h1>
           <p className="display-md hero__sub" data-reveal>
             Any computer. <span className="display-accent">Anywhere.</span> In your hand.

@@ -43,7 +43,7 @@ export function Nav() {
             scrollToTarget('#download')
           }}
         >
-          Get Beam
+          Get Hostpocket
         </a>
       </nav>
     </header>

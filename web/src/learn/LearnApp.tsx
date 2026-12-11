@@ -20,7 +20,7 @@ const CHAPTERS: Chapter[] = [
     eyebrow: 'THE CAST',
     title: 'Three characters.',
     accent: 'One thread.',
-    body: 'Your phone. Your computer. And one tiny server whose only job is introductions. Everything Tether does happens between these three.',
+    body: 'Your phone. Your computer. And one tiny server whose only job is introductions. Everything Hostpocket does happens between these three.',
     detail: 'The server is a 2 MB program running in Mumbai. It will leave the story soon — remember that.',
   },
   {
@@ -141,7 +141,7 @@ export default function LearnApp() {
 
       <div className="learn-page" ref={pageRef}>
         <header className="learn-top">
-          <a className="learn-brand" href="/">TETHER</a>
+          <a className="learn-brand" href="/">HOSTPOCKET</a>
           <span className="learn-crumb">HOW IT WORKS</span>
         </header>
 

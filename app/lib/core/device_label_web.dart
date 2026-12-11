@@ -31,6 +31,6 @@ Future<(String, Map<String, String>)> deviceLabel() async {
   final standalone =
       web.window.matchMedia('(display-mode: standalone)').matches;
   final name =
-      standalone ? 'Tether app on $device' : '$browser on $device';
+      standalone ? 'Hostpocket app on $device' : '$browser on $device';
   return (name, {'os': 'web', 'model': '$browser · $device'});
 }

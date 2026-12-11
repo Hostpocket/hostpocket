@@ -86,7 +86,7 @@ class _ConnectPageState extends State<ConnectPage> {
       barrierDismissible: false,
       builder: (_) => AlertDialog(
         backgroundColor: T.surfaceRaised,
-        title: const Text('Updating Tether'),
+        title: const Text('Updating Hostpocket'),
         content: ValueListenableBuilder<int>(
           valueListenable: progress,
           builder: (_, p, __) => Column(mainAxisSize: MainAxisSize.min, children: [
@@ -402,7 +402,7 @@ class _ConnectPageState extends State<ConnectPage> {
                   behavior: HitTestBehavior.opaque,
                   onTap: _tapForRefresh,
                   child: Row(children: [
-                    Text('TETHER', style: T.label),
+                    Text('HOSTPOCKET', style: T.label),
                     const SizedBox(width: 8),
                     Text('v$kTetherVersion${kIsWeb ? ' · web' : ''}',
                         style: T.label

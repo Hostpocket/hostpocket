@@ -53,7 +53,7 @@ class TetherHub extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('TETHER', style: T.label.copyWith(letterSpacing: 4)),
+                Text('HOSTPOCKET', style: T.label.copyWith(letterSpacing: 4)),
                 const SizedBox(height: 8),
                 Text('Reach your machines.',
                     style: T.display(context, size: 40)),
@@ -151,7 +151,7 @@ class _UpdateBannerState extends State<_UpdateBanner> {
           const Icon(Icons.rocket_launch_rounded, size: 16, color: T.signal),
           const SizedBox(width: 10),
           Expanded(
-            child: Text('Tether $_version is available (you have $kTetherVersion).',
+            child: Text('Hostpocket $_version is available (you have $kTetherVersion).',
                 style: T.bodyInk.copyWith(fontSize: 13)),
           ),
           if (LiveUpdate.canSelfUpdate)

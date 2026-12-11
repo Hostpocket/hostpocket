@@ -467,7 +467,7 @@ if not found then error "tab not found"
       throw err.contains('tab not found')
           ? 'Could not find the tab "$want". If its Warp window is on another '
               'desktop or full screen, move it to this desktop once.'
-          : 'Typing into the terminal needs Accessibility for Tether: $err';
+          : 'Typing into the terminal needs Accessibility for Hostpocket: $err';
     }
   }
 

@@ -106,8 +106,37 @@ export default async function handler(req, res) {
     .map(([f, s]) => ({ feature: f, users: s.size, hits: featHits[f] ?? 0 }))
     .sort((a, b) => b.users - a.users);
 
+  // Downloads: GitHub release-asset counts (public API, no token needed).
+  // macos.zip includes Sparkle auto-update downloads.
+  let downloads = null;
+  try {
+    const r = await fetch(
+      'https://api.github.com/repos/ggaryaman12/tether-releases/releases?per_page=100',
+      { headers: { 'User-Agent': 'hostpocket-dashboard' } });
+    if (r.ok) {
+      const rels = await r.json();
+      const byAsset = {}, byVersion = {};
+      let total = 0, human = 0;
+      for (const rel of rels) {
+        let v = 0;
+        for (const a of rel.assets || []) {
+          const k = a.name.replace(/^tether-/, '').replace(/-[0-9.]+(?=\.)/, '');
+          byAsset[k] = (byAsset[k] || 0) + a.download_count;
+          v += a.download_count;
+          total += a.download_count;
+          // Mirrors/scanners fetch every asset of every release exactly once;
+          // only downloads above that baseline are likely people (or updates).
+          human += Math.max(0, a.download_count - 1);
+        }
+        byVersion[rel.tag_name] = v;
+      }
+      downloads = { total, human, byAsset, byVersion };
+    }
+  } catch (_) {}
+
   return res.status(200).json({
     ok: true,
+    downloads,
     days,
     total_events: data.length,
     unique_devices: Object.keys(firstSeen).length,

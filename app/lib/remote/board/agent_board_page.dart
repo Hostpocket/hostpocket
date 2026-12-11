@@ -64,7 +64,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
             title: Text(
                 s.status == AgentStatus.exited
                     ? 'Remove from board'
-                    : 'Stop & remove from Tether',
+                    : 'Stop & remove from Hostpocket',
                 style: const TextStyle(color: T.danger)),
             onTap: () {
               engine.dismissAgent(s.id,

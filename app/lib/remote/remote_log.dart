@@ -15,8 +15,19 @@ class RemoteLog {
   static WebSocketChannel? _ch;
   static bool _open = false;
   static final _buffer = <Map<String, dynamic>>[];
+  static bool _disabled = false;
+
+  /// OFF in release builds (the log room is joinable by anyone who knows the
+  /// device id). Opt in while debugging by opening the web app with ?diag=1.
+  static bool get _enabled =>
+      kDebugMode || Uri.base.queryParameters['diag'] == '1';
 
   static Future<void> start(Uri signalingUrl, String deviceId) async {
+    if (!_enabled) {
+      _disabled = true;
+      _buffer.clear();
+      return;
+    }
     try {
       // Reuse a live channel across reconnects of the same device.
       if (_open) return;
@@ -42,6 +53,7 @@ class RemoteLog {
 
   static void emit(String tag, String msg) {
     if (kDebugMode) debugPrint('[tether-remote:$tag] $msg');
+    if (_disabled) return;
     final e = {
       't': 'log',
       'tag': tag,

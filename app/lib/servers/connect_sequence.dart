@@ -54,7 +54,7 @@ class ConnectSequence extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('TETHER · SERVERS', style: T.label.copyWith(letterSpacing: 3)),
+            Text('HOSTPOCKET · SERVERS', style: T.label.copyWith(letterSpacing: 3)),
             const SizedBox(height: 16),
             Text('Connecting to $label',
                 textAlign: TextAlign.center,

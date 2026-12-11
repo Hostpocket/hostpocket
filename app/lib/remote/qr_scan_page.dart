@@ -123,7 +123,7 @@ class _QrScanPageState extends State<QrScanPage> {
             left: 0,
             right: 0,
             child: Text(
-              'Point at the QR code on your computer\n(Tether → Pair a phone → QR)',
+              'Point at the QR code on your computer\n(Hostpocket → Pair a phone → QR)',
               textAlign: TextAlign.center,
               style: T.body.copyWith(color: Colors.white70),
             ),

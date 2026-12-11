@@ -409,7 +409,7 @@ class _UsagePageState extends State<UsagePage> {
                 const SizedBox(height: 2),
                 Text(
                     'Which features get used — never your screen, keystrokes, '
-                    'or identity. Helps improve Tether.',
+                    'or identity. Helps improve Hostpocket.',
                     style: T.body.copyWith(fontSize: 11.5, height: 1.4)),
               ],
             ),

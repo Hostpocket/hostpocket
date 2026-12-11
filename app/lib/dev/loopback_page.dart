@@ -55,7 +55,7 @@ class _LoopbackPageState extends State<LoopbackPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Tether — Phase 0: prove the pipe')),
+      appBar: AppBar(title: const Text('Hostpocket — Phase 0: prove the pipe')),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(

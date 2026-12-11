@@ -407,7 +407,7 @@ class _ServersHomeState extends State<ServersHome> {
               onPressed: () => Navigator.of(context).maybePop(),
             ),
             const SizedBox(width: 4),
-            Text('TETHER · SERVERS', style: T.label),
+            Text('HOSTPOCKET · SERVERS', style: T.label),
             const Spacer(),
             TextButton.icon(
               onPressed: _openFleet,

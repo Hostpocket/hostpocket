@@ -79,7 +79,7 @@ class _OnboardingFlowState extends State<OnboardingFlow>
 
   List<_Beat> get _beats => [
         _Beat(
-          eyebrow: 'TETHER',
+          eyebrow: 'HOSTPOCKET',
           title: 'YOUR AGENT\nNEVER SLEEPS',
           body:
               'Claude Code keeps building while you cook, commute, and live your life.',
@@ -138,7 +138,7 @@ class _OnboardingFlowState extends State<OnboardingFlow>
         _Beat(
           eyebrow: 'SETUP · 3 OF 3',
           title: 'THIS IS YOUR\nADDRESS',
-          body: 'Enter this ID in the Tether app on your phone.',
+          body: 'Enter this ID in the Hostpocket app on your phone.',
           scene: TetherScene(TetherSceneState.linked, animate: !_reduced),
           builder: (context, next) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -163,7 +163,7 @@ class _OnboardingFlowState extends State<OnboardingFlow>
           eyebrow: 'SETUP',
           title: 'PAIR WITH YOUR\nCOMPUTER',
           body:
-              'Install Tether on your Mac or PC, then type its ID on the next screen. First connection needs a one-tap approval on the computer — nobody gets in without you.',
+              'Install Hostpocket on your Mac or PC, then type its ID on the next screen. First connection needs a one-tap approval on the computer — nobody gets in without you.',
           scene: TetherScene(TetherSceneState.linked, animate: !_reduced),
         ),
       ];

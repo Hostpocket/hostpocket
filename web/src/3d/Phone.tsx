@@ -5,7 +5,7 @@ import { RoundedBox } from '@react-three/drei'
 import { scrollState, damp } from '../lib/state'
 import { PHONE_POS, PHONE_ROT_Y, evalKeyframes, evalScalarKeyframes } from './layout'
 
-/** Simplified Tether agent-dashboard UI, drawn once to a texture. */
+/** Simplified Hostpocket agent-dashboard UI, drawn once to a texture. */
 function makeDashboardTexture(): CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 256

@@ -78,7 +78,7 @@ class TetherApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Tether',
+      title: 'Hostpocket',
       debugShowCheckedModeBanner: false,
       theme: T.theme(),
       navigatorKey: _navKey,
@@ -155,7 +155,7 @@ class _RootState extends State<_Root> {
       duration: Duration(seconds: 6),
       backgroundColor: T.surfaceRaised,
       content: Text(
-        'Tether shares anonymous usage stats (no screen, keystrokes, or '
+        'Hostpocket shares anonymous usage stats (no screen, keystrokes, or '
         'identity — ever) to improve the app. Turn it off anytime in Usage.',
         style: TextStyle(color: T.ink, fontSize: 13, height: 1.4),
       ),

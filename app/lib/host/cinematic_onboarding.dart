@@ -392,7 +392,7 @@ class _CinematicOnboardingState extends State<CinematicOnboarding>
           child: Text(
             _cmdKDone
                 ? 'Nice. ⌘K opens “Pair a phone” anytime.'
-                : 'This shortcut stays in Tether — or click the keys.',
+                : 'This shortcut stays in Hostpocket — or click the keys.',
             style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.75), fontSize: 14),
           ),

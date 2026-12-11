@@ -143,7 +143,7 @@ class _SetupChecklistState extends State<SetupChecklist> {
           ]),
           const SizedBox(height: 4),
           Text(
-            'Two macOS permissions and Tether is fully remote-controllable. '
+            'Two macOS permissions and Hostpocket is fully remote-controllable. '
             'Each button opens the exact settings pane — this card updates '
             'by itself as you grant them.',
             style: T.body.copyWith(fontSize: 12.5, height: 1.45),
@@ -245,7 +245,7 @@ class _SetupChecklistState extends State<SetupChecklist> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8)),
             child:
-                const Text('Relaunch Tether', style: TextStyle(fontSize: 12)),
+                const Text('Relaunch Hostpocket', style: TextStyle(fontSize: 12)),
           ),
         ]),
       );

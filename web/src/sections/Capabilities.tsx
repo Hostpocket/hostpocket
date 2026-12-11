@@ -1,14 +1,14 @@
 import { useReveal } from '../lib/useReveal'
 import { Eyebrow, GlassCard } from '../components/ui'
 
-/** Everything Tether does, grouped. Kept in sync with the shipped app. */
+/** Everything Hostpocket does, grouped. Kept in sync with the shipped app. */
 const GROUPS = [
   {
     tag: 'AGENTS',
     title: 'Run many, miss nothing',
     items: [
       ['Parallel agent board', 'Every session at once in swipeable columns — Needs You · Working · Idle · Done — with approve, deny and interrupt inline.'],
-      ['Join outside sessions', 'Claude Code or Codex already running in Warp or iTerm shows up too. One tap resumes it inside Tether in its own folder.'],
+      ['Join outside sessions', 'Claude Code or Codex already running in Warp or iTerm shows up too. One tap resumes it inside Hostpocket in its own folder.'],
       ['Start & resume', 'New Claude, Resume Claude (--continue), New Codex — launched on your machine from your pocket.'],
       ['Live terminal', 'The real TTY, streamed. Full keyboard, xterm-accurate, latency in keystrokes.'],
     ],
@@ -27,7 +27,7 @@ const GROUPS = [
     tag: 'MONITOR',
     title: 'See what the machine is doing',
     items: [
-      ['Live CPU · RAM', 'Real-time gauges, sampled only while you’re looking. Tether stays the lightest app on the machine.'],
+      ['Live CPU · RAM', 'Real-time gauges, sampled only while you’re looking. Hostpocket stays the lightest app on the machine.'],
       ['Fan & temperature', 'Actual RPM and CPU die temp, so you know if it’s cooking behind a closed lid.'],
       ['Top processes', 'What’s eating memory, sorted — force-kill any of it with one tap.'],
       ['Battery on the hub', 'Charge, charging state and thermal warnings right on the main screen.'],

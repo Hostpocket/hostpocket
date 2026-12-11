@@ -738,7 +738,7 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
           if (noHostSupport) ...[
             const SizedBox(height: 10),
             Text(
-                'Waiting for your computer… if this stays, update Tether there.',
+                'Waiting for your computer… if this stays, update Hostpocket there.',
                 style: T.body.copyWith(color: T.amber, fontSize: 13)),
           ],
           const SizedBox(height: 22),
@@ -1086,7 +1086,7 @@ class _AddAppsSheetState extends State<_AddAppsSheet> {
                             ? Padding(
                                 padding: const EdgeInsets.all(28),
                                 child: Text(
-                                  'Your computer didn’t answer. Update Tether '
+                                  'Your computer didn’t answer. Update Hostpocket '
                                   'on it to use the Dock, then try again.',
                                   style: T.body,
                                   textAlign: TextAlign.center,

@@ -152,11 +152,11 @@ class _TermiusMigrateScreenState extends State<TermiusMigrateScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         children: [
-          Text('Bring your Termius hosts and keys into Tether',
+          Text('Bring your Termius hosts and keys into Hostpocket',
               style: T.bodyInk.copyWith(fontSize: 18, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Text(
-            'Termius disabled its own export, so Tether decrypts your local '
+            'Termius disabled its own export, so Hostpocket decrypts your local '
             'Termius store with Termius\'s own modules and feeds the result to '
             'the importers below. Nothing leaves this machine.',
             style: T.body.copyWith(fontSize: 13),

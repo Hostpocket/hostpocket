@@ -139,7 +139,7 @@ class _WindowSwitcherPageState extends State<WindowSwitcherPage> {
           padding: const EdgeInsets.all(28),
           child: Text(
             _timedOut
-                ? 'Your computer didn’t answer. Window switching needs Tether '
+                ? 'Your computer didn’t answer. Window switching needs Hostpocket '
                     '0.21+ on a Mac.'
                 : 'No open windows. Tap the app in the Dock to open it.',
             textAlign: TextAlign.center,

@@ -1048,17 +1048,17 @@ end tell''',
           // PsSuspend-free approach: suspend every thread via .NET.
           await _ps('Get-Process -Name $exe -ErrorAction SilentlyContinue | '
               r'ForEach-Object { $_.Threads | ForEach-Object { '
-              r'$h=[Tether.Native]::OpenThread(2,$false,$_.Id); '
-              r'if($h -ne 0){[Tether.Native]::SuspendThread($h)|Out-Null;'
-              r'[Tether.Native]::CloseHandle($h)|Out-Null} } }',
+              r'$h=[Hostpocket.Native]::OpenThread(2,$false,$_.Id); '
+              r'if($h -ne 0){[Hostpocket.Native]::SuspendThread($h)|Out-Null;'
+              r'[Hostpocket.Native]::CloseHandle($h)|Out-Null} } }',
               typedef: true);
           _frozen.add(app.id);
         case 'resume':
           await _ps('Get-Process -Name $exe -ErrorAction SilentlyContinue | '
               r'ForEach-Object { $_.Threads | ForEach-Object { '
-              r'$h=[Tether.Native]::OpenThread(2,$false,$_.Id); '
-              r'if($h -ne 0){[Tether.Native]::ResumeThread($h)|Out-Null;'
-              r'[Tether.Native]::CloseHandle($h)|Out-Null} } }',
+              r'$h=[Hostpocket.Native]::OpenThread(2,$false,$_.Id); '
+              r'if($h -ne 0){[Hostpocket.Native]::ResumeThread($h)|Out-Null;'
+              r'[Hostpocket.Native]::CloseHandle($h)|Out-Null} } }',
               typedef: true);
           _frozen.remove(app.id);
       }
