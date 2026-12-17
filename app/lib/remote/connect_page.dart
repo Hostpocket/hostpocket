@@ -5,6 +5,7 @@ import 'dart:io' show HttpClient;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform, ValueNotifier;
 
 import 'package:flutter/material.dart';
+import '../signaling/signaling_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -127,7 +128,10 @@ class _ConnectPageState extends State<ConnectPage> {
   @override
   void initState() {
     super.initState();
-    _server.text = widget.signalingUrl.toString();
+    // The built-in server's address stays out of the UI: an empty field
+    // means "use the built-in one". Only a custom server is shown.
+    final current = widget.signalingUrl.toString();
+    _server.text = current == kDefaultSignalingUrl ? '' : current;
     _restoreLastHost();
     _probeServer();
     checkForUpdate().then((v) {
@@ -333,9 +337,14 @@ class _ConnectPageState extends State<ConnectPage> {
   Future<Uri> _effectiveServer() async {
     final raw = _server.text.trim();
     final prefs = await SharedPreferences.getInstance();
-    if (raw.isEmpty || raw == widget.signalingUrl.toString()) {
-      return widget.signalingUrl;
+    if (raw.isEmpty) {
+      // Back to the built-in server: forget any custom one.
+      await prefs.remove('tether.signaling_url');
+      return widget.signalingUrl.toString() == kDefaultSignalingUrl
+          ? widget.signalingUrl
+          : Uri.parse(kDefaultSignalingUrl);
     }
+    if (raw == widget.signalingUrl.toString()) return widget.signalingUrl;
     await prefs.setString('tether.signaling_url', raw);
     return Uri.parse(raw);
   }
@@ -621,6 +630,7 @@ class _ConnectPageState extends State<ConnectPage> {
                     style: T.mono.copyWith(fontSize: 13),
                     decoration: const InputDecoration(
                       labelText: 'Signaling server',
+                      hintText: 'Built-in (leave empty)',
                       helperText:
                           'Only introduces your devices — never sees your data.',
                     ),

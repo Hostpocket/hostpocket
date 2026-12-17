@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../signaling/signaling_client.dart';
 import 'package:flutter/services.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
@@ -101,7 +102,9 @@ class _HostHomePageState extends State<HostHomePage> {
       queryParameters: {
         'v': '1',
         'id': engine.identity.deviceId,
-        's': engine.signalingUrl.toString(),
+        // Only a custom server goes in the QR; the built-in one is implied.
+        if (engine.signalingUrl.toString() != kDefaultSignalingUrl)
+          's': engine.signalingUrl.toString(),
       },
     ).toString();
     showDialog<void>(
