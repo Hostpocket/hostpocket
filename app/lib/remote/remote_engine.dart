@@ -220,20 +220,35 @@ class RemoteEngine extends ChangeNotifier {
         _scheduleReconnect();
       }
     });
+    final firstAttempt = _attemptSeq + 1;
     try {
       await _establish();
     } on _AuthRejected catch (e) {
+      if (_attemptSeq != firstAttempt) return; // superseded by a reconnect
       failureReason = e.reason;
       _setPhase(RemotePhase.failed);
     } catch (e) {
+      // A stalled first attempt that the watchdog already replaced keeps
+      // running and times out ~30s later — by then the reconnect may have
+      // SUCCEEDED, and marking the live session "failed" put a raw
+      // TimeoutException pill over a working screen. Stale = not our call.
+      if (_attemptSeq != firstAttempt || phase == RemotePhase.connected) {
+        return;
+      }
       // The watchdog (or a dropped PC) already handed this attempt to the
       // reconnect loop, which closed our peer under us — the in-flight auth
       // then dies with "Bad state: No element" (firstWhere on a closed
       // stream). That is NOT a failure the user should see; the loop owns
       // the connection now and will flip us to connected.
       if (_reconnecting || _disposed) return;
-      failureReason = '$e';
-      _setPhase(RemotePhase.failed);
+      // Transport trouble (timeout, ICE, signaling) is retryable: offline +
+      // RECONNECT with a human reason, never a raw exception string.
+      offlineReason = e is TimeoutException
+          ? "Couldn't reach the computer. Is it awake and online?"
+          : 'Connection failed. Check both devices are online.';
+      RemoteLog.emit('conn', 'first connect failed: $e');
+      await _teardownTransport();
+      _setPhase(RemotePhase.offline);
     }
   }
 

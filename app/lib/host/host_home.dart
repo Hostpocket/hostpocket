@@ -1,3 +1,4 @@
+import 'demo_mode.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -197,7 +198,7 @@ class _HostHomePageState extends State<HostHomePage> {
           const SetupChecklist(),
           // --- hero: draggable (hidden titlebar = this is the grab area) ----
           DragToMoveArea(
-            child: Text(Platform.localHostname.toUpperCase(), style: T.label),
+            child: Text((DemoMode.on ? 'MacBook' : Platform.localHostname).toUpperCase(), style: T.label),
           ),
           const SizedBox(height: 10),
           DragToMoveArea(

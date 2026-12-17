@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../bridge/input_shim.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import 'demo_mode.dart';
 import 'usage_service.dart';
 
 /// One controllable app in the phone's control center.
@@ -569,7 +570,7 @@ class ControlCenterService {
       // Connection type + IP.
       final net = (await Process.run('ipconfig', ['getifaddr', 'en0'])).stdout
           .trim();
-      if (net.isNotEmpty) out['ip'] = net;
+      if (net.isNotEmpty && !DemoMode.on) out['ip'] = net;
     } catch (_) {}
     return out;
   }

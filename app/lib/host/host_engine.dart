@@ -19,6 +19,7 @@ import 'claude_sessions.dart';
 import '../core/live_update.dart';
 import 'host_log.dart';
 import 'control_center_service.dart';
+import 'demo_mode.dart';
 import 'input_sink.dart';
 import 'screen_publisher.dart';
 import 'terminal_service.dart';
@@ -93,6 +94,7 @@ class HostEngine extends ChangeNotifier {
     _running = true;
     // Sparkle/WinSparkle: daily background update checks + in-app install.
     unawaited(LiveUpdate.initDesktop());
+    unawaited(DemoMode.load());
     unawaited(HostLog.start(signalingUrl, identity.deviceId));
     // Shared session code logs through this hook; a direct HostLog import in
     // peer_session.dart would pull dart:io into the web build and crash it.
@@ -447,7 +449,7 @@ class HostEngine extends ChangeNotifier {
     peer.send(
       Channels.control,
       ControlMsg.hostInfo(
-        hostName: Platform.localHostname,
+        hostName: DemoMode.on ? 'MacBook' : Platform.localHostname,
         os: Platform.operatingSystem,
         vitals: await controlCenter.vitals(),
         displays: [
