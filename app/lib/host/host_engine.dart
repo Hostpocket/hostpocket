@@ -318,6 +318,7 @@ class HostEngine extends ChangeNotifier {
     terminals.bind(peer);
     agents.bind(peer);
     controlCenter.bind(peer);
+    appCatalog.onFrontWindow = (r) => _followWindow(peer, r);
     appCatalog.bind(peer);
     claudeSessions.bind(peer);
 
@@ -413,16 +414,7 @@ class HostEngine extends ChangeNotifier {
             await controlCenter.setClipboard(text);
           }
         case 'select-display':
-          final sources = await screen.listScreens();
-          final source = sources.where((s) => s.id == msg['id']).firstOrNull;
-          if (source != null) {
-            _lastDisplayId = source.id;
-            await screen.selectDisplay(peer.pc, source);
-            await _syncInputDisplay(sources.indexOf(source),
-                sourceId: source.id);
-            // Re-announce so the remote's picker highlights the live screen.
-            await _sendHostInfo(peer);
-          }
+          await _selectDisplay(peer, msg['id'] as String?);
         case 'quality':
           await screen.setQuality(msg['q'] as String? ?? 'auto');
         case 'screen-view':
@@ -479,6 +471,44 @@ class HostEngine extends ChangeNotifier {
     if (p != null) terminals.unbind(p);
     unawaited(stopSharing());
     _setStatus('waiting for remote');
+  }
+
+  Future<void> _selectDisplay(PeerSession peer, String? id) async {
+    final sources = await screen.listScreens();
+    final source = sources.where((s) => s.id == id).firstOrNull;
+    if (source == null) return;
+    _lastDisplayId = source.id;
+    await screen.selectDisplay(peer.pc, source);
+    await _syncInputDisplay(sources.indexOf(source), sourceId: source.id);
+    // Re-announce so the remote's picker highlights the live screen.
+    await _sendHostInfo(peer);
+  }
+
+  /// An app/window was just brought forward from the phone. If the phone is
+  /// watching the screen and that window sits on a different monitor, switch
+  /// the stream there so the user actually sees it.
+  Future<void> _followWindow(PeerSession peer, List<int> r) async {
+    if (!sharing || screen.paused) return;
+    try {
+      final raw = await _displaysChannel.invokeMethod<List<dynamic>>('bounds');
+      final list = [
+        for (final e in raw ?? []) (e as Map).cast<String, dynamic>()
+      ];
+      if (list.length < 2) return;
+      final cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
+      for (final d in list) {
+        final x = (d['x'] as num), y = (d['y'] as num);
+        final w = (d['w'] as num), h = (d['h'] as num);
+        if (cx >= x && cx < x + w && cy >= y && cy < y + h) {
+          final id = '${d['id']}';
+          if (id != _lastDisplayId) {
+            HostLog.emit('dock', 'following window to display $id');
+            await _selectDisplay(peer, id);
+          }
+          return;
+        }
+      }
+    } catch (_) {/* no native bounds (Windows): stay put */}
   }
 
   /// Point InputSink at the real GLOBAL bounds of the captured display.

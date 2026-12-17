@@ -20,6 +20,29 @@ import 'host_log.dart';
 ///  - Linux: `.desktop` entries off disk.
 ///  - The installed list is cached for 2 min, icons forever (per process).
 class AppCatalog {
+  /// Called with the global rect (x, y, w, h) of the window just brought to
+  /// the front, so the host can switch the stream to the monitor holding it.
+  Future<void> Function(List<int> rect)? onFrontWindow;
+
+  /// Report the front window of [id] (or window [wid]) to [onFrontWindow].
+  Future<void> _reportFront(String id, {int? wid}) async {
+    final cb = onFrontWindow;
+    if (cb == null) return;
+    try {
+      final wins = await windows(id);
+      Map<String, dynamic>? w;
+      if (wid != null) w = wins.where((x) => x['wid'] == wid).firstOrNull;
+      // CGWindowList is front-to-back: first visible one is the front window.
+      w ??= wins
+          .where((x) => x['minimized'] != true && x['onscreen'] == true)
+          .firstOrNull;
+      if (w == null) return;
+      await cb([w['x'] as int, w['y'] as int, w['w'] as int, w['h'] as int]);
+    } catch (e) {
+      HostLog.emit('dock', 'follow window failed: $e');
+    }
+  }
+
   static const _ch = MethodChannel('tether/apps');
 
   List<Map<String, dynamic>>? _list;
@@ -60,6 +83,9 @@ class AppCatalog {
             peer.send(Channels.control, {'t': 'dk-running', 'ids': ids});
           case 'dk-open':
             await open(msg['id'] as String);
+            // Let the app come forward, then follow it to its monitor.
+            unawaited(Future<void>.delayed(const Duration(milliseconds: 350),
+                () => _reportFront(msg['id'] as String)));
             _runningAt = DateTime.fromMillisecondsSinceEpoch(0);
             await Future<void>.delayed(const Duration(milliseconds: 900));
             peer.send(Channels.control,
@@ -82,6 +108,8 @@ class AppCatalog {
           case 'wn-focus':
             await focusWindow(msg['id'] as String, msg['wid'] as int,
                 tabIndex: msg['tab'] as int?, asId: msg['asId'] as int?);
+            unawaited(_reportFront(msg['id'] as String,
+                wid: msg['wid'] as int));
           case 'dk-quit':
             await quit(msg['id'] as String, force: msg['force'] == true);
             _runningAt = DateTime.fromMillisecondsSinceEpoch(0);

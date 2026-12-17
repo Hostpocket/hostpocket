@@ -8,6 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../remote_engine.dart';
+import 'app_switcher_sheet.dart';
 
 /// Full remote-desktop view: the host's hardware-encoded video track with a
 /// direct-touch input layer on top.
@@ -768,6 +769,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
                                 ? Icons.fit_screen_rounded
                                 : Icons.fullscreen_rounded,
                             onTap: _toggleFill,
+                          ),
+                          const SizedBox(width: 8),
+                          _glassButton(
+                            icon: Icons.apps_rounded,
+                            onTap: () => showAppSwitcherSheet(context, engine),
                           ),
                           const SizedBox(width: 8),
                           _glassButton(

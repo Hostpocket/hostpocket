@@ -229,7 +229,7 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
         builder: (_) => WindowSwitcherPage(
           engine: engine,
           app: app,
-          icon: _AppIcon(engine: engine, app: app, size: 30),
+          icon: DockAppIcon(engine: engine, app: app, size: 30),
         ),
       ),
     );
@@ -273,7 +273,7 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Row(children: [
-                      _AppIcon(engine: engine, app: app, size: 44),
+                      DockAppIcon(engine: engine, app: app, size: 44),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
@@ -479,7 +479,7 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
                 SizedBox(
                     width: 22,
                     height: 22,
-                    child: _AppIcon(engine: engine, app: app, size: 22)),
+                    child: DockAppIcon(engine: engine, app: app, size: 22)),
                 const SizedBox(width: 8),
                 Text(app.name.toUpperCase(), style: T.label),
                 const SizedBox(width: 8),
@@ -851,7 +851,7 @@ class _DockTileState extends State<_DockTile> {
                   clipBehavior: Clip.none,
                   alignment: Alignment.center,
                   children: [
-                    _AppIcon(engine: widget.engine, app: widget.app, size: s),
+                    DockAppIcon(engine: widget.engine, app: widget.app, size: s),
                     if (widget.launching)
                       SizedBox(
                         width: s + 10,
@@ -914,8 +914,8 @@ class _DockTileState extends State<_DockTile> {
 
 /// The host's real app icon when it sent one (macOS), else a calm monogram
 /// tile tinted from the app name so every app stays recognisable.
-class _AppIcon extends StatelessWidget {
-  const _AppIcon({required this.engine, required this.app, required this.size});
+class DockAppIcon extends StatelessWidget {
+  const DockAppIcon({super.key, required this.engine, required this.app, required this.size});
   final RemoteEngine engine;
   final DockApp app;
   final double size;
@@ -1117,7 +1117,7 @@ class _AddAppsSheetState extends State<_AddAppsSheet> {
                                   setState(() {});
                                 },
                                 leading:
-                                    _AppIcon(engine: engine, app: a, size: 38),
+                                    DockAppIcon(engine: engine, app: a, size: 38),
                                 title: Text(a.name,
                                     style: T.bodyInk,
                                     maxLines: 1,

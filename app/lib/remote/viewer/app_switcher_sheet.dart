@@ -1,0 +1,255 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../ui/liquid_glass.dart';
+import '../dock/dock_page.dart' show DockAppIcon;
+import '../dock/window_switcher_page.dart';
+import '../remote_engine.dart';
+
+/// Opened from the screen viewer: jump the computer to another app without
+/// leaving the live screen. Tap an app = bring it to the front (launches it
+/// if it isn't running). The small windows button opens that app's window
+/// switcher, which for Chrome-family browsers also lists every tab.
+Future<void> showAppSwitcherSheet(BuildContext context, RemoteEngine engine) {
+  engine.dockRequestRunning();
+  if (engine.dockCatalog == null) engine.dockRequestList();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _AppSwitcherSheet(engine: engine, viewerContext: context),
+  );
+}
+
+class _AppSwitcherSheet extends StatefulWidget {
+  const _AppSwitcherSheet({required this.engine, required this.viewerContext});
+  final RemoteEngine engine;
+  final BuildContext viewerContext;
+
+  @override
+  State<_AppSwitcherSheet> createState() => _AppSwitcherSheetState();
+}
+
+class _AppSwitcherSheetState extends State<_AppSwitcherSheet> {
+  RemoteEngine get engine => widget.engine;
+  String _query = '';
+  final Set<String> _iconsAsked = {};
+
+  /// Name for an id: catalog name, else the bundle/shortcut file name.
+  String _name(String id) {
+    for (final a in engine.dockCatalog ?? const <DockApp>[]) {
+      if (a.id == id) return a.name;
+    }
+    final base = id.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).last;
+    return base.replaceAll(RegExp(r'\.(app|lnk|exe)$'), '');
+  }
+
+  void _askIcons(Iterable<String> ids) {
+    final fresh = ids.where(_iconsAsked.add).toList();
+    if (fresh.isNotEmpty) engine.dockRequestIcons(fresh);
+  }
+
+  void _open(DockApp app) {
+    HapticFeedback.mediumImpact();
+    engine.dockOpen(app.id);
+    Navigator.of(context).pop();
+  }
+
+  void _windows(DockApp app) {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).pop();
+    Navigator.of(widget.viewerContext).push(MaterialPageRoute(
+      builder: (_) => WindowSwitcherPage(
+        engine: engine,
+        app: app,
+        icon: DockAppIcon(engine: engine, app: app, size: 30),
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: mq.size.height * 0.75),
+        child: LiquidGlass(
+          radius: 26,
+          blur: 30,
+          child: SafeArea(
+            top: false,
+            child: ListenableBuilder(
+              listenable: engine,
+              builder: (context, _) {
+                final running = [
+                  for (final id in engine.dockRunning) DockApp(id, _name(id)),
+                ]..sort((a, b) =>
+                    a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+                final q = _query.trim().toLowerCase();
+                final results = q.isEmpty
+                    ? const <DockApp>[]
+                    : (engine.dockCatalog ?? const <DockApp>[])
+                        .where((a) => a.name.toLowerCase().contains(q))
+                        .take(24)
+                        .toList();
+                final shown = q.isEmpty
+                    ? running
+                    : running
+                        .where((a) => a.name.toLowerCase().contains(q))
+                        .toList();
+                final launchable = results
+                    .where((a) => !engine.dockRunning.contains(a.id))
+                    .toList();
+                _askIcons([...shown, ...launchable].map((a) => a.id));
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Switch app',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 10),
+                      TextField(
+                        onChanged: (v) => setState(() => _query = v),
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 16),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Search apps',
+                          hintStyle: const TextStyle(color: Colors.white38),
+                          prefixIcon: const Icon(Icons.search,
+                              color: Colors.white54, size: 20),
+                          filled: true,
+                          fillColor: Colors.white10,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            if (shown.isEmpty && launchable.isEmpty)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 24),
+                                child: Center(
+                                  child: Text(
+                                    engine.dockRunning.isEmpty && q.isEmpty
+                                        ? 'Loading open apps…'
+                                        : 'No matching apps',
+                                    style: const TextStyle(
+                                        color: Colors.white54),
+                                  ),
+                                ),
+                              ),
+                            if (shown.isNotEmpty) ...[
+                              _label('OPEN'),
+                              _grid(shown, running: true),
+                            ],
+                            if (launchable.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              _label('OPEN NEW'),
+                              _grid(launchable, running: false),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _label(String s) => Padding(
+        padding: const EdgeInsets.only(bottom: 6, left: 2),
+        child: Text(s,
+            style: const TextStyle(
+                color: Colors.white54,
+                fontSize: 11,
+                letterSpacing: 1.1,
+                fontWeight: FontWeight.w600)),
+      );
+
+  Widget _grid(List<DockApp> apps, {required bool running}) => GridView.count(
+        crossAxisCount: 4,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        childAspectRatio: 0.78,
+        children: [for (final a in apps) _tile(a, running: running)],
+      );
+
+  Widget _tile(DockApp app, {required bool running}) => InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _open(app),
+        onLongPress: engine.dockHasIcons ? () => _windows(app) : null,
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(4),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(
+                        child: DockAppIcon(engine: engine, app: app, size: 48)),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(app.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 11)),
+                ],
+              ),
+            ),
+            // Windows / tabs of this app (Mac hosts list them).
+            if (running && engine.dockHasIcons)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _windows(app),
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.filter_none_rounded,
+                        size: 12, color: Colors.white),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+}
