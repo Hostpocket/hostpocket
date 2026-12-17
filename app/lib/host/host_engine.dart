@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:async';
 import 'dart:io';
 
@@ -275,6 +276,9 @@ class HostEngine extends ChangeNotifier {
       // gestures silently landed on the wrong screen.
       final start = sources.where((x) => x.id == _lastDisplayId).firstOrNull ??
           (sources.isNotEmpty ? sources.first : null);
+      // Remember what we actually stream, so following a window to another
+      // monitor knows when it's already on the right one.
+      if (start != null) _lastDisplayId = start.id;
       await screen.publish(peer.pc, source: start);
       // EXPLICIT renegotiation. The track above was added after the initial
       // offer/answer, so its m-line has never been negotiated — without this
@@ -485,30 +489,60 @@ class HostEngine extends ChangeNotifier {
   }
 
   /// An app/window was just brought forward from the phone. If the phone is
-  /// watching the screen and that window sits on a different monitor, switch
-  /// the stream there so the user actually sees it.
-  Future<void> _followWindow(PeerSession peer, List<int> r) async {
-    if (!sharing || screen.paused) return;
+  /// watching the screen and that window sits on a different monitor
+  /// (external display etc.), switch the stream there so the user sees it.
+  /// Returns false when monitor geometry is unavailable.
+  Future<bool> _followWindow(PeerSession peer, List<int> r) async {
+    if (!sharing || screen.paused) return true;
     try {
       final raw = await _displaysChannel.invokeMethod<List<dynamic>>('bounds');
       final list = [
         for (final e in raw ?? []) (e as Map).cast<String, dynamic>()
       ];
-      if (list.length < 2) return;
-      final cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
+      if (list.length < 2) return true; // single monitor: nothing to follow
+      // Monitor holding the window's center; else the one it overlaps most
+      // (window hanging off an edge). Global top-left coords, in points, on
+      // both sides; negative origins (monitor left of/above main) work too.
+      Map<String, dynamic>? best;
+      num bestArea = 0;
       for (final d in list) {
-        final x = (d['x'] as num), y = (d['y'] as num);
-        final w = (d['w'] as num), h = (d['h'] as num);
-        if (cx >= x && cx < x + w && cy >= y && cy < y + h) {
-          final id = '${d['id']}';
-          if (id != _lastDisplayId) {
-            HostLog.emit('dock', 'following window to display $id');
-            await _selectDisplay(peer, id);
-          }
-          return;
+        final x = (d['x'] as num).toInt(), y = (d['y'] as num).toInt();
+        final w = (d['w'] as num).toInt(), h = (d['h'] as num).toInt();
+        final ow = (min(r[0] + r[2], x + w) - max(r[0], x)).clamp(0, w);
+        final oh = (min(r[1] + r[3], y + h) - max(r[1], y)).clamp(0, h);
+        final cx = r[0] + r[2] ~/ 2, cy = r[1] + r[3] ~/ 2;
+        final area = (cx >= x && cx < x + w && cy >= y && cy < y + h)
+            ? 1 << 40
+            : ow * oh;
+        if (area > bestArea) {
+          bestArea = area;
+          best = d;
         }
       }
-    } catch (_) {/* no native bounds (Windows): stay put */}
+      if (best == null) return true;
+      final sources = await screen.listScreens();
+      // macOS capture source ids are the CGDirectDisplayID; if a WebRTC
+      // build ever differs, fall back to the same position in the list.
+      var source =
+          sources.where((s) => s.id == '${best!['id']}').firstOrNull;
+      if (source == null && sources.length == list.length) {
+        source = sources[list.indexOf(best)];
+      }
+      if (source == null) {
+        HostLog.emit('dock', 'follow: no capture source for display '
+            '${best['id']} (sources: ${sources.map((s) => s.id).join(',')})');
+        return true;
+      }
+      if (source.id != _lastDisplayId) {
+        HostLog.emit('dock', 'following window to display ${source.id}');
+        await _selectDisplay(peer, source.id);
+      }
+      return true;
+    } catch (e) {
+      // No native bounds (Windows host / old Runner): stay put.
+      HostLog.emit('dock', 'follow skipped: $e');
+      return false;
+    }
   }
 
   /// Point InputSink at the real GLOBAL bounds of the captured display.

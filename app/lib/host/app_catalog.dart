@@ -22,24 +22,31 @@ import 'host_log.dart';
 class AppCatalog {
   /// Called with the global rect (x, y, w, h) of the window just brought to
   /// the front, so the host can switch the stream to the monitor holding it.
-  Future<void> Function(List<int> rect)? onFrontWindow;
+  Future<bool> Function(List<int> rect)? onFrontWindow;
 
   /// Report the front window of [id] (or window [wid]) to [onFrontWindow].
+  /// Retries briefly: a cold launch, or macOS sliding to another Space on an
+  /// external monitor, can take a second before the window is on screen.
   Future<void> _reportFront(String id, {int? wid}) async {
     final cb = onFrontWindow;
     if (cb == null) return;
-    try {
-      final wins = await windows(id);
-      Map<String, dynamic>? w;
-      if (wid != null) w = wins.where((x) => x['wid'] == wid).firstOrNull;
-      // CGWindowList is front-to-back: first visible one is the front window.
-      w ??= wins
-          .where((x) => x['minimized'] != true && x['onscreen'] == true)
-          .firstOrNull;
-      if (w == null) return;
-      await cb([w['x'] as int, w['y'] as int, w['w'] as int, w['h'] as int]);
-    } catch (e) {
-      HostLog.emit('dock', 'follow window failed: $e');
+    for (final wait in const [350, 700, 1200, 2000]) {
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      try {
+        final wins = await windows(id);
+        Map<String, dynamic>? w;
+        if (wid != null) w = wins.where((x) => x['wid'] == wid).firstOrNull;
+        // CGWindowList is front-to-back: first visible one is the front.
+        w ??= wins
+            .where((x) => x['minimized'] != true && x['onscreen'] == true)
+            .firstOrNull;
+        if (w == null) continue;
+        await cb([w['x'] as int, w['y'] as int, w['w'] as int, w['h'] as int]);
+        return;
+      } catch (e) {
+        HostLog.emit('dock', 'follow window failed: $e');
+        return;
+      }
     }
   }
 
@@ -84,8 +91,7 @@ class AppCatalog {
           case 'dk-open':
             await open(msg['id'] as String);
             // Let the app come forward, then follow it to its monitor.
-            unawaited(Future<void>.delayed(const Duration(milliseconds: 350),
-                () => _reportFront(msg['id'] as String)));
+            unawaited(_reportFront(msg['id'] as String));
             _runningAt = DateTime.fromMillisecondsSinceEpoch(0);
             await Future<void>.delayed(const Duration(milliseconds: 900));
             peer.send(Channels.control,
