@@ -7,7 +7,16 @@ peer-to-peer, end-to-end encrypted, no account, no App Store.
 > AnyDesk you can actually touch, with a Claude Code / Codex board, a
 > phone-as-dock app launcher and a server manager built in.
 
-<!-- Demo GIF goes here: docs/media/hero.gif (20 s: phone on its side tapping Mac apps) -->
+<p align="center">
+  <a href="https://tether-topaz-ten.vercel.app/#watch"><img src="docs/media/hero.gif" alt="Hostpocket teaser" width="720"></a>
+</p>
+
+<p align="center">
+  <b>▶ <a href="https://tether-topaz-ten.vercel.app/#watch">Watch the 90-second launch film</a></b>
+  · <a href="https://github.com/ggaryaman12/tether/releases/download/media-launch/Hostpocket_launch_16x9.mp4">download MP4</a>
+  · <a href="https://github.com/ggaryaman12/tether/releases/tag/media-launch">all cuts</a>
+  · <a href="https://tether-topaz-ten.vercel.app">website</a>
+</p>
 
 ## What it does
 
@@ -22,24 +31,60 @@ peer-to-peer, end-to-end encrypted, no account, no App Store.
 
 ## Install
 
-**Computer (macOS / Windows / Linux)**
+### Mac (recommended: one line in Terminal)
+
+Open **Terminal** (⌘ Space → "Terminal") and paste:
 
 ```sh
-curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ggaryaman12/tether/main/web/public/install.sh | bash
 ```
 
-Or grab a build from [Releases](https://github.com/ggaryaman12/tether-releases/releases).
+It downloads the latest build from
+[Releases](https://github.com/ggaryaman12/tether-releases/releases/latest),
+puts it in `/Applications`, and opens it. No Gatekeeper warning: files
+fetched with `curl` are not quarantined (the same mechanism Homebrew uses).
+Read the script first if you like, it is short:
+[`web/public/install.sh`](web/public/install.sh).
 
-> **macOS:** Hostpocket is free and not notarized (that costs $99/yr). If you
-> downloaded the DMG and macOS blocks it: *System Settings → Privacy &
-> Security → Open Anyway*. The one-line installer above doesn't hit this.
->
-> **Windows:** SmartScreen may say "unknown publisher" until code signing
-> lands. Choose *More info → Run anyway*.
+After that the app updates itself (Sparkle), so this is a one-time step.
 
-**Phone:** open **https://web-gold-three-59.vercel.app** and *Add to Home
-Screen*. That's the whole install, on iPhone and Android, no App Store.
-Android users can also install the APK from Releases.
+### Mac (manual DMG)
+
+1. Download **`tether-macos.dmg`** from
+   [Releases](https://github.com/ggaryaman12/tether-releases/releases/latest).
+2. Open it and drag **tether** into **Applications**.
+3. Hostpocket is free and not notarized (that needs a paid Apple account),
+   so macOS blocks the first launch. Either:
+   - **System Settings → Privacy & Security**, scroll down, click
+     **Open Anyway** next to "tether", then **Open**; or
+   - in Terminal: `xattr -dr com.apple.quarantine /Applications/tether.app`
+     and open it again.
+
+### Mac permissions (first launch)
+
+The app walks you through two macOS permissions. Both are needed to show
+and control the screen, and both stay on your machine:
+
+1. **Screen Recording**: System Settings → Privacy & Security → Screen &
+   System Audio Recording → turn on **tether**, then quit and reopen it.
+2. **Accessibility** (taps, typing, scrolling): System Settings → Privacy &
+   Security → Accessibility → turn on **tether**.
+
+### Windows / Linux
+
+- **Windows:** download `tether-windows-setup.exe` from Releases.
+  SmartScreen may say "unknown publisher": *More info → Run anyway*.
+- **Linux:** the same one-line installer above works on Linux.
+
+### Phone / iPad
+
+Open **https://web-gold-three-59.vercel.app** in Safari or Chrome and
+choose *Share → Add to Home Screen*. That's the whole install, no App
+Store. Android can also use the APK from Releases.
+
+Then on the computer, note the **device ID** shown in the app, enter it
+plus your master password on the phone, and approve the phone on the
+computer once.
 
 ## How it works
 
@@ -83,3 +128,7 @@ Found a vulnerability? Please **don't** open a public issue. See
 you want to embed Hostpocket in a closed-source product or offer it as a
 hosted service without AGPL obligations, a commercial license is available.
 Open an issue to ask.
+
+---
+
+<sub>Video music: "Lightless Dawn" and "Voltaic" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0.</sub>

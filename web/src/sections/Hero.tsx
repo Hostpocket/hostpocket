@@ -27,6 +27,9 @@ export function Hero({ reducedMotion }: { reducedMotion: boolean }) {
             <Button href="#download" variant="ghost">
               Get the apps
             </Button>
+            <Button href="#watch" variant="ghost">
+              ▶ Watch the film
+            </Button>
           </div>
           <p className="microcopy" data-reveal style={{ marginTop: '0.9rem' }}>
             RUNS IN YOUR BROWSER · NO INSTALL · ADD TO HOME SCREEN FOR THE FULL-APP FEEL

@@ -3,6 +3,7 @@ import { Nav } from './components/Nav'
 
 const Scene = lazy(() => import('./3d/Scene').then((m) => ({ default: m.Scene })))
 import { Hero } from './sections/Hero'
+import { Watch } from './sections/Watch'
 import { AgentNeverSleeps } from './sections/AgentNeverSleeps'
 import { HadToBeThere } from './sections/HadToBeThere'
 import { StayTethered } from './sections/StayTethered'
@@ -47,6 +48,7 @@ export default function App() {
 
       <div className="page" ref={pageRef}>
         <Hero reducedMotion={reducedMotion} />
+        <Watch reducedMotion={reducedMotion} />
         <AgentNeverSleeps reducedMotion={reducedMotion} />
         <HadToBeThere reducedMotion={reducedMotion} />
         <StayTethered reducedMotion={reducedMotion} />
