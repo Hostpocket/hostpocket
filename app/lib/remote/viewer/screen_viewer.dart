@@ -341,21 +341,28 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// reveal black beyond its edge; if smaller it stays centred.
   void _clampOffset() {
     final r = _fittedVideoRect();
-    double axis(double off, double viewSpan, double start, double span) {
+    double axis(double off, double viewSpan, double start, double span,
+        [double extra = 0]) {
       final scaled = span * _scale;
-      if (scaled <= viewSpan + 0.5) {
+      if (scaled <= viewSpan + 0.5 && extra == 0) {
         return (viewSpan - scaled) / 2 - start * _scale;
       }
       final maxOff = -start * _scale;
-      final minOff = viewSpan - (start + span) * _scale;
-      return off.clamp(minOff, maxOff);
+      // `extra` = view height hidden under the keyboard/key bar: allow the
+      // bottom of the picture to be pushed up above it.
+      final minOff = viewSpan - extra - (start + span) * _scale;
+      return off.clamp(minOff < maxOff ? minOff : maxOff, maxOff);
     }
 
     _offset = Offset(
       axis(_offset.dx, _viewSize.width, r.left, r.width),
-      axis(_offset.dy, _viewSize.height, r.top, r.height),
+      axis(_offset.dy, _viewSize.height, r.top, r.height, _bottomObscured),
     );
   }
+
+  /// Height of the view covered by the soft keyboard + key bar (overlays).
+  double _bottomObscured = 0;
+  static const double _keyBarHeight = 56;
 
   // --- Fill (borderless) ------------------------------------------------------
 
@@ -677,14 +684,29 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   @override
   Widget build(BuildContext context) {
+    // The soft keyboard (and the key bar) OVERLAY the video instead of
+    // shrinking it. Shrinking changed the view size, which re-ran the fit and
+    // threw away the user's zoom/pan (Android Chrome resizes the page for the
+    // keyboard; iOS doesn't, so it only showed up on Android).
+    final kbInset = MediaQuery.viewInsetsOf(context).bottom;
+    final obscured = kbInset + (_keyboardVisible ? _keyBarHeight : 0);
+    if (obscured != _bottomObscured) {
+      _bottomObscured = obscured;
+      // Keep the zoom; only re-clamp the pan so the picture can slide up
+      // above the keyboard (and settle back when it closes).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(_clampOffset);
+      });
+    }
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false,
       // Borderless: the video runs under the notch / home indicator; only
       // the floating chrome is inset (see _inset).
       body: SizedBox.expand(
-        child: Column(
+        child: Stack(
           children: [
-            Expanded(
+            Positioned.fill(
               child: LayoutBuilder(builder: (context, constraints) {
                 _viewSize = Size(constraints.maxWidth, constraints.maxHeight);
                 if (engine.hasVideo && engine.renderer.videoWidth > 0) {
@@ -816,7 +838,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                     // CONTROLS must clear the home indicator / rotated-notch
                     // inset or they get clipped in landscape.
                     Positioned(
-                      bottom: 12 + MediaQuery.of(context).padding.bottom,
+                      bottom: 12 + MediaQuery.of(context).padding.bottom + _bottomObscured,
                       left: 0,
                       right: 0,
                       child: _chrome(Row(
@@ -833,13 +855,17 @@ class _ScreenViewerState extends State<ScreenViewer> {
               }),
             ),
             if (_keyboardVisible)
-              Padding(
-                // Keep the key bar above the home indicator in landscape;
-                // the parent SafeArea has bottom:false so the video can be
-                // full-bleed, meaning this bar must pad itself.
-                padding: EdgeInsets.only(
-                    bottom: MediaQuery.of(context).padding.bottom),
-                child: _keyboardBar(),
+              Positioned(
+                left: 0,
+                right: 0,
+                // Sits on top of the soft keyboard; when the keyboard is
+                // down, clear the home indicator instead.
+                bottom: kbInset,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                      bottom: kbInset > 0 ? 0 : MediaQuery.of(context).padding.bottom),
+                  child: _keyboardBar(),
+                ),
               ),
           ],
         ),

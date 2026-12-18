@@ -6,7 +6,7 @@
     "background_color": "#070709",
     "theme_color": "#070709",
     "description": "Your phone-remote for always-on coding agents. Watch, steer, and control your Mac from anywhere.",
-    "orientation": "portrait-primary",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         { "src": "icons/Icon-192.png", "sizes": "192x192", "type": "image/png" },
