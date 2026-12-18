@@ -10,6 +10,7 @@ import '../../ui/liquid_glass.dart';
 import '../remote_engine.dart';
 import 'app_switcher_sheet.dart';
 import 'fit_size.dart';
+import '../../core/orientation_lock.dart';
 
 /// Full remote-desktop view: the host's hardware-encoded video track with a
 /// direct-touch input layer on top.
@@ -434,6 +435,35 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   bool _pendingRefit = false;
 
+  // --- manual rotate ----------------------------------------------------------
+  /// 0 = follow the device. 1 = UI rotated a quarter turn by us, used when
+  /// the platform refuses an orientation lock (iOS Safari, auto-rotate off).
+  int _virtualTurns = 0;
+  bool _landscapeOn = false;
+
+  Future<void> _toggleRotate() async {
+    HapticFeedback.selectionClick();
+    if (_landscapeOn) {
+      setState(() {
+        _landscapeOn = false;
+        _virtualTurns = 0;
+      });
+      await lockLandscape(false);
+      return;
+    }
+    setState(() => _landscapeOn = true);
+    final ok = await lockLandscape(true);
+    // Give the device a moment to actually turn; if it didn't, rotate the
+    // viewer ourselves so the button always works.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!mounted || !_landscapeOn) return;
+    final size = MediaQuery.sizeOf(context);
+    if (!ok || size.height > size.width) {
+      setState(() => _virtualTurns = 1);
+    }
+  }
+
+
   void _toggleFill() {
     HapticFeedback.selectionClick();
     setState(() {
@@ -723,14 +753,20 @@ class _ScreenViewerState extends State<ScreenViewer> {
     // shrinking it. Shrinking changed the view size, which re-ran the fit and
     // threw away the user's zoom/pan (Android Chrome resizes the page for the
     // keyboard; iOS doesn't, so it only showed up on Android).
-    final kbInset = MediaQuery.viewInsetsOf(context).bottom;
+    // In manual landscape the keyboard rises along the rotated view's side,
+    // not its bottom, so don't treat it as covering the bottom edge.
+    final kbInset =
+        _virtualTurns == 0 ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
     _bottomObscured = kbInset + (_keyboardVisible ? _keyBarHeight : 0);
     return Scaffold(
       backgroundColor: Colors.black,
       resizeToAvoidBottomInset: false,
       // Borderless: the video runs under the notch / home indicator; only
       // the floating chrome is inset (see _inset).
-      body: SizedBox.expand(
+      // Manual landscape fallback: rotate the whole viewer a quarter turn.
+      body: RotatedBox(
+        quarterTurns: _virtualTurns,
+        child: SizedBox.expand(
         child: Stack(
           children: [
             Positioned.fill(
@@ -817,6 +853,15 @@ class _ScreenViewerState extends State<ScreenViewer> {
                               onTap: _resetZoom,
                             ),
                           const SizedBox(width: 8),
+                          if (!_desktop) ...[
+                            _glassButton(
+                              icon: _landscapeOn
+                                  ? Icons.stay_current_portrait_rounded
+                                  : Icons.screen_rotation_rounded,
+                              onTap: _toggleRotate,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           _glassButton(
                             icon: _fill
                                 ? Icons.fit_screen_rounded
@@ -899,6 +944,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                 ),
               ),
           ],
+        ),
         ),
       ),
     );
