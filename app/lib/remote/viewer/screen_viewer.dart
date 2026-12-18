@@ -9,6 +9,7 @@ import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../remote_engine.dart';
 import 'app_switcher_sheet.dart';
+import 'fit_size.dart';
 
 /// Full remote-desktop view: the host's hardware-encoded video track with a
 /// direct-touch input layer on top.
@@ -49,6 +50,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
   Offset _startOffset = Offset.zero;
   Offset _startFocal = Offset.zero;
   Size _viewSize = Size.zero;
+  /// Size the picture is fitted against (see FitSize): ignores keyboard-style
+  /// height-only shrinks so zoom/pan survive the keyboard opening/closing.
+  Size _fitSize = Size.zero;
 
   // --- input state ----------------------------------------------------------
   _TouchMode _mode = _TouchMode.touch;
@@ -306,23 +310,24 @@ class _ScreenViewerState extends State<ScreenViewer> {
   // ---------------------------------------------------------------------------
 
   Rect _fittedVideoRect() {
+    final fitSz = _fitSize == Size.zero ? _viewSize : _fitSize;
     final vw = engine.renderer.videoWidth.toDouble();
     final vh = engine.renderer.videoHeight.toDouble();
-    if (vw == 0 || vh == 0 || _viewSize == Size.zero) {
-      return Offset.zero & _viewSize;
+    if (vw == 0 || vh == 0 || fitSz == Size.zero) {
+      return Offset.zero & fitSz;
     }
-    final viewAspect = _viewSize.width / _viewSize.height;
+    final viewAspect = fitSz.width / fitSz.height;
     final videoAspect = vw / vh;
     double fw, fh;
     if (videoAspect > viewAspect) {
-      fw = _viewSize.width;
+      fw = fitSz.width;
       fh = fw / videoAspect;
     } else {
-      fh = _viewSize.height;
+      fh = fitSz.height;
       fw = fh * videoAspect;
     }
     return Rect.fromLTWH(
-        (_viewSize.width - fw) / 2, (_viewSize.height - fh) / 2, fw, fh);
+        (fitSz.width - fw) / 2, (fitSz.height - fh) / 2, fw, fh);
   }
 
   /// Widget-space point -> normalized video coords, or null if outside video.
@@ -360,6 +365,27 @@ class _ScreenViewerState extends State<ScreenViewer> {
     );
   }
 
+  /// Bottom edge of the part of the view the user can actually see (above
+  /// the keyboard and key bar). However the keyboard is reported — as
+  /// viewInsets or as the view itself shrinking — when that edge moves, slide
+  /// the picture by the same amount, like a native app pushing content above
+  /// the keyboard. Zoom is untouched, so what you were looking at stays put.
+  double? _lastVisibleBottom;
+  void _followVisibleBottom(bool refitting) {
+    final vb = _viewSize.height - _bottomObscured;
+    final last = _lastVisibleBottom;
+    _lastVisibleBottom = vb;
+    if (refitting || last == null || (vb - last).abs() < 0.5) return;
+    final delta = vb - last;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _offset = _offset.translate(0, delta);
+        _clampOffset();
+      });
+    });
+  }
+
   /// Height of the view covered by the soft keyboard + key bar (overlays).
   double _bottomObscured = 0;
   static const double _keyBarHeight = 56;
@@ -376,7 +402,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
     if (!_fill) return 1.0;
     final r = _fittedVideoRect();
     if (r.width <= 0 || r.height <= 0) return 1.0;
-    final cover = [_viewSize.width / r.width, _viewSize.height / r.height]
+    final f = _fitSize == Size.zero ? _viewSize : _fitSize;
+    final cover = [f.width / r.width, f.height / r.height]
         .reduce((a, b) => a > b ? a : b);
     return cover.clamp(1.0, 6.0);
   }
@@ -391,13 +418,21 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// switch) — unless the user has zoomed in past the base.
   void _maybeRefit() {
     final key = '${engine.renderer.videoWidth}x${engine.renderer.videoHeight}'
-        '@${_viewSize.width.round()}x${_viewSize.height.round()}';
+        '@${_fitSize.width.round()}x${_fitSize.height.round()}';
     if (key == _fitKey) return;
+    final videoChanged = _fitKey == null ||
+        !_fitKey!.startsWith('${engine.renderer.videoWidth}x${engine.renderer.videoHeight}@');
     _fitKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(_applyBase);
+      if (!mounted) return;
+      // New picture size (display switch) or a real view change (rotation):
+      // reset to the base fit. Otherwise keep the zoom, just re-clamp.
+      setState(videoChanged || _pendingRefit ? _applyBase : _clampOffset);
+      _pendingRefit = false;
     });
   }
+
+  bool _pendingRefit = false;
 
   void _toggleFill() {
     HapticFeedback.selectionClick();
@@ -689,15 +724,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
     // threw away the user's zoom/pan (Android Chrome resizes the page for the
     // keyboard; iOS doesn't, so it only showed up on Android).
     final kbInset = MediaQuery.viewInsetsOf(context).bottom;
-    final obscured = kbInset + (_keyboardVisible ? _keyBarHeight : 0);
-    if (obscured != _bottomObscured) {
-      _bottomObscured = obscured;
-      // Keep the zoom; only re-clamp the pan so the picture can slide up
-      // above the keyboard (and settle back when it closes).
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(_clampOffset);
-      });
-    }
+    _bottomObscured = kbInset + (_keyboardVisible ? _keyBarHeight : 0);
     return Scaffold(
       backgroundColor: Colors.black,
       resizeToAvoidBottomInset: false,
@@ -709,6 +736,10 @@ class _ScreenViewerState extends State<ScreenViewer> {
             Positioned.fill(
               child: LayoutBuilder(builder: (context, constraints) {
                 _viewSize = Size(constraints.maxWidth, constraints.maxHeight);
+                final nf = FitSize.next(_fitSize, _viewSize, touch: !_desktop);
+                if (nf.refit) _pendingRefit = true;
+                _fitSize = nf.size;
+                _followVisibleBottom(nf.refit);
                 if (engine.hasVideo && engine.renderer.videoWidth > 0) {
                   _maybeRefit();
                 }
