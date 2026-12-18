@@ -4,7 +4,9 @@ import { useReveal } from '../lib/useReveal'
 import { Eyebrow, Button } from '../components/ui'
 import { InstallCommand } from '../components/InstallCommand'
 
-const RELEASE = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download'
+// Downloads go through our tracker (logs anonymous source/country, then
+// redirects to the GitHub Release file) so we can see real download numbers.
+const DL = 'https://web-logs.vercel.app/dl'
 
 const WEB_APP = 'https://web-gold-three-59.vercel.app'
 
@@ -13,13 +15,13 @@ const PLATFORMS = [
     role: 'HOST',
     os: 'macOS',
     note: 'Runs beside your agents',
-    href: `${RELEASE}/tether-macos.zip`,
+    href: `${DL}/macos.zip?src=landing`,
   },
   {
     role: 'HOST',
     os: 'Windows',
     note: 'Runs beside your agents',
-    href: `${RELEASE}/tether-windows.zip`,
+    href: `${DL}/windows-setup.exe?src=landing`,
   },
   {
     role: 'REMOTE',
@@ -37,7 +39,7 @@ const PLATFORMS = [
     role: 'REMOTE',
     os: 'Android',
     note: 'APK direct download',
-    href: `${RELEASE}/tether-android.apk`,
+    href: `${DL}/android.apk?src=landing`,
   },
 ]
 
@@ -116,7 +118,7 @@ export function GetTether({ reducedMotion }: { reducedMotion: boolean }) {
             )}
 
             <p className="microcopy" data-reveal>
-              SELF-HOSTABLE · SIDELOAD-FRIENDLY · NO TELEMETRY
+              SELF-HOSTABLE · SIDELOAD-FRIENDLY · ANONYMOUS STATS, OPT-OUT
             </p>
           </div>
         </div>

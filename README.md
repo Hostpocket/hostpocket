@@ -50,8 +50,8 @@ After that the app updates itself (Sparkle), so this is a one-time step.
 
 ### Mac (manual DMG)
 
-1. Download **`tether-macos.dmg`** from
-   [Releases](https://github.com/ggaryaman12/tether-releases/releases/latest).
+1. Download **[`tether-macos.dmg`](https://web-logs.vercel.app/dl/macos.dmg?src=github)**
+   (or pick a file from [Releases](https://github.com/ggaryaman12/tether-releases/releases/latest)).
 2. Open it and drag **tether** into **Applications**.
 3. Hostpocket is free and not notarized (that needs a paid Apple account),
    so macOS blocks the first launch. Either:
@@ -72,7 +72,7 @@ and control the screen, and both stay on your machine:
 
 ### Windows / Linux
 
-- **Windows:** download `tether-windows-setup.exe` from Releases.
+- **Windows:** download [`tether-windows-setup.exe`](https://web-logs.vercel.app/dl/windows-setup.exe?src=github).
   SmartScreen may say "unknown publisher": *More info → Run anyway*.
 - **Linux:** the same one-line installer above works on Linux.
 
@@ -80,7 +80,7 @@ and control the screen, and both stay on your machine:
 
 Open **https://web-gold-three-59.vercel.app** in Safari or Chrome and
 choose *Share → Add to Home Screen*. That's the whole install, no App
-Store. Android can also use the APK from Releases.
+Store. Android can also use the [APK](https://web-logs.vercel.app/dl/android.apk?src=github).
 
 Then on the computer, note the **device ID** shown in the app, enter it
 plus your master password on the phone, and approve the phone on the

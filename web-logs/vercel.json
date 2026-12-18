@@ -3,10 +3,29 @@
     {
       "source": "/api/t",
       "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Access-Control-Allow-Methods", "value": "POST, OPTIONS" },
-        { "key": "Access-Control-Allow-Headers", "value": "Content-Type" }
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "POST, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type"
+        }
       ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/dl/:f",
+      "destination": "/api/dl?f=:f"
+    },
+    {
+      "source": "/go/:f",
+      "destination": "/api/dl?f=:f"
     }
   ]
 }

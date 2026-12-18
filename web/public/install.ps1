@@ -6,7 +6,7 @@
 # %LOCALAPPDATA%\Tether, adds Start Menu + Desktop shortcuts, and launches it.
 # One-time — the app then keeps itself updated (WinSparkle).
 $ErrorActionPreference = 'Stop'
-$rel  = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download/tether-windows.zip'
+$rel  = 'https://web-logs.vercel.app/dl/windows.zip?src=installer'  # anonymous count, then redirects to GitHub Releases
 $dest = Join-Path $env:LOCALAPPDATA 'Tether'
 $tmp  = Join-Path $env:TEMP ('tether-' + [guid]::NewGuid().ToString('N') + '.zip')
 

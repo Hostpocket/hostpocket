@@ -10,6 +10,7 @@ import '../bridge/input_shim.dart';
 import '../core/auth.dart';
 import '../core/device_identity.dart';
 import '../core/protocol.dart';
+import '../core/telemetry.dart';
 import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
@@ -88,6 +89,8 @@ class HostEngine extends ChangeNotifier {
   /// discoverable from the internet. Drives the SERVER dot in the UI.
   bool serverOnline = false;
 
+  bool _reportedOnline = false; // telemetry: host_online once per launch
+
   Future<void> start() async {
     identity = await DeviceIdentity.load();
     trust = await TrustStore.load();
@@ -111,6 +114,10 @@ class HostEngine extends ChangeNotifier {
             await SignalingClient.connect(signalingUrl, identity.deviceId, 'host');
         _signal = signal;
         serverOnline = true;
+        if (!_reportedOnline) {
+          _reportedOnline = true;
+          Telemetry.hostOnline(Platform.operatingSystem);
+        }
         lastConnectedAt = DateTime.now();
         _setStatus('waiting for remote');
 

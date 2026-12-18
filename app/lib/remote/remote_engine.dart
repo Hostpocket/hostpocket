@@ -147,6 +147,7 @@ class RemoteEngine extends ChangeNotifier {
   /// Push the phone's clipboard to the computer if it changed. Only call
   /// from a user action or app resume (see [_clipboardPushOnResume]).
   Future<void> pushClipboard() async {
+    _act('clipboard', 'pushClipboard');
     try {
       final data = await Clipboard.getData('text/plain');
       final text = data?.text;
@@ -712,11 +713,30 @@ class RemoteEngine extends ChangeNotifier {
 
   // --- dashboard actions -------------------------------------------------
 
-  void approve(String sid) => _peer?.send(Channels.agents, AgentsMsg.approve(sid));
-  void deny(String sid) => _peer?.send(Channels.agents, AgentsMsg.deny(sid));
-  void interrupt(String sid) => _peer?.send(Channels.agents, AgentsMsg.interrupt(sid));
-  void reply(String sid, String text) =>
-      _peer?.send(Channels.agents, AgentsMsg.reply(sid, text));
+  /// Telemetry: which actions people actually use. Only the fixed method
+  /// name is sent (never arguments: no text, URLs, app or process names),
+  /// and each action counts once per session so polling can't flood it.
+  final Set<String> _acted = {};
+  void _act(String feature, String action) {
+    if (_acted.add(action)) Telemetry.featureAction(feature, action);
+  }
+
+  void approve(String sid) {
+    _act('agents', 'approve');
+    _peer?.send(Channels.agents, AgentsMsg.approve(sid));
+  }
+  void deny(String sid) {
+    _act('agents', 'deny');
+    _peer?.send(Channels.agents, AgentsMsg.deny(sid));
+  }
+  void interrupt(String sid) {
+    _act('agents', 'interrupt');
+    _peer?.send(Channels.agents, AgentsMsg.interrupt(sid));
+  }
+  void reply(String sid, String text) {
+    _act('agents', 'reply');
+    _peer?.send(Channels.agents, AgentsMsg.reply(sid, text));
+  }
   /// Launch an agent; returns the session id it will get so the caller can
   /// open the terminal attached to exactly this session.
   String launchAgent(String command, {String? cwd, String? id}) {
@@ -728,9 +748,14 @@ class RemoteEngine extends ChangeNotifier {
   void subscribeTail(String sid) => _peer?.send(Channels.agents, AgentsMsg.subscribe(sid));
   void unsubscribeTail(String sid) => _peer?.send(Channels.agents, AgentsMsg.unsubscribe(sid));
   void scanExternalAgents() => _peer?.send(Channels.agents, AgentsMsg.scanExternal());
-  void restartAgent(String sid) => _peer?.send(Channels.agents, AgentsMsg.restart(sid));
-  void dismissAgent(String sid, {bool kill = true}) =>
-      _peer?.send(Channels.agents, AgentsMsg.dismiss(sid, kill: kill));
+  void restartAgent(String sid) {
+    _act('agents', 'restartAgent');
+    _peer?.send(Channels.agents, AgentsMsg.restart(sid));
+  }
+  void dismissAgent(String sid, {bool kill = true}) {
+    _act('agents', 'dismissAgent');
+    _peer?.send(Channels.agents, AgentsMsg.dismiss(sid, kill: kill));
+  }
 
   // --- screen/input ------------------------------------------------------
 
@@ -769,6 +794,7 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   void selectDisplay(String id) {
+    _act('screen', 'selectDisplay');
     lastInteraction = DateTime.now();
     _peer?.send(Channels.control, ControlMsg.selectDisplay(id));
     // Optimistic highlight — the host re-sends host-info once the switch
@@ -799,6 +825,7 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   Future<void> switchDesktop({required bool next}) async {
+    _act('screen', 'switchDesktop');
     await _pointerToViewedDisplay();
     final os = hostInfo?['os'] as String?;
     final mods = os == 'windows' ? ['meta', 'ctrl'] : ['ctrl'];
@@ -810,35 +837,63 @@ class RemoteEngine extends ChangeNotifier {
   // --- control center ------------------------------------------------------
 
   void ccRefresh() => _peer?.send(Channels.control, ControlMsg.ccGet());
-  void ccSetVolume(int v) =>
-      _peer?.send(Channels.control, ControlMsg.ccVolume(v));
-  void ccSetMuted(bool m) =>
-      _peer?.send(Channels.control, ControlMsg.ccMute(m));
-  void ccBrightness({required bool up}) =>
-      _peer?.send(Channels.control, ControlMsg.ccBrightness(up: up));
-  void ccSetWifi(bool on) =>
-      _peer?.send(Channels.control, ControlMsg.ccWifi(on));
-  void ccSetVpn(String name, bool on) =>
-      _peer?.send(Channels.control, ControlMsg.ccVpn(name, on));
-  void ccApp(String id, String action) =>
-      _peer?.send(Channels.control, ControlMsg.ccApp(id, action));
+  void ccSetVolume(int v) {
+    _act('control', 'ccSetVolume');
+    _peer?.send(Channels.control, ControlMsg.ccVolume(v));
+  }
+  void ccSetMuted(bool m) {
+    _act('control', 'ccSetMuted');
+    _peer?.send(Channels.control, ControlMsg.ccMute(m));
+  }
+  void ccBrightness({required bool up}) {
+    _act('control', 'ccBrightness');
+    _peer?.send(Channels.control, ControlMsg.ccBrightness(up: up));
+  }
+  void ccSetWifi(bool on) {
+    _act('control', 'ccSetWifi');
+    _peer?.send(Channels.control, ControlMsg.ccWifi(on));
+  }
+  void ccSetVpn(String name, bool on) {
+    _act('control', 'ccSetVpn');
+    _peer?.send(Channels.control, ControlMsg.ccVpn(name, on));
+  }
+  void ccApp(String id, String action) {
+    _act('control', 'ccApp');
+    _peer?.send(Channels.control, ControlMsg.ccApp(id, action));
+  }
   void ccClearError() {
     ccError = null;
     notifyListeners();
   }
 
-  void ccLock() => _peer?.send(Channels.control, ControlMsg.ccLock());
-  void ccMedia(String k) =>
-      _peer?.send(Channels.control, ControlMsg.ccMedia(k));
-  void ccScreenshot() =>
-      _peer?.send(Channels.control, ControlMsg.ccScreenshot());
-  void ccRecord(bool on) =>
-      _peer?.send(Channels.control, ControlMsg.ccRecord(on));
-  void ccOpenUrl(String url) =>
-      _peer?.send(Channels.control, ControlMsg.ccOpenUrl(url));
-  void ccAwake(bool on) =>
-      _peer?.send(Channels.control, ControlMsg.ccAwake(on));
-  void ccSleep() => _peer?.send(Channels.control, ControlMsg.ccSleep());
+  void ccLock() {
+    _act('control', 'ccLock');
+    _peer?.send(Channels.control, ControlMsg.ccLock());
+  }
+  void ccMedia(String k) {
+    _act('control', 'ccMedia');
+    _peer?.send(Channels.control, ControlMsg.ccMedia(k));
+  }
+  void ccScreenshot() {
+    _act('control', 'ccScreenshot');
+    _peer?.send(Channels.control, ControlMsg.ccScreenshot());
+  }
+  void ccRecord(bool on) {
+    _act('control', 'ccRecord');
+    _peer?.send(Channels.control, ControlMsg.ccRecord(on));
+  }
+  void ccOpenUrl(String url) {
+    _act('control', 'ccOpenUrl');
+    _peer?.send(Channels.control, ControlMsg.ccOpenUrl(url));
+  }
+  void ccAwake(bool on) {
+    _act('control', 'ccAwake');
+    _peer?.send(Channels.control, ControlMsg.ccAwake(on));
+  }
+  void ccSleep() {
+    _act('control', 'ccSleep');
+    _peer?.send(Channels.control, ControlMsg.ccSleep());
+  }
   void ccSysmon(bool on) {
     _sysmonOn = on;
     _peer?.send(Channels.control, ControlMsg.ccSysmon(on));
@@ -846,16 +901,24 @@ class RemoteEngine extends ChangeNotifier {
 
   /// Ask the host for a fresh usage snapshot. Response arrives as a
   /// `cc-usage-frame` and lands in [usage].
-  void ccUsage() => _peer?.send(Channels.control, ControlMsg.ccUsage());
+  void ccUsage() {
+    _act('control', 'ccUsage');
+    _peer?.send(Channels.control, ControlMsg.ccUsage());
+  }
   void ccEnableSensors() =>
       _peer?.send(Channels.control, ControlMsg.ccEnableSensors());
-  void ccKillProcess(String name) =>
-      _peer?.send(Channels.control, ControlMsg.ccKillProcess(name));
-  void ccQuitApp(String name) =>
-      _peer?.send(Channels.control, ControlMsg.ccQuitApp(name));
+  void ccKillProcess(String name) {
+    _act('control', 'ccKillProcess');
+    _peer?.send(Channels.control, ControlMsg.ccKillProcess(name));
+  }
+  void ccQuitApp(String name) {
+    _act('control', 'ccQuitApp');
+    _peer?.send(Channels.control, ControlMsg.ccQuitApp(name));
+  }
 
   /// Open Mission Control (macOS: ⌃↑) / Task View (Windows: Win+Tab).
   Future<void> missionControl() async {
+    _act('screen', 'missionControl');
     await _pointerToViewedDisplay();
     final os = hostInfo?['os'] as String?;
     if (os == 'windows') {
@@ -870,6 +933,7 @@ class RemoteEngine extends ChangeNotifier {
   /// Show all windows of the current app — macOS App Exposé (⌃↓) /
   /// Windows: Win+Tab as a reasonable analogue.
   Future<void> showAppWindows() async {
+    _act('screen', 'showAppWindows');
     await _pointerToViewedDisplay();
     final os = hostInfo?['os'] as String?;
     if (os == 'windows') {
@@ -907,6 +971,7 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   void setQuality(String tier) {
+    _act('screen', 'setQuality');
     _qualityTier = tier;
     _peer?.send(Channels.control, ControlMsg.quality(tier));
   }
@@ -927,10 +992,15 @@ class RemoteEngine extends ChangeNotifier {
   void dockRequestList() => _peer?.send(Channels.control, {'t': 'dk-list'});
   void dockRequestRunning() =>
       _peer?.send(Channels.control, {'t': 'dk-running'});
-  void dockOpen(String id) =>
-      _peer?.send(Channels.control, {'t': 'dk-open', 'id': id});
-  void dockQuit(String id, {bool force = false}) => _peer
+  void dockOpen(String id) {
+    _act('dock', 'dockOpen');
+    _peer?.send(Channels.control, {'t': 'dk-open', 'id': id});
+  }
+  void dockQuit(String id, {bool force = false}) {
+    _act('dock', 'dockQuit');
+    _peer
       ?.send(Channels.control, {'t': 'dk-quit', 'id': id, 'force': force});
+  }
 
   /// Ask for icons we don't have yet (the host sends one message each).
   void dockRequestIcons(Iterable<String> ids) {
@@ -956,21 +1026,29 @@ class RemoteEngine extends ChangeNotifier {
   String? startedShared;
 
   void requestBoard() => _peer?.send(Channels.agents, {'t': 'board'});
-  void setupShared() => _peer?.send(Channels.agents, {'t': 'ss-setup'});
-  void openTranscript(String file) =>
-      _peer?.send(Channels.agents, {'t': 'tr-open', 'file': file});
+  void setupShared() {
+    _act('board', 'setupShared');
+    _peer?.send(Channels.agents, {'t': 'ss-setup'});
+  }
+  void openTranscript(String file) {
+    _act('board', 'openTranscript');
+    _peer?.send(Channels.agents, {'t': 'tr-open', 'file': file});
+  }
   void closeTranscript() => _peer?.send(Channels.agents, {'t': 'tr-close'});
   /// Type into the computer's terminal tab running this session (matched by
   /// its title). [key]: 'esc' | 'enter' | '1'..'9'.
-  void sendToSessionTab(String title, {String? text, String? key}) =>
-      _peer?.send(Channels.agents, {
+  void sendToSessionTab(String title, {String? text, String? key}) {
+    _act('board', 'sendToSessionTab');
+    _peer?.send(Channels.agents, {
         't': 'tr-send',
         'title': title,
         if (text != null) 'text': text,
         if (key != null) 'key': key,
       });
+  }
 
   void continueShared(String session, String cwd) {
+    _act('board', 'continueShared');
     startedShared = null;
     _peer?.send(Channels.agents,
         {'t': 'ss-continue', 'session': session, 'cwd': cwd});
@@ -990,19 +1068,29 @@ class RemoteEngine extends ChangeNotifier {
       phase == RemotePhase.connected &&
       (pressure != 'normal' || ((vitals?['cpu'] as num?) ?? 0) >= 92);
 
-  void reliefScan() => _peer?.send(Channels.control, {'t': 'relief-scan'});
-  void reliefPurge() => _peer?.send(Channels.control, {'t': 'relief-purge'});
+  void reliefScan() {
+    _act('relief', 'reliefScan');
+    _peer?.send(Channels.control, {'t': 'relief-scan'});
+  }
+  void reliefPurge() {
+    _act('relief', 'reliefPurge');
+    _peer?.send(Channels.control, {'t': 'relief-purge'});
+  }
   void reliefClean() {
+    _act('relief', 'reliefClean');
     reliefCleaning = true;
     notifyListeners();
     _peer?.send(Channels.control, {'t': 'relief-clean'});
   }
 
-  void reliefQuit({String? app, int? pid}) => _peer?.send(Channels.control, {
+  void reliefQuit({String? app, int? pid}) {
+    _act('relief', 'reliefQuit');
+    _peer?.send(Channels.control, {
         't': 'relief-quit',
         if (app != null) 'app': app,
         if (pid != null) 'pid': pid,
       });
+  }
 
   // --- window switcher ----------------------------------------------------
 
@@ -1024,14 +1112,16 @@ class RemoteEngine extends ChangeNotifier {
     _peer?.send(Channels.control, {'t': 'wn-list', 'id': appId});
   }
 
-  void focusWindow(String appId, int wid, {int? tab, int? asId}) =>
-      _peer?.send(Channels.control, {
+  void focusWindow(String appId, int wid, {int? tab, int? asId}) {
+    _act('screen', 'focusWindow');
+    _peer?.send(Channels.control, {
         't': 'wn-focus',
         'id': appId,
         'wid': wid,
         if (tab != null) 'tab': tab,
         if (asId != null) 'asId': asId,
       });
+  }
 
   /// Total video frames DECODED on this device for the current session
   /// (null = unknown). The only reliable "picture is actually showing"

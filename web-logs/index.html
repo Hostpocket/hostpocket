@@ -149,6 +149,7 @@ function loadStats(){
     const ret=d.retention, intro=d.intro;
     document.getElementById('cards').innerHTML=
       (d.downloads ? card('DOWNLOADS · LIKELY PEOPLE',`<div class="big">${d.downloads.human}</div><div class="sub2">${d.downloads.total} raw (bots fetch each file once) · </div><div class="sub2">${Object.entries(d.downloads.byAsset).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+v).join(' · ')}</div>`) : '')+
+      (d.tracked ? card('REAL DOWNLOADS · TRACKED',`<div class="big">${d.tracked.unique_people}</div><div class="sub2">people · ${d.tracked.total} downloads · ${d.tracked.bots_filtered} bots filtered</div><div class="sub2">${Object.entries(d.tracked.files).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+v).join(' · ')||'no tracked downloads yet'}</div>`) : '')+
       card('ACTIVE · TODAY',`<div class="big">${dau[dau.length-1]}</div><div class="sub2">${d.unique_devices} unique · 14d</div>`)+
       card('RETURN RATE',`<div class="big">${ret.rate_pct}%</div><div class="sub2">${ret.returned}/${ret.cohort} came back after day 1</div>`)+
       card('INTRO SKIP',`<div class="big">${intro.skip_pct}%</div><div class="sub2">${intro.skipped}/${intro.reached} skipped onboarding</div>`)+
@@ -157,6 +158,7 @@ function loadStats(){
       card('MOST-USED FEATURES (by devices)',featHtml,true)+
       card('DEEPEST ACTIONS',rows(d.actions))+
       card('SESSION LENGTHS',rows(d.durations))+
+      (d.tracked ? card('DOWNLOADS BY SOURCE',rows(d.tracked.sources))+card('DOWNLOADS BY COUNTRY',rows(d.tracked.countries))+card('DOWNLOADS BY DEVICE',rows(d.tracked.os))+card('LINK CLICKS (bio / posts)',rows(Object.fromEntries([...Object.entries(d.tracked.clickSources).map(([k,v])=>['from '+k,v]),...Object.entries(d.tracked.clicks).map(([k,v])=>['→ '+k,v])]))) : '')+
       card('PLATFORMS',rows(d.platforms))+
       card('VERSIONS',rows(d.versions))+
       card('ERRORS',rows(d.errors));

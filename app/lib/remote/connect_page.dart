@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/device_label_io.dart'
     if (dart.library.js_interop) '../core/device_label_web.dart';
 import '../core/live_update.dart';
+import '../core/telemetry.dart';
 import '../core/hard_refresh.dart';
 import '../core/update_check.dart';
 import '../onboarding/cinematic_intro.dart';
@@ -122,6 +123,7 @@ class _ConnectPageState extends State<ConnectPage> {
   Timer? _probeTimer;
 
   bool _rememberPassword = false;
+  bool _pairedViaQr = false; // telemetry: how the first pairing happened
   static const _secure = FlutterSecureStorage();
   String _pwKey(String id) => 'tether.pw.$id';
 
@@ -306,6 +308,7 @@ class _ConnectPageState extends State<ConnectPage> {
         context, MaterialPageRoute(builder: (_) => const QrScanPage()));
     if (payload == null || !mounted) return;
     final id = payload.hostId;
+    _pairedViaQr = true;
     setState(() {
       _hostId.text = id;
       final s = payload.signalingUrl;
@@ -373,6 +376,12 @@ class _ConnectPageState extends State<ConnectPage> {
           // ONCE. The engine notifies many times while connected; pushing
           // again mid-transition replaced (and disposed) the first dashboard.
           navigated = true;
+          {
+            final id = _hostId.text.trim().toUpperCase();
+            if (!_recents.any((r) => r['id'] == id)) {
+              Telemetry.pairingCompleted(_pairedViaQr ? 'qr' : 'manual');
+            }
+          }
           _rememberHost(_hostId.text.trim().toUpperCase(),
               name: engine.hostInfo?['name'] as String?);
           Navigator.pushReplacement(
@@ -384,6 +393,7 @@ class _ConnectPageState extends State<ConnectPage> {
             _busy = false;
             _error = engine.failureReason;
           });
+          Telemetry.errorFromReason(engine.failureReason);
         case RemotePhase.pendingApproval:
           setState(() {}); // show the "check your computer" hint
         default:

@@ -9,6 +9,7 @@
 set -euo pipefail
 
 REL="https://github.com/ggaryaman12/tether-releases/releases/latest/download"
+DL="https://web-logs.vercel.app/dl"   # counts the install anonymously, then redirects to $REL
 OS="$(uname -s)"
 
 say() { printf '\033[1;32m›\033[0m %s\n' "$*"; }
@@ -18,7 +19,7 @@ case "$OS" in
   Darwin)
     say "Downloading Tether for macOS…"
     tmp="$(mktemp -d)"
-    curl -fsSL "$REL/tether-macos.zip" -o "$tmp/tether.zip" || die "download failed"
+    curl -fsSL "$DL/macos.zip?src=installer" -o "$tmp/tether.zip" || die "download failed"
     say "Installing to /Applications…"
     /usr/bin/ditto -x -k "$tmp/tether.zip" "$tmp/out" || die "unzip failed"
     app="$(/usr/bin/find "$tmp/out" -maxdepth 2 -name 'tether.app' -print -quit)"
@@ -39,7 +40,7 @@ case "$OS" in
     say "Downloading Tether for Linux…"
     dest="$HOME/.local/share/tether"
     mkdir -p "$dest" "$HOME/.local/bin"
-    curl -fsSL "$REL/tether-linux.tar.gz" | tar -C "$dest" -xz || die "download/extract failed"
+    curl -fsSL "$DL/linux.tar.gz?src=installer" | tar -C "$dest" -xz || die "download/extract failed"
     bin="$(find "$dest" -maxdepth 2 -type f -name tether -print -quit)"
     [ -n "$bin" ] || die "tether binary not found"
     chmod +x "$bin"

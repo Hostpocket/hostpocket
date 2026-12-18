@@ -46,7 +46,35 @@ export default async function handler(req, res) {
   const firstSeen = {};    // aid -> earliest day  (for retention)
   const seenDays = {};     // aid -> Set of active days
 
+  // Downloads + link clicks tracked by /dl and /go (real people, by source).
+  const TRACK = new Set(['download', 'link_click']);
+  const dl = { files: {}, sources: {}, countries: {}, os: {}, byDay: {}, people: new Set(), bots: 0, clicks: {}, clickSources: {} };
   for (const e of data) {
+    if (!TRACK.has(e.event)) continue;
+    const p = e.props || {};
+    if (p.bot) { dl.bots++; continue; }
+    if (e.event === 'link_click') {
+      dl.clicks[p.file] = (dl.clicks[p.file] ?? 0) + 1;
+      dl.clickSources[p.src] = (dl.clickSources[p.src] ?? 0) + 1;
+      continue;
+    }
+    const day = e.ts.slice(0, 10);
+    dl.people.add(e.aid);
+    dl.files[p.file] = (dl.files[p.file] ?? 0) + 1;
+    dl.sources[p.src] = (dl.sources[p.src] ?? 0) + 1;
+    if (p.country) dl.countries[p.country] = (dl.countries[p.country] ?? 0) + 1;
+    dl.os[e.platform] = (dl.os[e.platform] ?? 0) + 1;
+    dl.byDay[day] = (dl.byDay[day] ?? 0) + 1;
+  }
+  const tracked = {
+    total: Object.values(dl.files).reduce((a, b) => a + b, 0),
+    unique_people: dl.people.size, bots_filtered: dl.bots,
+    files: dl.files, sources: dl.sources, countries: dl.countries, os: dl.os,
+    byDay: dl.byDay, clicks: dl.clicks, clickSources: dl.clickSources,
+  };
+
+  for (const e of data) {
+    if (TRACK.has(e.event) || e.platform === 'probe') continue; // app metrics only
     const day = e.ts.slice(0, 10);
     (byDay[day] ??= new Set()).add(e.aid);
     (seenDays[e.aid] ??= new Set()).add(day);
@@ -141,8 +169,9 @@ export default async function handler(req, res) {
   return res.status(200).json({
     ok: true,
     downloads,
+    tracked,
     days,
-    total_events: data.length,
+    total_events: data.filter((e) => !TRACK.has(e.event) && e.platform !== 'probe').length,
     unique_devices: Object.keys(firstSeen).length,
     dau: setCounts(byDay),
     featureRank,

@@ -20,6 +20,7 @@ class Telemetry {
   static const _aidKey = 'tether.analytics.aid.v1';
   static const _consentKey = 'tether.analytics.consent.v1';
   static const _noticeKey = 'tether.analytics.notice_shown.v1';
+  static const _lastVersionKey = 'tether.analytics.last_version.v1';
 
   static String? _aid;
   static bool _consent = true; // default on; first-run notice explains it
@@ -39,6 +40,13 @@ class Telemetry {
       if (_aid == null) {
         _aid = const Uuid().v4();
         await p.setString(_aidKey, _aid!);
+      }
+      // Version change since last launch = an update was installed (Sparkle,
+      // WinSparkle, APK, or a fresh PWA bundle). Queued; flushed below.
+      final last = p.getString(_lastVersionKey);
+      if (last != version) {
+        await p.setString(_lastVersionKey, version);
+        if (last != null && last.isNotEmpty) updateInstalled(last, version);
       }
     } catch (_) {
       _aid ??= const Uuid().v4();
@@ -123,6 +131,26 @@ class Telemetry {
   static void updateInstalled(String from, String to) =>
       track('update_installed', {'from_version': from, 'to_version': to});
   static void error(String code) => track('error_surfaced', {'code': code});
+
+  /// Maps a free-text failure (which may contain host names or server text)
+  /// to a fixed enum code, so no content ever leaves the device.
+  static void errorFromReason(String? reason) {
+    final r = (reason ?? '').toLowerCase();
+    final code = r.contains('password') || r.contains('auth')
+        ? 'auth_failed'
+        : r.contains('denied') || r.contains('reject') || r.contains('declin')
+            ? 'host_denied'
+            : r.contains('timeout') || r.contains('timed out')
+                ? 'timeout'
+                : r.contains('full')
+                    ? 'room_full'
+                    : r.contains('offline') || r.contains('not online')
+                        ? 'host_offline'
+                        : r.contains('ice') || r.contains('network')
+                            ? 'network'
+                            : 'connect_failed';
+    error(code);
+  }
   static void introCompleted() => track('intro_completed');
   static void introSkipped() => track('intro_skipped');
 
