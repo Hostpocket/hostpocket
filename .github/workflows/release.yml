@@ -71,6 +71,16 @@ jobs:
           "@ | Out-File -Encoding ascii tether.iss
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" tether.iss
           # ISCC writes tether-windows-setup.exe here (OutputDir=.), ready to upload.
+      # Manual / branch runs (workflow_dispatch): keep the built files as run
+      # artifacts so they can be published from a maintainer machine.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: build-${{ github.job }}
+          if-no-files-found: warn
+          path: |
+            tether-windows.zip
+            tether-windows-setup.exe
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -120,6 +130,16 @@ jobs:
         run: |
           APP=app/build/macos/Build/Products/Release/tether.app
           hdiutil create -volname Tether -srcfolder "$APP" -ov -format UDZO tether-macos.dmg
+      # Manual / branch runs (workflow_dispatch): keep the built files as run
+      # artifacts so they can be published from a maintainer machine.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: build-${{ github.job }}
+          if-no-files-found: warn
+          path: |
+            tether-macos.zip
+            tether-macos.dmg
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -179,6 +199,14 @@ jobs:
           flutter build apk --release --target-platform android-arm64 --dart-define=TETHER_SIGNALING=$TETHER_SIGNALING
       - name: Rename artifact
         run: cp app/build/app/outputs/flutter-apk/app-release.apk tether-android.apk
+      # Manual / branch runs (workflow_dispatch): keep the built files as run
+      # artifacts so they can be published from a maintainer machine.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: build-${{ github.job }}
+          if-no-files-found: warn
+          path: tether-android.apk
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -222,6 +250,14 @@ jobs:
           mkdir -p "$BUNDLE/lib"
           cp target/release/libtether_core.so "$BUNDLE/lib/" || true
           tar -C "$BUNDLE" -czf tether-linux.tar.gz .
+      # Manual / branch runs (workflow_dispatch): keep the built files as run
+      # artifacts so they can be published from a maintainer machine.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: build-${{ github.job }}
+          if-no-files-found: warn
+          path: tether-linux.tar.gz
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
