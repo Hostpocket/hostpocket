@@ -36,6 +36,12 @@ class AlertBanner extends StatefulWidget {
 
 class _AlertBannerState extends State<AlertBanner> {
   Timer? _hide;
+  HostAlert? _showing;
+
+  /// Alerts pushed off the screen by a newer one. They come back when it
+  /// leaves: most alerts are raised once, so a replaced one was gone for good.
+  final _waiting = <HostAlert>[];
+  static const _maxWaiting = 3;
 
   @override
   void initState() {
@@ -48,6 +54,8 @@ class _AlertBannerState extends State<AlertBanner> {
     super.didUpdateWidget(old);
     if (identical(old.engine, widget.engine)) return;
     old.engine.alert.removeListener(_onAlert);
+    _waiting.clear();
+    _showing = null;
     widget.engine.alert.addListener(_onAlert);
   }
 
@@ -61,12 +69,33 @@ class _AlertBannerState extends State<AlertBanner> {
   void _onAlert() {
     _hide?.cancel();
     if (!mounted) return;
+    final a = widget.engine.alert.value, was = _showing;
+    _showing = a;
+    if (a == null && _waiting.isNotEmpty) {
+      widget.engine.alert.value = _waiting.removeLast(); // calls back here
+      return;
+    }
+    if (a != null && was != null) _keep(was, unless: a);
     // Screen-reader and switch users need as long as they need.
     if (widget.engine.alert.value != null &&
         !MediaQuery.accessibleNavigationOf(context)) {
       _hide = Timer(AlertBanner.shownFor, _dismiss);
     }
     setState(() {});
+  }
+
+  void _keep(HostAlert old, {required HostAlert unless}) {
+    // A newer reading of the same thing makes the old one stale. Scripts are
+    // each their own message.
+    bool stale(HostAlert w, HostAlert by) => w.kind == by.kind && w.kind != 'script';
+    if (stale(old, unless)) return;
+    _waiting
+      ..removeWhere((w) => stale(w, old) || stale(w, unless))
+      ..add(old);
+    if (_waiting.length > _maxWaiting) {
+      final script = _waiting.indexWhere((w) => w.kind == 'script');
+      _waiting.removeAt(script < 0 ? 0 : script);
+    }
   }
 
   void _dismiss() {
