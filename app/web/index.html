@@ -39,8 +39,18 @@
 <body style="background:#070709;">
   <div id="loading" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#070709;z-index:9999;">
     <div style="color:#62E88B;font-family:-apple-system,system-ui,sans-serif;font-weight:800;letter-spacing:3px;font-size:22px;">HOSTPOCKET</div>
+    <div id="slow" role="status" style="display:none;position:absolute;left:24px;right:24px;bottom:15vh;text-align:center;color:#A6A6AF;font:15px/1.5 -apple-system,system-ui,sans-serif;">
+      Still loading. Your connection may be slow.<br>
+      <button onclick="location.reload()" style="margin-top:14px;min-height:44px;padding:0 22px;border:0;border-radius:12px;background:#F4F3EE;color:#070709;font:600 15px -apple-system,system-ui,sans-serif;">Reload</button>
+    </div>
   </div>
-  <script>window.addEventListener('flutter-first-frame',function(){var l=document.getElementById('loading');if(l)l.remove();});</script>
+  <script>
+    // One stalled download must not leave someone looking at a logo forever.
+    (function(){
+      var t=setTimeout(function(){var s=document.getElementById('slow');if(s)s.style.display='block';},10000);
+      window.addEventListener('flutter-first-frame',function(){clearTimeout(t);var l=document.getElementById('loading');if(l)l.remove();});
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
