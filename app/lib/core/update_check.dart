@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The running app's version. Bump together with pubspec.yaml `version:` —
 /// release tags are `v<this>`.
-const kTetherVersion = '0.24.9';
+const kTetherVersion = '0.25.0';
 
 /// Where updates live.
 const kReleasesPage = 'https://github.com/ggaryaman12/tether-releases/releases/latest';
@@ -23,7 +24,8 @@ Future<String?> checkForUpdate() async {
   // same build again.
   final perPlatform = await _platformLatest();
   if (perPlatform != null) {
-    return _isNewer(perPlatform, kTetherVersion) ? perPlatform : null;
+    if (!_isNewer(perPlatform, kTetherVersion)) return null;
+    return await _snoozed(perPlatform) ? null : perPlatform;
   }
   try {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -36,9 +38,39 @@ Future<String?> checkForUpdate() async {
     client.close();
     final tag = (body['tag_name'] as String? ?? '').replaceFirst('v', '');
     if (tag.isEmpty) return null;
-    return _isNewer(tag, kTetherVersion) ? tag : null;
+    if (!_isNewer(tag, kTetherVersion)) return null;
+    return await _snoozed(tag) ? null : tag;
   } catch (_) {
     return null;
+  }
+}
+
+const _snoozeKey = 'tether.update_snooze.v1';
+const _snoozeFor = Duration(days: 3);
+
+/// Hide the banner for [version] for 3 days — called when the user taps ✕ or
+/// INSTALL. Before this, ✕ only lasted until the next launch, and INSTALL left
+/// the banner up even when the updater had nothing newer to install (e.g. a
+/// release that only shipped for another OS), so it nagged forever.
+Future<void> snoozeUpdate(String version) async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+        _snoozeKey, '$version|${DateTime.now().millisecondsSinceEpoch}');
+  } catch (_) {}
+}
+
+Future<bool> _snoozed(String version) async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_snoozeKey);
+    if (raw == null) return false;
+    final parts = raw.split('|');
+    if (parts.length != 2 || parts[0] != version) return false;
+    final at = DateTime.fromMillisecondsSinceEpoch(int.tryParse(parts[1]) ?? 0);
+    return DateTime.now().difference(at) < _snoozeFor;
+  } catch (_) {
+    return false;
   }
 }
 

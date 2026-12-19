@@ -7,6 +7,8 @@ import '../signaling/signaling_client.dart';
 import 'package:flutter/services.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
+
+import '../core/domain_move.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -96,17 +98,16 @@ class _HostHomePageState extends State<HostHomePage> {
   /// Pairing QR: device ID + signaling server. The master password is NOT in
   /// the QR — anyone who can photograph the screen shouldn't get the secret.
   void _showPairQr() {
-    final payload = Uri(
-      scheme: 'tether',
-      host: 'pair',
-      queryParameters: {
-        'v': '1',
-        'id': engine.identity.deviceId,
-        // Only a custom server goes in the QR; the built-in one is implied.
-        if (engine.signalingUrl.toString() != kDefaultSignalingUrl)
-          's': engine.signalingUrl.toString(),
-      },
-    ).toString();
+    // A plain https link: the phone's own camera opens it straight into the
+    // web app with this computer's ID filled in (no app needed first). The
+    // in-app scanner understands it too (and still the old tether:// form).
+    final payload = Uri.parse(DomainMove.appUrl).replace(queryParameters: {
+      'src': 'qr',
+      'pair': engine.identity.deviceId,
+      // Only a custom server goes in the QR; the built-in one is implied.
+      if (engine.signalingUrl.toString() != kDefaultSignalingUrl)
+        's': engine.signalingUrl.toString(),
+    }).toString();
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -253,10 +254,24 @@ class _HostHomePageState extends State<HostHomePage> {
                 TextButton(
                   // Sparkle: downloads, verifies (EdDSA), swaps the app and
                   // relaunches — no browser, no manual reinstall.
-                  onPressed: LiveUpdate.installDesktop,
+                  onPressed: () {
+                    snoozeUpdate(_updateVersion!);
+                    setState(() => _updateVersion = null);
+                    LiveUpdate.installDesktop();
+                  },
                   child: const Text('INSTALL UPDATE',
                       style: TextStyle(
                           color: T.signal, letterSpacing: 1, fontSize: 12)),
+                ),
+                IconButton(
+                  tooltip: 'Not now',
+                  iconSize: 15,
+                  color: T.inkFaint,
+                  onPressed: () {
+                    snoozeUpdate(_updateVersion!);
+                    setState(() => _updateVersion = null);
+                  },
+                  icon: const Icon(Icons.close_rounded),
                 ),
               ]),
             ),

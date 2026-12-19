@@ -8,14 +8,14 @@ peer-to-peer, end-to-end encrypted, no account, no App Store.
 > phone-as-dock app launcher and a server manager built in.
 
 <p align="center">
-  <a href="https://hostpocket.vercel.app/#watch"><img src="docs/media/hero.gif" alt="Hostpocket teaser" width="720"></a>
+  <a href="https://hostpocket.vercel.app/?src=github#watch"><img src="docs/media/hero.gif" alt="Hostpocket teaser" width="720"></a>
 </p>
 
 <p align="center">
-  <b>▶ <a href="https://hostpocket.vercel.app/#watch">Watch the 90-second launch film</a></b>
+  <b>▶ <a href="https://hostpocket.vercel.app/?src=github#watch">Watch the 90-second launch film</a></b>
   · <a href="https://github.com/ggaryaman12/tether/releases/download/media-launch/Hostpocket_launch_16x9.mp4">download MP4</a>
   · <a href="https://github.com/ggaryaman12/tether/releases/tag/media-launch">all cuts</a>
-  · <a href="https://hostpocket.vercel.app">website</a>
+  · <a href="https://hostpocket.vercel.app/?src=github">website</a>
 </p>
 
 ## What it does
@@ -78,7 +78,7 @@ and control the screen, and both stay on your machine:
 
 ### Phone / iPad
 
-Open **https://hostpocket-app.vercel.app** in Safari or Chrome and
+Open **[hostpocket-app.vercel.app](https://hostpocket-app.vercel.app/?src=github)** in Safari or Chrome and
 choose *Share → Add to Home Screen*. That's the whole install, no App
 Store. Android can also use the [APK](https://hostpocket-stats.vercel.app/dl/android.apk?src=github).
 

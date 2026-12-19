@@ -53,6 +53,7 @@ case "$OS" in
     ping ok
     say "Done. Hostpocket updates itself automatically from now on."
     say "Reopen it anytime: Spotlight (⌘ Space) → type \"tether\", or run: open -a tether"
+    say "On your phone: scan the QR in the app, or open https://hostpocket-app.vercel.app/?src=installer"
     ;;
   Linux)
     say "Downloading Tether for Linux…"
@@ -68,6 +69,7 @@ case "$OS" in
     ln -sf "$bin" "$HOME/.local/bin/tether"
     ping ok
     say "Installed. Ensure ~/.local/bin is on your PATH, then run: tether"
+    say "Control other computers from any browser: https://hostpocket-app.vercel.app/?src=installer"
     ;;
   *)
     STAGE=unsupported_os

@@ -133,6 +133,7 @@ class Telemetry {
   static void appOpen() => track('app_open', {
         ...webContext(),
         if (DomainMove.launchSrc != null) 'src': DomainMove.launchSrc!,
+        if (DomainMove.launchVia != null) 'via': DomainMove.launchVia!,
         if (DomainMove.onLegacyDomain) 'legacy_domain': true,
       });
   static void appBackground() => track('app_background');
@@ -181,6 +182,35 @@ class Telemetry {
                             : 'connect_failed';
     error(code);
   }
+  static final _crashSeen = <String>{};
+
+  /// Uncaught errors (Flutter framework + async). Privacy: only the error
+  /// TYPE and the first frame inside our own code (file:line) — never the
+  /// message, which can contain on-screen text, paths or hostnames. Deduped
+  /// and capped at 5 per launch so a crash loop can't flood the ingest.
+  static void crash(String where, Object error, StackTrace? stack) {
+    try {
+      final type = error.runtimeType.toString();
+      String frame = '';
+      for (final line in (stack?.toString() ?? '').split('\n')) {
+        final m = RegExp(r'package:tether/([^\s)]+)').firstMatch(line);
+        if (m != null) {
+          frame = m.group(1)!;
+          break;
+        }
+      }
+      final key = '$type|$frame';
+      if (_crashSeen.length >= 5 || !_crashSeen.add(key)) return;
+      track('error_surfaced', {
+        'code': 'crash',
+        'where': where,
+        'type': type.length > 48 ? type.substring(0, 48) : type,
+        if (frame.isNotEmpty)
+          'frame': frame.length > 80 ? frame.substring(frame.length - 80) : frame,
+      });
+    } catch (_) {}
+  }
+
   static void introStarted() => track('intro_started');
   static void introCompleted() => track('intro_completed');
   /// `scene` = how far they got before skipping (0-based).

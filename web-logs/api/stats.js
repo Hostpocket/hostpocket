@@ -15,7 +15,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const FILE_EVENTS = new Set(['download', 'link_click']);
 const LANDING_EVENTS = new Set(['page_view', 'section_view', 'cta_click']);
-const NOT_APP = new Set([...FILE_EVENTS, ...LANDING_EVENTS, 'install']);
+const NOT_APP = new Set([...FILE_EVENTS, ...LANDING_EVENTS, 'install', 'feedback']);
 
 const inc = (o, k, n = 1) => { if (k == null || k === '') k = '(none)'; o[k] = (o[k] ?? 0) + n; };
 const add = (o, k, v) => (o[k] ??= new Set()).add(v);
@@ -83,6 +83,11 @@ export default async function handler(req, res) {
   const firstSeen = {}, seenDays = {};
   const move = { shown: new Set(), tap: new Set() };
   const updates = {};
+  const feedback = [];                 // newest last (data is ascending)
+  const moods = {};
+  const lastVer = {};                  // aid -> { platform, v } (latest seen)
+  const errByVer = {};                 // version -> { code -> n }
+  const crashes = {};                  // "type @ frame (vX)" -> n
 
   for (const e of data) {
     const p = e.props;
@@ -99,6 +104,12 @@ export default async function handler(req, res) {
       if (p.via) inc(dl.via, p.via);
       if (p.country) inc(dl.countries, p.country);
       inc(dl.byDay, day);
+      continue;
+    }
+
+    if (e.event === 'feedback') {
+      feedback.push({ ts: e.ts, mood: p.mood ?? null, text: p.text ?? '', v: e.app_version, platform: e.platform, country: p.country ?? null });
+      inc(moods, p.mood ?? '(note only)');
       continue;
     }
 
@@ -134,7 +145,10 @@ export default async function handler(req, res) {
     add(seenDays, e.aid, day);
     if (!firstSeen[e.aid] || day < firstSeen[e.aid]) firstSeen[e.aid] = day;
     if (e.platform) add(platforms, e.platform, e.aid);
-    if (e.app_version) add(versions, e.app_version, e.aid);
+    if (e.app_version) {
+      add(versions, e.app_version, e.aid);
+      lastVer[e.aid] = { platform: e.platform, v: e.app_version };
+    }
 
     switch (e.event) {
       case 'app_open':
@@ -182,7 +196,13 @@ export default async function handler(req, res) {
         if (p.feature === 'intro' && p.action === 'tap_begin') { intro.tapBegin.add(e.aid); break; }
         if (p.feature && p.action) inc(actions, `${p.feature}.${p.action}`);
         break;
-      case 'error_surfaced': if (p.code) inc(errors, p.code); break;
+      case 'error_surfaced':
+        if (p.code) {
+          inc(errors, p.code);
+          inc((errByVer[e.app_version || '?'] ??= {}), p.code);
+          if (p.code === 'crash') inc(crashes, `${p.type ?? '?'} @ ${p.frame || '?'} (${p.where ?? ''} v${e.app_version})`);
+        }
+        break;
       case 'update_installed': inc(updates, `${p.from_version} → ${p.to_version}`); break;
     }
   }
@@ -228,6 +248,36 @@ export default async function handler(req, res) {
       cohort++;
       if (seenDays[aid].size > 1) returned++;
     }
+  }
+
+  // ---- D1 / D7 cohorts: of devices first seen on day X, how many were
+  // active again exactly the next day (D1) / any day within days 1–7 (D7).
+  const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  const cohortsMap = {};
+  for (const aid in firstSeen) {
+    const d0 = firstSeen[aid];
+    const c = (cohortsMap[d0] ??= { day: d0, new: 0, d1: 0, d7: 0, d1_ready: addDays(d0, 1) < today, d7_ready: addDays(d0, 7) < today });
+    c.new++;
+    const ds = seenDays[aid];
+    if (ds.has(addDays(d0, 1))) c.d1++;
+    for (let i = 1; i <= 7; i++) if (ds.has(addDays(d0, i))) { c.d7++; break; }
+  }
+  const cohorts = Object.values(cohortsMap).sort((a, b) => (a.day < b.day ? 1 : -1));
+
+  // ---- update adoption: each device's latest version vs current release ----
+  let current = {};
+  try {
+    const r = await fetch('https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json', { cache: 'no-store' });
+    if (r.ok) current = await r.json();
+  } catch (_) {}
+  const platKey = (pl) => ({ web: 'web', macOS: 'macos', windows: 'windows', android: 'android', linux: 'linux' }[pl] ?? pl);
+  const adoption = {};
+  for (const { platform, v } of Object.values(lastVer)) {
+    const k = platKey(platform);
+    const a = (adoption[k] ??= { current: current[k] ?? null, on_current: 0, outdated: 0, versions: {} });
+    inc(a.versions, v);
+    if (a.current && v === a.current) a.on_current++; else a.outdated++;
   }
 
   const featureRank = Object.entries(featUsers)
@@ -323,6 +373,11 @@ export default async function handler(req, res) {
     durations,
     sessions: { count: mins.length, median_min: median },
     errors,
+    errors_by_version: errByVer,
+    crashes,
+    adoption,
+    cohorts,
+    feedback: { moods, latest: feedback.slice(-30).reverse() },
     funnel,
     intro: {
       started: intro.started.size, completed: intro.completed.size, skipped: intro.skipped.size,

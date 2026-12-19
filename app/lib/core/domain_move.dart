@@ -18,6 +18,12 @@ class DomainMove {
   /// before the address bar is cleaned. Null when opened plainly.
   static String? launchSrc;
 
+  /// First-touch source carried from the landing page (`via=instagram`).
+  static String? launchVia;
+
+  /// Computer ID from a pairing-QR link (`?pair=THR-…`), if opened via one.
+  static String? launchPair;
+
   /// `?team=1` / `?team=0` (mark/unmark this browser as a team device).
   static String? launchTeam;
 
@@ -44,6 +50,24 @@ class DomainMove {
     launchTeam = base.queryParameters['team'];
     final frag = base.fragment;
     var consumed = launchSrc != null || base.queryParameters.containsKey('team');
+    if (base.queryParameters.containsKey('via')) {
+      final v = base.queryParameters['via']!;
+      launchVia = v.length > 24 ? v.substring(0, 24) : v;
+    }
+    final pair = base.queryParameters['pair']?.trim().toUpperCase();
+    if (pair != null && RegExp(r'^[A-Z0-9-]{4,24}$').hasMatch(pair)) {
+      launchPair = pair;
+      consumed = true;
+      try {
+        final p = await SharedPreferences.getInstance()
+            .timeout(const Duration(seconds: 3));
+        // Prefill the connect page. A custom relay (`s`) is deliberately NOT
+        // taken from a link — only from an in-app QR scan.
+        await p.setString('tether.last_host', pair);
+        // They're mid-task (pairing): go straight to connect, no intro.
+        await p.setBool('tether.onboarded.v2', true);
+      } catch (_) {}
+    }
     if (frag.startsWith('import=')) {
       consumed = true;
       try {

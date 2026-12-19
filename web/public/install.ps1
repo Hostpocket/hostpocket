@@ -61,3 +61,4 @@ Start-Process $exe.FullName
 Ping 'ok'
 Write-Host "> Done. Hostpocket updates itself automatically from now on." -ForegroundColor Green
 Write-Host "> Reopen it anytime from the Start Menu or the 'Tether' desktop shortcut." -ForegroundColor Green
+Write-Host "> On your phone: scan the QR in the app, or open https://hostpocket-app.vercel.app/?src=installer" -ForegroundColor Green

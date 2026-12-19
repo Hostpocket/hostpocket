@@ -7,13 +7,38 @@ import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const REL = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download/';
+const FILES = {
+  'macos.zip': ['macos', 'tether-macos.zip'],
+  'macos.dmg': ['macos', 'tether-macos.dmg'],
+  'windows.zip': ['windows', 'tether-windows.zip'],
+  'windows-setup.exe': ['windows', 'tether-windows-setup.exe'],
+  'android.apk': ['android', 'tether-android.apk'],
+  'linux.tar.gz': ['linux', 'tether-linux.tar.gz'],
+};
+// Platforms ship on different versions (Mac is built locally, Windows/Linux/
+// Android wait for CI), so "latest release" is wrong for some of them. Send
+// each file to the release of ITS platform's current version (versions.json),
+// falling back to latest if the manifest can't be read.
+// Last-known-good fallback if GitHub's raw CDN is unreachable on a cold start.
+// Keep in step with tether-releases/versions.json when releasing.
+const FALLBACK = { macos: '0.24.5', windows: '0.23.3', android: '0.23.3', linux: '0.23.3' };
+let manifest = null, manifestAt = 0;
+async function fileUrl(f) {
+  const [plat, asset] = FILES[f];
+  if (!manifest || Date.now() - manifestAt > 5 * 60e3) {
+    for (let i = 0; i < 2 && (!manifest || Date.now() - manifestAt > 5 * 60e3); i++) {
+      try {
+        const r = await fetch('https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json',
+          { cache: 'no-store', signal: AbortSignal.timeout(1500) });
+        if (r.ok) { manifest = await r.json(); manifestAt = Date.now(); }
+      } catch (_) {}
+    }
+  }
+  const v = manifest?.[plat] ?? FALLBACK[plat];
+  return v ? `https://github.com/ggaryaman12/tether-releases/releases/download/v${v}/${asset}` : REL + asset;
+}
 const TARGETS = {
-  'macos.zip': REL + 'tether-macos.zip',
-  'macos.dmg': REL + 'tether-macos.dmg',
-  'windows.zip': REL + 'tether-windows.zip',
-  'windows-setup.exe': REL + 'tether-windows-setup.exe',
-  'android.apk': REL + 'tether-android.apk',
-  'linux.tar.gz': REL + 'tether-linux.tar.gz',
+  ...Object.fromEntries(Object.keys(FILES).map((f) => [f, 'file'])),
   // link clicks (not files): bio link, web app, GitHub
   'site': 'https://hostpocket.vercel.app/',
   'webapp': 'https://hostpocket-app.vercel.app/',
@@ -111,6 +136,6 @@ export default async function handler(req, res) {
   }
   res.setHeader('Cache-Control', 'no-store');
   if (step) return res.status(204).end();
-  res.writeHead(302, { Location: target });
+  res.writeHead(302, { Location: FILES[f] ? await fileUrl(f) : target });
   res.end();
 }

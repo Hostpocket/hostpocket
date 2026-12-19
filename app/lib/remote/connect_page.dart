@@ -15,6 +15,8 @@ import '../core/device_label_io.dart'
     if (dart.library.js_interop) '../core/device_label_web.dart';
 import '../core/live_update.dart';
 import '../core/domain_move.dart';
+import '../core/platform_bits.dart' show shareText;
+import 'feedback_sheet.dart';
 import '../core/telemetry.dart';
 import '../core/hard_refresh.dart';
 import '../core/update_check.dart';
@@ -78,6 +80,9 @@ class _ConnectPageState extends State<ConnectPage> {
     final isAndroid =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     if (!isAndroid) {
+      final v = _updateVersion;
+      if (v != null) unawaited(snoozeUpdate(v));
+      setState(() => _updateVersion = null);
       await launchUrl(Uri.parse(kReleasesPage),
           mode: LaunchMode.externalApplication);
       return;
@@ -124,7 +129,9 @@ class _ConnectPageState extends State<ConnectPage> {
   Timer? _probeTimer;
 
   bool _rememberPassword = false;
-  bool _pairedViaQr = false; // telemetry: how the first pairing happened
+  // telemetry: how the first pairing happened. A phone that arrived via the
+  // computer's QR link (?pair=) counts as QR too.
+  bool _pairedViaQr = DomainMove.launchPair != null;
   static const _secure = FlutterSecureStorage();
   String _pwKey(String id) => 'tether.pw.$id';
 
@@ -411,6 +418,32 @@ class _ConnectPageState extends State<ConnectPage> {
     await engine.connect(_password.text);
   }
 
+  Widget _miniAction(IconData icon, String label, VoidCallback onTap) =>
+      TextButton.icon(
+        style: TextButton.styleFrom(
+            padding: EdgeInsets.zero, foregroundColor: T.inkFaint),
+        icon: Icon(icon, size: 15),
+        label: Text(label,
+            style: T.label.copyWith(fontSize: 9.5, color: T.inkFaint)),
+        onPressed: onTap,
+      );
+
+  /// Word of mouth, measurable: the shared link carries ?src=share.
+  Future<void> _shareApp() async {
+    const url = 'https://hostpocket.vercel.app/?src=share';
+    const text = 'Hostpocket — control your computer from your phone. '
+        'Free, private, open source: $url';
+    final messenger = ScaffoldMessenger.of(context);
+    final shared = await shareText('Hostpocket', text, url);
+    Telemetry.featureAction('share', shared ? 'sheet' : 'copy');
+    if (!shared) {
+      await Clipboard.setData(const ClipboardData(text: text));
+      messenger.showSnackBar(const SnackBar(
+          duration: Duration(seconds: 3),
+          content: Text('Link copied — send it to a friend')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pending = _engine?.phase == RemotePhase.pendingApproval;
@@ -445,26 +478,17 @@ class _ConnectPageState extends State<ConnectPage> {
                 Text('Direct, end-to-end encrypted. No cloud in the middle.',
                     style: T.body),
                 const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        foregroundColor: T.inkFaint),
-                    icon: const Icon(Icons.play_circle_outline_rounded,
-                        size: 15),
-                    label: Text('REPLAY INTRO',
-                        style:
-                            T.label.copyWith(fontSize: 9.5, color: T.inkFaint)),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        fullscreenDialog: true,
-                        builder: (ctx) => CinematicIntro(
-                            onDone: () => Navigator.of(ctx).pop()),
-                      ),
-                    ),
-                  ),
-                ),
+                Wrap(spacing: 16, children: [
+                  _miniAction(Icons.play_circle_outline_rounded, 'REPLAY INTRO',
+                      () => Navigator.of(context).push(MaterialPageRoute(
+                            fullscreenDialog: true,
+                            builder: (ctx) => CinematicIntro(
+                                onDone: () => Navigator.of(ctx).pop()),
+                          ))),
+                  _miniAction(Icons.chat_bubble_outline_rounded, 'FEEDBACK',
+                      () => showFeedbackSheet(context)),
+                  _miniAction(Icons.ios_share_rounded, 'SHARE', _shareApp),
+                ]),
                 if (_updateVersion != null) ...[
                   const SizedBox(height: 14),
                   InkWell(

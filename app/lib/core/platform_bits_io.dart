@@ -22,3 +22,6 @@ Map<String, Object> webContext() => const {};
 String currentHost() => '';
 void clearUrlFragmentAndQuery() {}
 void goTo(String url) {}
+
+/// Native: no share sheet wired here; caller copies to the clipboard.
+Future<bool> shareText(String title, String text, String url) async => false;

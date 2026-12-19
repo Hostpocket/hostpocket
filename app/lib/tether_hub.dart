@@ -156,14 +156,21 @@ class _UpdateBannerState extends State<_UpdateBanner> {
           ),
           if (LiveUpdate.canSelfUpdate)
             TextButton(
-              onPressed: LiveUpdate.installDesktop,
+              onPressed: () {
+                snoozeUpdate(_version!);
+                setState(() => _dismissed = true);
+                LiveUpdate.installDesktop();
+              },
               child: Text('INSTALL',
                   style: T.label.copyWith(color: T.signal, fontSize: 11)),
             ),
           IconButton(
             iconSize: 15,
             color: T.inkFaint,
-            onPressed: () => setState(() => _dismissed = true),
+            onPressed: () {
+              snoozeUpdate(_version!);
+              setState(() => _dismissed = true);
+            },
             icon: const Icon(Icons.close_rounded),
           ),
         ]),

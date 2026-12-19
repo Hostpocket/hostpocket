@@ -156,6 +156,11 @@ function loadStats(){
       card('RETURN RATE',`<div class="big">${ret.rate_pct}%</div><div class="sub2">${ret.returned}/${ret.cohort} came back after day 1</div>`)+
       card('INSTALL SUCCESS',`<div class="big">${I.success_pct}%</div><div class="sub2">${I.succeeded}/${I.started} terminal installs finished · ${I.failed} failed</div>`)+
       card('ACTIVATION FUNNEL — app devices',funnelBars(d.funnel),true)+
+      card('FEEDBACK (in-app, anonymous)',rows(d.feedback.moods)+(d.feedback.latest.length?d.feedback.latest.map(f=>`<div class="row" style="display:block"><span class="sub2">${esc(f.ts.slice(0,16).replace('T',' '))} · ${esc(f.mood||'note')} · ${esc(f.platform)} v${esc(f.v)}${f.country?' · '+esc(f.country):''}</span><div>${esc(f.text||'—')}</div></div>`).join(''):''),true)+
+      card('RETURN COHORTS — D1 / D7 (by first-seen day)',d.cohorts.length?'<div class="row"><span><b>first seen</b></span><b>new · D1 · D7</b></div>'+d.cohorts.map(c=>`<div class="row"><span>${esc(c.day)}</span><b>${c.new} · ${c.d1_ready?Math.round(c.d1/c.new*100)+'%':'…'} · ${c.d7_ready?Math.round(c.d7/c.new*100)+'%':(c.d7?c.d7+' so far':'…')}</b></div>`).join(''):'<div class="sub">no data yet</div>',true)+
+      card('UPDATE ADOPTION (latest version per device)',Object.keys(d.adoption).length?Object.entries(d.adoption).map(([k,a])=>`<div class="row"><span>${esc(k)} · current ${esc(a.current??'?')}</span><b>${a.on_current} current · ${a.outdated} outdated</b></div><div class="sub2" style="margin:-2px 0 8px">${Object.entries(a.versions).sort((x,y)=>y[1]-x[1]).map(([v,n])=>esc(v)+' ×'+n).join(' · ')}</div>`).join(''):'<div class="sub">no data yet</div>',true)+
+      card('CRASHES (type @ our file:line)',rows(d.crashes),true)+
+      card('ERRORS BY VERSION',Object.keys(d.errors_by_version).length?Object.entries(d.errors_by_version).map(([v,o])=>`<div class="row"><span>v${esc(v)}</span><b>${Object.entries(o).map(([c,n])=>esc(c)+' '+n).join(' · ')}</b></div>`).join(''):'<div class="sub">no errors reported</div>')+
       card('LANDING FUNNEL — hostpocket.vercel.app',funnelBars(L.funnel,true),true)+
       card('WHERE VISITORS COME FROM',rows(L.by_source))+
       card('LANDING · DEVICE',rows({...Object.fromEntries(Object.entries(L.by_os).map(([k,v])=>[k,v])),...Object.fromEntries(Object.entries(L.by_device).map(([k,v])=>['('+k+')',v]))}))+

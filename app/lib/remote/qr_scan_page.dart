@@ -11,10 +11,20 @@ class PairPayload {
   final String? signalingUrl;
 
   /// Accepts `tether://pair?v=1&id=THR-XXXX-XXXX&s=<url-encoded ws url>`.
-  /// Also tolerates a bare device ID (someone QR-encoding just the ID).
+  /// Also accepts the web link form the host shows since 0.24.9,
+  /// `https://hostpocket-app.vercel.app/?src=qr&pair=THR-…` (a phone camera
+  /// opens it straight into the web app), and a bare device ID.
   static PairPayload? parse(String raw) {
     final text = raw.trim();
     final uri = Uri.tryParse(text);
+    if (uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        (uri.queryParameters['pair'] ?? '').isNotEmpty) {
+      return PairPayload(
+        hostId: uri.queryParameters['pair']!.toUpperCase(),
+        signalingUrl: uri.queryParameters['s'],
+      );
+    }
     if (uri != null && uri.scheme == 'tether' && uri.host == 'pair') {
       final id = uri.queryParameters['id'];
       if (id == null || id.isEmpty) return null;

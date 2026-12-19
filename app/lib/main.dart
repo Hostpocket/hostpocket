@@ -55,6 +55,17 @@ bool get isDesktop =>
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Crash reporting (anonymous: error type + our own file:line only). Keeps
+  // Flutter's default reporting too.
+  final defaultOnError = FlutterError.onError;
+  FlutterError.onError = (d) {
+    defaultOnError?.call(d);
+    Telemetry.crash('flutter', d.exception, d.stack);
+  };
+  PlatformDispatcher.instance.onError = (e, st) {
+    Telemetry.crash('async', e, st);
+    return false; // not handled here: default logging still runs
+  };
   // window_manager powers the onboarding's Perplexity-style overlay mode
   // (compact always-on-top card while granting permissions). Desktop only.
   await host.initWindowManager();

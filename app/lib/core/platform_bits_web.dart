@@ -43,3 +43,17 @@ void clearUrlFragmentAndQuery() {
 }
 
 void goTo(String url) => web.window.location.href = url;
+
+/// Web Share API (phones): opens the system share sheet. False when the
+/// browser has none (most desktops) or the user cancels.
+Future<bool> shareText(String title, String text, String url) async {
+  try {
+    final nav = web.window.navigator;
+    final data = web.ShareData(title: title, text: text, url: url);
+    if (!nav.canShare(data)) return false;
+    await nav.share(data).toDart;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
