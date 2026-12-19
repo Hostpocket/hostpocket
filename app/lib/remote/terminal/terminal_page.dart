@@ -109,9 +109,12 @@ class _TerminalPageState extends State<TerminalPage> {
     void send(Map<String, dynamic> m) =>
         widget.engine.peer?.send(Channels.terminal, m);
     terminal.onOutput = (data) {
-      // Ctrl armed on the key bar applies to the next typed letter.
+      // Ctrl armed on the key bar applies to the next thing typed, letter or
+      // not. Replies the terminal sends by itself (ESC…) don't use it up.
       final code = _ctrl ? controlCode(data) : null;
-      if (code != null && mounted) setState(() => _ctrl = false);
+      if (_ctrl && !data.startsWith('\x1b') && mounted) {
+        setState(() => _ctrl = false);
+      }
       // A phone keyboard's return key arrives as a line feed (Ctrl J), which
       // agents read as "new line", not "send".
       if (_touch &&
@@ -504,5 +507,8 @@ class _TerminalPageState extends State<TerminalPage> {
     }
   }
 
-  void _raw(List<int> bytes) => _sendBytes?.call(bytes);
+  void _raw(List<int> bytes) {
+    if (_ctrl) setState(() => _ctrl = false);
+    _sendBytes?.call(bytes);
+  }
 }
