@@ -111,6 +111,37 @@ void main() {
     });
   });
 
+  testWidgets('"Check the server address" shows the field to check', (t) async {
+    // A bad address saved by an older version: the field starts folded away.
+    await run(t, server: 'relay.example', () async {
+      await fill(t, 'THR-AAAA-1111', 'pw');
+      await t.tap(find.text('CONNECT'));
+      await settle(t);
+      expect(find.textContaining('Check the server address'), findsOneWidget);
+      expect(field('Signaling server'), findsOneWidget);
+    });
+  });
+
+  testWidgets('going back to the first custom server is remembered too',
+      (t) async {
+    const a = 'wss://a.invalid/ws', b = 'wss://b.invalid/ws';
+    SharedPreferences.setMockInitialValues({'tether.signaling_url': a});
+    await run(t, server: a, () async {
+      await t.tap(find.text('SERVER SETTINGS'));
+      await t.pump();
+      for (final s in [b, a]) {
+        await t.enterText(field('Signaling server'), s);
+        await fill(t, 'THR-AAAA-1111', 'pw');
+        await t.tap(find.text('CONNECT'));
+        await settle(t);
+        RemoteEngine.active.value!.debugSetPhase(RemotePhase.offline);
+        await settle(t);
+      }
+      final p = await SharedPreferences.getInstance();
+      expect(p.getString('tether.signaling_url'), a);
+    });
+  });
+
   testWidgets('offline computer: plain words, then a retry works', (t) async {
     await run(t, () async {
       await fill(t, 'THR-AAAA-1111', 'pw');

@@ -399,7 +399,6 @@ class _ConnectPageState extends State<ConnectPage> {
           ? widget.signalingUrl
           : Uri.parse(kDefaultSignalingUrl);
     }
-    if (raw == widget.signalingUrl.toString()) return widget.signalingUrl;
     final uri = parseRelay(raw);
     if (uri == null) throw const FormatException('relay'); // don't save it
     await prefs.setString('tether.signaling_url', raw);
@@ -427,6 +426,7 @@ class _ConnectPageState extends State<ConnectPage> {
       if (mounted) {
         setState(() {
           _busy = false;
+          _showServer = true; // it may still be folded away
           _error = 'Check the server address. It should look like '
               'wss://example.com/ws.';
         });
