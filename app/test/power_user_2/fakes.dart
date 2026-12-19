@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart'
     show RTCDataChannel, RTCPeerConnectionState;
@@ -104,6 +106,15 @@ class FakeEngine extends RemoteEngine {
 
 PickedFile fakeFile(String name, Uint8List b) =>
     PickedFile(name, b.length, (s, e) async => Uint8List.sublistView(b, s, e));
+
+/// Real letter widths; the default test font draws every letter as a square.
+Future<void> loadRoboto() async {
+  final f = File('${Platform.environment['FLUTTER_ROOT']}'
+      '/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf');
+  await (FontLoader('Roboto')
+        ..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync()))))
+      .load();
+}
 
 void phone(WidgetTester t, [Size size = const Size(390, 844)]) {
   t.view.physicalSize = size;

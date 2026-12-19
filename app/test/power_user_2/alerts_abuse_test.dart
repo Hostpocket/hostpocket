@@ -21,17 +21,7 @@ const built = HostAlert('script', 'Build done', 'From Studio');
 void main() {
   late GlobalKey<NavigatorState> nav;
   late FakeEngine e;
-  setUpAll(() async {
-    // Real letter widths: the test font's squares would exaggerate.
-    final f = File('${Platform.environment['FLUTTER_ROOT']}'
-        '/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf');
-    for (final family in ['Roboto', 'FlutterTest']) {
-      await (FontLoader(family)
-            ..addFont(
-                Future.value(ByteData.sublistView(f.readAsBytesSync()))))
-          .load();
-    }
-  });
+  setUpAll(loadRoboto);
   setUp(() {
     nav = GlobalKey();
     e = FakeEngine();

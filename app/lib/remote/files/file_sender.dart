@@ -22,6 +22,9 @@ class FileSend extends ChangeNotifier {
   SendState state = SendState.sending;
   String? path;
   String? error;
+
+  /// False when the file itself is the problem.
+  bool get canRetry => file.size > 0 && file.size <= FileMsg.maxBytes;
   double get progress => file.size == 0 ? 0 : _acked / file.size;
 
   final String _id =
