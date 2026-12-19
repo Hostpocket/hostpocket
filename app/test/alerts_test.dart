@@ -15,12 +15,27 @@ void main() {
        'battery': battery, 'charging': charging, 'thermal': thermal,
        'pressure': pressure};
 
-  test('a single CPU spike does not alert; two samples in a row do', () {
+  test('CPU alerts after about a minute above the limit, by the clock', () {
+    final a = fresh();
+    HostAlert? at(int seconds, int cpu) {
+      now = now.add(Duration(seconds: seconds));
+      return a.check(v(cpu: cpu));
+    }
+
+    expect(at(0, 97), isNull);
+    expect(at(1, 97), isNull, reason: 'extra samples a second apart');
+    expect(at(1, 97), isNull);
+    expect(at(30, 30), isNull); // streak broken
+    expect(at(30, 95), isNull);
+    expect(at(30, 96), isNull);
+    expect(at(30, 96)?.kind, 'cpu');
+  });
+
+  test('two high readings with a lost connection between are not a streak', () {
     final a = fresh();
     expect(a.check(v(cpu: 97)), isNull);
-    expect(a.check(v(cpu: 30)), isNull); // streak broken
-    expect(a.check(v(cpu: 95)), isNull);
-    expect(a.check(v(cpu: 96))?.kind, 'cpu');
+    now = now.add(const Duration(minutes: 20));
+    expect(a.check(v(cpu: 97)), isNull);
   });
 
   test('RAM above threshold alerts once per cooldown', () {

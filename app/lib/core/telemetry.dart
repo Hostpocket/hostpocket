@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -73,6 +74,13 @@ class Telemetry {
         _post(e);
       }
     }
+  }
+
+  /// A coin flip that always lands the same way on this device (A/B tests).
+  static bool get coin {
+    final id = _aid;
+    if (id == null || id.isEmpty) return Random().nextBool();
+    return id.codeUnitAt(id.length - 1).isEven;
   }
 
   /// Consent controls. UI (settings toggle) calls setConsent.

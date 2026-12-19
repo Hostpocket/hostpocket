@@ -93,10 +93,10 @@ class FileReceiver {
           await f.out.writeFrom(bytes);
           f.got += bytes.length;
           if (f.got < f.size) return reply(FileMsg.ack(id, f.got));
-          _open.remove(id);
           await f.out.close();
-          await f.part.rename(f.target);
-          reply(FileMsg.done(id, f.target));
+          final saved = await _commit(f);
+          _open.remove(id);
+          reply(FileMsg.done(id, saved));
         } catch (_) {
           await _discard(id);
           reply(FileMsg.error(id, 'Your computer couldn\'t save the file. '
@@ -121,6 +121,33 @@ class FileReceiver {
         return p;
       }
     }
+  }
+
+  /// Give the finished file its name. Something else may have taken it during
+  /// a slow upload, so the name is claimed first (exclusive create is the one
+  /// step the system makes safe) and only our own claim is replaced.
+  Future<String> _commit(_Incoming f) async {
+    var path = f.target;
+    for (var tries = 0; tries < 50; tries++) {
+      try {
+        await File(path).create(exclusive: true);
+      } on FileSystemException {
+        if (await FileSystemEntity.type(path) ==
+            FileSystemEntityType.notFound) {
+          rethrow; // disk full, folder gone…
+        }
+        path = await _free(f.target.split(Platform.pathSeparator).last);
+        continue;
+      }
+      try {
+        await f.part.rename(path);
+        return path;
+      } catch (_) {
+        await File(path).delete();
+        rethrow;
+      }
+    }
+    throw const FileSystemException('no free name');
   }
 
   Future<void> _discard(String id) async {

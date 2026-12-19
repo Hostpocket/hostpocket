@@ -39,6 +39,8 @@ class DomainMove {
     'tether.analytics.team.v1',
   ];
   static const _consentKey = 'tether.analytics.consent.v1';
+  static const _noticeKey = 'tether.analytics.notice_shown.v1';
+  static const _maxImport = 24000; // 8 computers fit many times over
 
   /// Call once at startup, BEFORE Telemetry.init and before any page reads
   /// prefs. Imports a `#import=` payload and captures `?src=`.
@@ -73,6 +75,7 @@ class DomainMove {
     if (frag.startsWith('import=')) {
       consumed = true;
       try {
+        if (frag.length > _maxImport) throw const FormatException('too big');
         final raw = utf8.decode(base64Url.decode(base64Url.normalize(frag.substring(7))));
         final data = (jsonDecode(raw) as Map).cast<String, dynamic>();
         final p = await SharedPreferences.getInstance()
@@ -95,10 +98,13 @@ class DomainMove {
         }
         // Someone who turned analytics OFF stays off after moving (review #5).
         if (data[_consentKey] == 'false') p.setBool(_consentKey, false);
-        // They've been through onboarding on the old address already.
-        p.setBool('tether.onboarded.v2', true);
-        // They saw the analytics notice on the old address.
-        p.setBool('tether.analytics.notice_shown.v1', true);
+        // Only someone who really used the old address has been through
+        // onboarding and seen the analytics notice there. An arbitrary link
+        // must not hide the notice from a first-time visitor.
+        if (p.getString('tether.recent_hosts') != null) {
+          p.setBool('tether.onboarded.v2', true);
+        }
+        if (data[_noticeKey] == 'true') p.setBool(_noticeKey, true);
       } catch (_) {/* bad payload: start fresh, never crash */}
     }
     if (consumed) clearUrlFragmentAndQuery();
@@ -153,7 +159,7 @@ class DomainMove {
     try {
       final p = await SharedPreferences.getInstance()
           .timeout(const Duration(seconds: 3));
-      for (final k in [..._keys, _consentKey]) {
+      for (final k in [..._keys, _consentKey, _noticeKey]) {
         final v = p.get(k);
         if (v is String && v.isNotEmpty) data[k] = v;
         if (v is bool) data[k] = v.toString();

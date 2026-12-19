@@ -326,6 +326,23 @@ void main() {
       });
     });
 
+    testWidgets('computers saved before 0.25.2 stay on the custom server',
+        (t) async {
+      SharedPreferences.setMockInitialValues({
+        'tether.recent_hosts': jsonEncode([
+          {'id': 'THR-DDDD-4444', 'name': 'Lab', 'saved': true},
+        ]),
+      });
+      FlutterSecureStorage.setMockInitialValues(
+          {'tether.pw.THR-DDDD-4444': 'd-pw'});
+      await run(t, () async {
+        await t.tap(find.text('Lab'));
+        await settle(t);
+        expect('${RemoteEngine.active.value!.signalingUrl}',
+            'wss://my.example.invalid/ws');
+      }, server: 'wss://my.example.invalid/ws');
+    });
+
     testWidgets('other saved computers keep their own server afterwards',
         (t) async {
       SharedPreferences.setMockInitialValues({

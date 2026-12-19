@@ -253,6 +253,7 @@ class RemoteEngine extends ChangeNotifier {
           ? "Couldn't reach the computer. Is it awake and online?"
           : 'Connection failed. Check both devices are online.';
       RemoteLog.emit('conn', 'first connect failed: $e');
+      _attemptSeq++;
       await _teardownTransport();
       _setPhase(RemotePhase.offline);
     }
@@ -294,7 +295,7 @@ class RemoteEngine extends ChangeNotifier {
           .where((m) => m['type'] == 'peer-joined' && m['role'] == 'host')
           .first
           .then((_) => true)
-          .timeout(Duration(seconds: everConnected ? 20 : 4),
+          .timeout(Duration(seconds: everConnected ? 10 : 4),
               onTimeout: () => false)
           .catchError((_) => false);
       await bailIfStale(signal);
@@ -491,6 +492,9 @@ class RemoteEngine extends ChangeNotifier {
         return;
       } catch (e) {
         if (e is _HostAbsent) offlineReason = _HostAbsent.message;
+        // timeout() doesn't stop the attempt: make it stale, so whatever it
+        // still opens is closed instead of connecting after we gave up.
+        _attemptSeq++;
         await _teardownTransport();
         if (_disposed) break;
         if (i < maxAutoRetries) {

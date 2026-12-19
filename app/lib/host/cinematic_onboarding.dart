@@ -219,7 +219,8 @@ class _CinematicOnboardingState extends State<CinematicOnboarding>
     _fx.play(AssetSource('sounds/shatter.mp3'), volume: 0.9).catchError((_) {});
     _burst.forward(from: 0);
     setState(() {});
-    Timer(const Duration(milliseconds: 3800), _next);
+    _advance?.cancel();
+    _advance = Timer(const Duration(milliseconds: 3800), _next);
   }
 
   void _schedule() {
@@ -229,6 +230,7 @@ class _CinematicOnboardingState extends State<CinematicOnboarding>
   }
 
   Future<void> _next() async {
+    if (!mounted) return;
     if (_index >= _scenes.length - 1) {
       unawaited(_music.stop().catchError((_) {}));
       await Future.delayed(const Duration(milliseconds: 500));

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
 
@@ -138,11 +140,23 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
 
   // --- listing ----------------------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> list() async {
+  Future<List<Map<String, dynamic>>>? _listing;
+
+  /// Agent alerts ask every 30 s, the open board more often: everyone who asks
+  /// while a listing runs gets that one.
+  Future<List<Map<String, dynamic>>> list() =>
+      _listing ??= _list().whenComplete(() => _listing = null);
+
+  /// What each transcript said, by path. Only files that changed are read
+  /// again; most of the 25 haven't.
+  Map<String, Map<String, dynamic>> _parsed = {};
+
+  Future<List<Map<String, dynamic>>> _list() async {
     final shared = await _tmuxSessions();
     final alive = await _claudeCwds();
-    final home = _home;
-    final rows = await Isolate.run(() => _scan(home));
+    final home = _home, known = _parsed;
+    _parsed = await Isolate.run(() => _scan(home, known));
+    final rows = [for (final raw in _parsed.values) _judge(raw)];
     // Attach shared tmux sessions to their transcript: same cwd, newest file
     // written after the tmux session started.
     final used = <String>{};
@@ -203,37 +217,52 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
   /// cwds of running `claude` processes (alive sessions started anywhere).
   Future<Set<String>> _claudeCwds() async {
     final r = await Process.run('pgrep', ['-x', 'claude']);
-    final out = <String>{};
-    for (final pid in (r.stdout as String).split('\n').where((p) => p.isNotEmpty)) {
-      final l = await Process.run('lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn']);
-      final m = RegExp(r'^n(.+)$', multiLine: true).firstMatch(l.stdout as String);
-      if (m != null) out.add(m.group(1)!);
+    final pids =
+        (r.stdout as String).split('\n').where((p) => p.isNotEmpty).join(',');
+    if (pids.isEmpty) return {};
+    final l =
+        await Process.run('lsof', ['-a', '-p', pids, '-d', 'cwd', '-Fn']);
+    return {
+      for (final m in RegExp(r'^n(.+)$', multiLine: true)
+          .allMatches(l.stdout as String))
+        m.group(1)!,
+    };
+  }
+
+  /// Runs on a background isolate. Reads only the head/tail of each file.
+  static Map<String, Map<String, dynamic>> _scan(
+      String home, Map<String, Map<String, dynamic>> known) {
+    final root = Directory('$home/.claude/projects');
+    if (!root.existsSync()) return {};
+    final cutoff = DateTime.now().subtract(const Duration(days: 3));
+    final files = <(File, FileStat)>[];
+    for (final d in root.listSync().whereType<Directory>()) {
+      for (final f in d.listSync().whereType<File>()) {
+        if (!f.path.endsWith('.jsonl')) continue;
+        final st = f.statSync();
+        if (st.modified.isAfter(cutoff)) files.add((f, st));
+      }
+    }
+    files.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
+    final out = <String, Map<String, dynamic>>{};
+    for (final (f, st) in files.take(25)) {
+      final mtime = st.modified.millisecondsSinceEpoch;
+      final old = known[f.path];
+      final info = old != null && old['mtime'] == mtime && old['size'] == st.size
+          ? old
+          : _parseTail(f, mtime, st.size);
+      if (info != null) out[f.path] = info;
     }
     return out;
   }
 
-  /// Runs on a background isolate. Reads only the head/tail of each file.
-  static List<Map<String, dynamic>> _scan(String home) {
-    final root = Directory('$home/.claude/projects');
-    if (!root.existsSync()) return [];
-    final cutoff = DateTime.now().subtract(const Duration(days: 3));
-    final files = <File>[];
-    for (final d in root.listSync().whereType<Directory>()) {
-      for (final f in d.listSync().whereType<File>()) {
-        if (f.path.endsWith('.jsonl') && f.statSync().modified.isAfter(cutoff)) {
-          files.add(f);
-        }
-      }
-    }
-    files.sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
-    final out = <Map<String, dynamic>>[];
-    for (final f in files.take(25)) {
-      final info = _parseTail(f);
-      if (info == null) continue;
-      out.add(info);
-    }
-    return out;
-  }
+  @visibleForTesting
+  static Map<String, Map<String, dynamic>> debugScan(
+          String home, Map<String, Map<String, dynamic>> known) =>
+      _scan(home, known);
+  @visibleForTesting
+  static Map<String, dynamic> debugJudge(Map<String, dynamic> raw) =>
+      _judge(raw);
 
   static List<Map<String, dynamic>> _readEntries(File f, int fromEnd) {
     final raf = f.openSync();
@@ -258,7 +287,8 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
     }
   }
 
-  static Map<String, dynamic>? _parseTail(File f) {
+  /// What the transcript says, without judging how long ago that was.
+  static Map<String, dynamic>? _parseTail(File f, int mtime, int size) {
     final es = _readEntries(f, 400000);
     if (es.isEmpty) return null;
     String? title, cwd, lastText, tool;
@@ -289,8 +319,26 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
         }
       }
     }
-    final mtime = f.statSync().modified.millisecondsSinceEpoch;
-    final age = DateTime.now().millisecondsSinceEpoch - mtime;
+    final firstLine = (lastText ?? '').trim().split('\n').first;
+    return {
+      'session': f.uri.pathSegments.last.replaceAll('.jsonl', ''),
+      'file': f.path,
+      'title': title ?? (cwd ?? '').split('/').last,
+      'cwd': cwd ?? '',
+      'state': state,
+      'tool': tool,
+      'last': firstLine.length > 160 ? '${firstLine.substring(0, 160)}…' : firstLine,
+      'mtime': mtime,
+      'size': size,
+    };
+  }
+
+  /// [raw] as of now: the same unfinished tool call means "working" at first
+  /// and "waiting for you" a little later.
+  static Map<String, dynamic> _judge(Map<String, dynamic> raw) {
+    var state = raw['state'] as String;
+    final tool = raw['tool'] as String?;
+    final age = DateTime.now().millisecondsSinceEpoch - (raw['mtime'] as int);
     // A tool call with no result for a while = waiting on a permission prompt.
     if (state == 'tool' && age > 8000) state = 'approval';
     // These finish in a blink unless something is blocking them. Shell
@@ -300,18 +348,7 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
         const {'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'ExitPlanMode',
           'AskUserQuestion'}.contains(tool);
     if ((state == 'working' || state == 'tool') && age > 120000) state = 'idle';
-    final firstLine = (lastText ?? '').trim().split('\n').first;
-    return {
-      'session': f.uri.pathSegments.last.replaceAll('.jsonl', ''),
-      'file': f.path,
-      'title': title ?? (cwd ?? '').split('/').last,
-      'cwd': cwd ?? '',
-      'state': state,
-      'sure': sure,
-      'tool': tool,
-      'last': firstLine.length > 160 ? '${firstLine.substring(0, 160)}…' : firstLine,
-      'mtime': mtime,
-    };
+    return {...raw, 'state': state, 'sure': sure}..remove('size');
   }
 
   // --- live transcript feed ---------------------------------------------------

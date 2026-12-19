@@ -5,6 +5,7 @@ import '../../core/platform_bits.dart'
 import '../../core/telemetry.dart';
 import '../../ui/tether_style.dart';
 import '../alerts.dart';
+import '../remote_engine.dart';
 
 /// What to be told about, and when.
 Future<void> showAlertsSheet(BuildContext context) {
@@ -37,6 +38,10 @@ class _AlertsSheetState extends State<AlertsSheet> {
   @override
   Widget build(BuildContext context) {
     final alerts = HostAlerts.instance;
+    // Windows reports only its battery so far: don't offer alerts that could
+    // never fire.
+    final v = RemoteEngine.active.value?.vitals;
+    final full = v == null || v.containsKey('cpu');
     return ValueListenableBuilder<AlertSettings>(
       valueListenable: alerts.settings,
       builder: (context, s, _) => SafeArea(
@@ -54,8 +59,7 @@ class _AlertsSheetState extends State<AlertsSheet> {
               const Padding(
                 padding: EdgeInsets.only(right: 8, bottom: 12),
                 child: Text(
-                    'Shown while this app is connected. They use readings '
-                    'your computer already sends, so they cost it nothing.',
+                    'Shown while this app is connected to your computer.',
                     style: TextStyle(
                         color: Color(0xFFA9A9B2), fontSize: 14, height: 1.45)),
               ),
@@ -70,15 +74,24 @@ class _AlertsSheetState extends State<AlertsSheet> {
                     child: Column(children: [
                       _toggle('An agent needs my answer', s.agents,
                           (v) => alerts.save(s.copyWith(agents: v))),
-                      _toggle('The computer is overheating', s.hot,
+                      if (full) _toggle('The computer is overheating', s.hot,
                           (v) => alerts.save(s.copyWith(hot: v))),
                       const SizedBox(height: 8),
-                      _Level('CPU stays above', s.cpu, 50, 100,
+                      if (full) _Level('CPU stays above', s.cpu, 50, 100,
                           (v) => s.copyWith(cpu: v)),
-                      _Level('Memory goes above', s.ram, 50, 100,
+                      if (full) _Level('Memory goes above', s.ram, 50, 100,
                           (v) => s.copyWith(ram: v)),
                       _Level('Battery drops to', s.battery, 5, 50,
                           (v) => s.copyWith(battery: v)),
+                      if (!full)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8, right: 8),
+                          child: Text(
+                              'This computer only reports its battery, so CPU, '
+                              'memory and heat alerts are not available.',
+                              style: TextStyle(
+                                  color: Color(0xFFA9A9B2), fontSize: 13)),
+                        ),
                       if (_permission == 'default')
                         Padding(
                           padding: const EdgeInsets.only(top: 8, right: 8),

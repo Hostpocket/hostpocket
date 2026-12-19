@@ -9,8 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// host already sends every 30 s while connected (CPU, RAM, battery, thermal).
 /// No new polling, no background service, no push server.
 ///
-/// Rules: CPU ≥ threshold on 2 consecutive samples (~1 min, so a compile
-/// spike doesn't nag), RAM ≥ threshold, battery ≤ threshold while unplugged,
+/// Rules: CPU ≥ threshold for about a minute (so a compile spike doesn't nag), RAM ≥ threshold, battery ≤ threshold while unplugged,
 /// thermal "hot". Each kind fires at most once per 15 min.
 class AlertSettings {
   const AlertSettings({
@@ -83,7 +82,7 @@ class HostAlerts {
   final ValueNotifier<AlertSettings> settings =
       ValueNotifier(const AlertSettings());
   final _lastFired = <String, DateTime>{};
-  int _cpuHigh = 0;
+  DateTime? _cpuSince, _cpuSeen; // start of the current high run, last sample
 
   Future<void> load() async {
     try {
@@ -108,7 +107,7 @@ class HostAlerts {
   void useHost(String id) {
     if (id == _host) return;
     _host = id;
-    _cpuHigh = 0;
+    _cpuSince = null;
     _lastFired.clear();
     _needing.clear();
   }
@@ -173,10 +172,21 @@ class HostAlerts {
     // pressure reading means trouble. A level the user chose is taken as is.
     final ramOk = v['pressure'] == 'normal' && s.ram == AlertSettings.defaultRam;
 
-    _cpuHigh = (cpu != null && cpu >= s.cpu) ? _cpuHigh + 1 : 0;
+    // By the clock, not by counting samples: they can arrive close together,
+    // or minutes apart after a lost connection.
+    final now = _now();
+    if (cpu == null || cpu < s.cpu) {
+      _cpuSince = null;
+    } else if (_cpuSince == null ||
+        now.difference(_cpuSeen!) > const Duration(seconds: 75)) {
+      _cpuSince = now;
+    }
+    _cpuSeen = now;
+    final cpuHigh = _cpuSince != null &&
+        now.difference(_cpuSince!) >= const Duration(seconds: 55);
 
     final candidates = <HostAlert>[
-      if (_cpuHigh >= 2)
+      if (cpuHigh)
         HostAlert('cpu', 'CPU at $cpu%',
             '$host has been above ${s.cpu}% CPU for a minute.'),
       if (ram != null && ram >= s.ram && !ramOk)

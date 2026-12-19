@@ -128,7 +128,8 @@ class _HostHomePageState extends State<HostHomePage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('SCAN FROM YOUR PHONE', style: T.label),
+              Text(custom ? 'SCAN INSIDE THE APP' : 'SCAN FROM YOUR PHONE',
+                  style: T.label),
               const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -146,7 +147,10 @@ class _HostHomePageState extends State<HostHomePage> {
               Text(engine.identity.deviceId,
                   style: T.mono.copyWith(fontSize: 16, letterSpacing: 2)),
               const SizedBox(height: 6),
-              Text('Fills the ID and server on the phone.\nYour master password is never in the QR.',
+              Text(
+                  custom
+                      ? 'You use your own server, so open Hostpocket on the phone and tap the QR button next to Computer ID.\nYour master password is never in the QR.'
+                      : 'Fills the ID on the phone.\nYour master password is never in the QR.',
                   textAlign: TextAlign.center, style: T.body),
               const SizedBox(height: 12),
               TextButton(

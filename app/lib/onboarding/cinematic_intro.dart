@@ -54,9 +54,9 @@ class _CinematicIntroState extends State<CinematicIntro>
   static const _accent = Color(0xFF62E88B);
 
   /// A/B test (all 7 early viewers skipped the full intro): half of new
-  /// devices get a 4-scene cut (~10 s) instead of 9 (~30 s). Fixed per launch,
+  /// devices get a 4-scene cut (~10 s) instead of 9 (~30 s). Fixed per device,
   /// reported with every intro event so the dashboard compares the two.
-  static final String variant = math.Random().nextBool() ? 'short' : 'full';
+  static final String variant = Telemetry.coin ? 'short' : 'full';
 
   late final List<_Scene> _scenes =
       variant == 'short' ? _shortScenes : _fullScenes;
@@ -137,6 +137,7 @@ class _CinematicIntroState extends State<CinematicIntro>
   }
 
   Future<void> _next() async {
+    if (!mounted) return;
     if (_index >= _scenes.length - 1) {
       Telemetry.introCompleted(variant);
       unawaited(_music.stop().catchError((_) {}));
@@ -164,7 +165,8 @@ class _CinematicIntroState extends State<CinematicIntro>
     _fx.play(AssetSource('sounds/shatter.mp3'), volume: 0.9).catchError((_) {});
     _burst.forward(from: 0);
     setState(() {});
-    Timer(const Duration(milliseconds: 3800), _next);
+    _advance?.cancel();
+    _advance = Timer(const Duration(milliseconds: 3800), _next);
   }
 
   @override

@@ -465,8 +465,13 @@ class _ScreenViewerState extends State<ScreenViewer> {
     // don't wait on it: give the device ~600 ms to actually turn, then rotate
     // the viewer ourselves so the button always works. If the real rotation
     // arrives later, build() drops the virtual turn (no double rotation).
+    final lock = lockLandscape(true);
+    // Answered after the user turned it off or left: undo it.
+    unawaited(lock.then((done) {
+      if (done && (!mounted || !_landscapeOn)) unawaited(lockLandscape(false));
+    }));
     final ok = await Future.any([
-      lockLandscape(true),
+      lock,
       Future<bool>.delayed(const Duration(milliseconds: 600), () => false),
     ]);
     if (ok) await Future<void>.delayed(const Duration(milliseconds: 600));

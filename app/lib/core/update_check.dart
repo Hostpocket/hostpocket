@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -86,19 +87,27 @@ Future<String?> _platformLatest() async {
   return (v is String && v.isNotEmpty) ? v : null;
 }
 
-/// GET + decode JSON; always closes the client (error status, offline and
-/// malformed bodies used to leak it). Null on any failure.
+/// GET + decode JSON within 12 s and 1 MB; always closes the client. Null on
+/// any failure.
 Future<dynamic> _getJson(String url, {Map<String, String>? headers}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-  try {
+  Future<dynamic> get() async {
     final req = await client.getUrl(Uri.parse(url));
     headers?.forEach(req.headers.set);
     final res = await req.close();
-    if (res.statusCode != 200) {
-      await res.drain<void>().catchError((_) {});
-      return null;
+    if (res.statusCode != 200) return null;
+    final body = BytesBuilder(copy: false);
+    await for (final chunk in res) {
+      body.add(chunk);
+      if (body.length > 1 << 20) return null;
     }
-    return jsonDecode(await res.transform(utf8.decoder).join());
+    return jsonDecode(utf8.decode(body.takeBytes()));
+  }
+
+  try {
+    // connectionTimeout covers only the connection; a server that answers and
+    // then stalls would hold us forever. Closing the client ends get().
+    return await get().timeout(const Duration(seconds: 12));
   } catch (_) {
     return null;
   } finally {

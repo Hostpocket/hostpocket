@@ -150,7 +150,12 @@ class _ConnectPageState extends State<ConnectPage> {
     // The built-in server's address stays out of the UI: an empty field
     // means "use the built-in one". Only a custom server is shown.
     final current = widget.signalingUrl.toString();
-    _server.text = current == kDefaultSignalingUrl ? '' : current;
+    // Opened from a computer's QR link: only computers on the built-in server
+    // show one, whatever this phone used before.
+    _server.text = current == kDefaultSignalingUrl ||
+            DomainMove.launchPair != null
+        ? ''
+        : current;
     _restoreLastHost();
     _probeServer();
     checkForUpdate().then((v) {
@@ -229,6 +234,12 @@ class _ConnectPageState extends State<ConnectPage> {
     setState(() {
       if (last != null) _hostId.text = last;
       if (recentsRaw != null) _recents = _parseRecents(recentsRaw);
+      // Saved before each computer remembered its server: it was the one set
+      // for the whole app.
+      final appWide = widget.signalingUrl.toString();
+      for (final r in _recents) {
+        r['server'] ??= appWide == kDefaultSignalingUrl ? '' : appWide;
+      }
     });
   }
 
@@ -247,7 +258,7 @@ class _ConnectPageState extends State<ConnectPage> {
       'name': name ?? existing?['name'] ?? id,
       'saved': password != null || (existing?['saved'] == true),
       'at': DateTime.now().toIso8601String(),
-      if (server != null && server != kDefaultSignalingUrl) 'server': server,
+      'server': server == null || server == kDefaultSignalingUrl ? '' : server,
     });
     if (_recents.length > 8) _recents = _recents.sublist(0, 8);
     await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
