@@ -36,6 +36,12 @@ class AlertBanner extends StatefulWidget {
 
 class _AlertBannerState extends State<AlertBanner> {
   Timer? _hide;
+  HostAlert? _showing;
+
+  /// Alerts pushed off the screen by a newer one. They come back when it
+  /// leaves: most alerts are raised once, so a replaced one was gone for good.
+  final _waiting = <HostAlert>[];
+  static const _maxWaiting = 3;
 
   @override
   void initState() {
@@ -48,6 +54,8 @@ class _AlertBannerState extends State<AlertBanner> {
     super.didUpdateWidget(old);
     if (identical(old.engine, widget.engine)) return;
     old.engine.alert.removeListener(_onAlert);
+    _waiting.clear();
+    _showing = null;
     widget.engine.alert.addListener(_onAlert);
   }
 
@@ -61,12 +69,33 @@ class _AlertBannerState extends State<AlertBanner> {
   void _onAlert() {
     _hide?.cancel();
     if (!mounted) return;
+    final a = widget.engine.alert.value, was = _showing;
+    _showing = a;
+    if (a == null && _waiting.isNotEmpty) {
+      widget.engine.alert.value = _waiting.removeLast(); // calls back here
+      return;
+    }
+    if (a != null && was != null) _keep(was, unless: a);
     // Screen-reader and switch users need as long as they need.
     if (widget.engine.alert.value != null &&
         !MediaQuery.accessibleNavigationOf(context)) {
       _hide = Timer(AlertBanner.shownFor, _dismiss);
     }
     setState(() {});
+  }
+
+  void _keep(HostAlert old, {required HostAlert unless}) {
+    // A newer reading of the same thing makes the old one stale. Scripts are
+    // each their own message.
+    bool stale(HostAlert w, HostAlert by) => w.kind == by.kind && w.kind != 'script';
+    if (stale(old, unless)) return;
+    _waiting
+      ..removeWhere((w) => stale(w, old) || stale(w, unless))
+      ..add(old);
+    if (_waiting.length > _maxWaiting) {
+      final script = _waiting.indexWhere((w) => w.kind == 'script');
+      _waiting.removeAt(script < 0 ? 0 : script);
+    }
   }
 
   void _dismiss() {
@@ -105,6 +134,25 @@ class _AlertBannerState extends State<AlertBanner> {
 
   Widget _card(HostAlert a) {
     final action = alertAction(a.kind);
+    // With large text the button goes below; beside it there is no room left
+    // for the message. A screen reader can't flick the card away, so it also
+    // gets a button for that.
+    final big = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final close = action == null ||
+        big ||
+        MediaQuery.accessibleNavigationOf(context);
+    final lines = big ? 5 : 3;
+    final go = action == null
+        ? null
+        : TextButton(
+            style: TextButton.styleFrom(
+                foregroundColor: T.signal,
+                minimumSize: const Size(44, 44),
+                textStyle: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700)),
+            onPressed: () => _open(action.page),
+            child: Text(action.label),
+          );
     return Dismissible(
       key: ObjectKey(a),
       direction: DismissDirection.up,
@@ -119,7 +167,8 @@ class _AlertBannerState extends State<AlertBanner> {
               borderRadius: T.br, side: const BorderSide(color: T.line)),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            child: Row(children: [
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
               Icon(
                   switch (a.kind) {
                     'agent' => Icons.chat_bubble_outline_rounded,
@@ -141,7 +190,7 @@ class _AlertBannerState extends State<AlertBanner> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(a.title,
-                            maxLines: 3,
+                            maxLines: lines,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 color: T.ink,
@@ -150,7 +199,7 @@ class _AlertBannerState extends State<AlertBanner> {
                                 fontWeight: FontWeight.w600)),
                         const SizedBox(height: 2),
                         Text(a.body,
-                            maxLines: 3,
+                            maxLines: lines,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 color: Color(0xFFA9A9B2),
@@ -162,23 +211,17 @@ class _AlertBannerState extends State<AlertBanner> {
                 ),
               ),
               const SizedBox(width: 8),
-              if (action != null)
-                TextButton(
-                  style: TextButton.styleFrom(
-                      foregroundColor: T.signal,
-                      minimumSize: const Size(44, 44)),
-                  onPressed: () => _open(action.page),
-                  child: Text(action.label,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w700)),
-                )
-              else
+              if (go != null && !big) go,
+              if (close)
                 IconButton(
                   // No Tooltip: this sits above the Navigator's Overlay.
                   icon: const Icon(Icons.close_rounded,
                       semanticLabel: 'Dismiss', size: 20, color: T.inkDim),
                   onPressed: _dismiss,
                 ),
+              ]),
+              if (go != null && big)
+                Align(alignment: Alignment.centerRight, child: go),
             ]),
           ),
         ),

@@ -480,6 +480,9 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   void _listen(PeerSession peer) {
+    // Before any message: the agent list can arrive ahead of host-info, and
+    // would be compared with the previous computer's agents.
+    HostAlerts.instance.useHost(hostDeviceId);
     peer.on(Channels.agents).listen((msg) {
       switch (msg['t']) {
         case 'list':
@@ -532,7 +535,6 @@ class RemoteEngine extends ChangeNotifier {
       switch (msg['t']) {
         case 'host-info':
           hostInfo = msg;
-          HostAlerts.instance.useHost(hostDeviceId);
           if (msg['vitals'] is Map) {
             vitals = (msg['vitals'] as Map).cast<String, dynamic>();
           }
@@ -1259,6 +1261,13 @@ class RemoteEngine extends ChangeNotifier {
       recoveredAt = DateTime.now();
     }
     _setPhase(p);
+  }
+
+  /// Test hook: handle messages from [peer] without a network.
+  @visibleForTesting
+  void debugListen(PeerSession peer) {
+    _peer = peer;
+    _listen(peer);
   }
 
   /// True once this session has been live at least once — the overlay only

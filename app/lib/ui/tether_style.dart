@@ -145,7 +145,7 @@ class TStatus extends StatelessWidget {
     return Row(children: [
       _PulseDot(color: color),
       const SizedBox(width: 10),
-      Text(text, style: T.body.copyWith(color: T.ink)),
+      Flexible(child: Text(text, style: T.body.copyWith(color: T.ink))),
     ]);
   }
 }

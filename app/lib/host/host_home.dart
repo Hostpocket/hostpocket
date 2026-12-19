@@ -240,8 +240,9 @@ class _HostHomePageState extends State<HostHomePage> {
           if (engine.sharing) ...[
             const SizedBox(height: 10),
             Row(children: [
-              const TStatus('Screen is being shared', color: T.danger),
-              const Spacer(),
+              const Expanded(
+                  child:
+                      TStatus('Screen is being shared', color: T.danger)),
               OutlinedButton.icon(
                 icon: const Icon(Icons.stop, size: 16, color: T.danger),
                 label: const Text('STOP SHARING',

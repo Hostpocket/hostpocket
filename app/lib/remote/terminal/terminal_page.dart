@@ -12,12 +12,25 @@ import '../../core/file_transfer.dart';
 import '../../core/platform_bits.dart' show canPickFiles, pickFile;
 import '../../core/protocol.dart';
 import '../../core/telemetry.dart';
+import '../../core/utf8_stream.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../files/file_sender.dart';
 import '../files/send_strip.dart';
 import '../remote_engine.dart';
 import 'terminal_keys.dart';
+
+const _anchor = 1024;
+
+/// The part of the host's [replay] that isn't on screen yet, given the last
+/// characters shown. Without this every reconnect prints recent commands again
+/// and it looks as if they ran twice. All of it when our place isn't in there.
+String unseenPart(String seen, String replay) {
+  final at = seen.length < _anchor
+      ? (replay.startsWith(seen) ? 0 : -1) // short: we saw it from the start
+      : replay.lastIndexOf(seen);
+  return at < 0 ? replay : replay.substring(at + seen.length);
+}
 
 /// Live terminal over the reliable `terminal` data channel: either a fresh
 /// shell on the host, or attached to an existing (agent) session by id.
@@ -28,7 +41,8 @@ class TerminalPage extends StatefulWidget {
       this.attachTo,
       this.command,
       this.args = const [],
-      this.title});
+      this.title,
+      @visibleForTesting this.debugPickFile});
 
   final RemoteEngine engine;
 
@@ -41,6 +55,9 @@ class TerminalPage extends StatefulWidget {
   final String? command;
   final List<String> args;
   final String? title;
+
+  /// Tests: stands in for the phone's own picker (which only exists on web).
+  final Future<PickedFile?> Function()? debugPickFile;
 
   @override
   State<TerminalPage> createState() => _TerminalPageState();
@@ -74,6 +91,9 @@ class _TerminalPageState extends State<TerminalPage> {
   /// engine has a NEW PeerSession; the old one is dead, so re-wire and
   /// re-attach to the same host PTY (it survives on the computer).
   PeerSession? _wired;
+
+  /// The end of what is on screen, to find our place in the host's replay.
+  String _seen = '';
   StreamSubscription? _rx;
 
   void _onEngine() {
@@ -92,12 +112,20 @@ class _TerminalPageState extends State<TerminalPage> {
     _wired = peer;
     await _rx?.cancel();
 
+    final text = Utf8Stream();
+    var replay = reconnect; // the first message repeats what we may have shown
     _rx = peer.on(Channels.terminal).listen((msg) {
       if (msg['sid'] != sessionId) return;
       switch (msg['t']) {
         case 'data':
-          final bytes = base64Decode(msg['b'] as String);
-          terminal.write(utf8.decode(bytes, allowMalformed: true));
+          var s = text.add(base64Decode(msg['b'] as String));
+          if (replay) s = unseenPart(_seen, s);
+          replay = false;
+          final all = _seen + s;
+          _seen = all.length > _anchor
+              ? all.substring(all.length - _anchor)
+              : all;
+          terminal.write(s);
         case 'exit':
           terminal.write('\r\n[process exited: ${msg['code']}]\r\n');
       }
@@ -108,9 +136,19 @@ class _TerminalPageState extends State<TerminalPage> {
     void send(Map<String, dynamic> m) =>
         widget.engine.peer?.send(Channels.terminal, m);
     terminal.onOutput = (data) {
-      // Ctrl armed on the key bar applies to the next typed letter.
+      // Ctrl armed on the key bar applies to the next thing typed, letter or
+      // not. Replies the terminal sends by itself (ESC…) don't use it up.
       final code = _ctrl ? controlCode(data) : null;
-      if (code != null && mounted) setState(() => _ctrl = false);
+      if (_ctrl && !data.startsWith('\x1b') && mounted) {
+        setState(() => _ctrl = false);
+      }
+      // A phone keyboard's return key arrives as a line feed (Ctrl J), which
+      // agents read as "new line", not "send".
+      if (_touch &&
+          data == '\n' &&
+          !HardwareKeyboard.instance.isControlPressed) {
+        data = '\r';
+      }
       send(TerminalMsg.data(
           sessionId, base64Encode(code ?? utf8.encode(data))));
     };
@@ -120,9 +158,10 @@ class _TerminalPageState extends State<TerminalPage> {
 
     await peer.ready(Channels.terminal);
     if (!identical(peer, _wired)) return;
-    if (widget.attachTo != null || reconnect) {
+    if (widget.attachTo != null || spawned) {
       // Existing PTY (agent, or our own shell after a reconnect): attach;
-      // the host repaints the screen from its tail.
+      // the host repaints the screen from its tail. A shell whose first
+      // connection died before it was started still has to be started.
       peer.send(Channels.terminal, TerminalMsg.attach(sessionId));
       widget.engine.subscribeTail(sessionId);
       if (reconnect) {
@@ -188,7 +227,7 @@ class _TerminalPageState extends State<TerminalPage> {
             radius: 26,
             blur: 30,
             child: SafeArea(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -209,18 +248,15 @@ class _TerminalPageState extends State<TerminalPage> {
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       _quickChip('New Claude', () {
                         Navigator.pop(ctx);
-                        engine.launchAgent('claude');
-                        _openFreshAfterLaunch(engine);
+                        _openSession(engine.launchAgent('claude'));
                       }),
                       _quickChip('Resume Claude', () {
                         Navigator.pop(ctx);
-                        engine.launchAgent('claude --continue');
-                        _openFreshAfterLaunch(engine);
+                        _openSession(engine.launchAgent('claude --continue'));
                       }),
                       _quickChip('New Codex', () {
                         Navigator.pop(ctx);
-                        engine.launchAgent('codex');
-                        _openFreshAfterLaunch(engine);
+                        _openSession(engine.launchAgent('codex'));
                       }),
                     ]),
                     const SizedBox(height: 16),
@@ -265,10 +301,9 @@ class _TerminalPageState extends State<TerminalPage> {
                           // in, so it picks up that project's context.
                           final name = e['name'] as String;
                           final resumable = name == 'claude' || name == 'codex';
-                          engine.launchAgent(
+                          _openSession(engine.launchAgent(
                               resumable ? '$name --continue' : name,
-                              cwd: e['cwd'] as String?);
-                          _openFreshAfterLaunch(engine);
+                              cwd: e['cwd'] as String?));
                         },
                       ),
                     if (exited.isNotEmpty) ...[
@@ -355,25 +390,12 @@ class _TerminalPageState extends State<TerminalPage> {
         ),
       );
 
-  /// After relaunching an external agent, hop to a fresh terminal showing the
-  /// newest Tether session once the host reports it.
-  void _openFreshAfterLaunch(RemoteEngine engine) {
-    // The host will add a new agent session; give it a moment, then attach to
-    // the most recent one.
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted) return;
-      final newest = engine.agentSessions.values
-          .where((s) => s.status != AgentStatus.exited)
-          .fold<AgentSessionInfo?>(null, (a, b) => a == null ? b : b);
-      if (newest != null) {
-        Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-                builder: (_) =>
-                    TerminalPage(engine: engine, attachTo: newest.id)));
-      }
-    });
-  }
+  /// Attach to exactly the session just launched (the host accepts an attach
+  /// before the session exists), never to "the newest one listed so far".
+  void _openSession(String sid) => Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+          builder: (_) => TerminalPage(engine: widget.engine, attachTo: sid)));
 
   @override
   Widget build(BuildContext context) {
@@ -404,6 +426,7 @@ class _TerminalPageState extends State<TerminalPage> {
                 terminal,
                 theme: _theme,
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                key: _view,
                 focusNode: _termFocus,
                 autofocus: true,
                 // Soft keyboards don't send a delete key event when the hidden
@@ -437,10 +460,11 @@ class _TerminalPageState extends State<TerminalPage> {
   // --- send a photo or file -------------------------------------------------
 
   bool get _canAttach =>
-      canPickFiles && widget.engine.hostInfo?['files'] == true;
+      (canPickFiles || widget.debugPickFile != null) &&
+      widget.engine.hostInfo?['files'] == true;
 
   Future<void> _attach() async {
-    final f = await pickFile(); // straight from the tap: browsers require it
+    final f = await (widget.debugPickFile ?? pickFile)(); // straight from the tap: browsers require it
     if (f != null && mounted) _startFile(f);
   }
 
@@ -469,8 +493,9 @@ class _TerminalPageState extends State<TerminalPage> {
     Telemetry.featureAction('terminal', 'file_sent');
     // Type the path, never Enter: the user decides what to do with it.
     final windows = widget.engine.hostInfo?['os'] == 'windows';
-    _sendBytes?.call(
-        utf8.encode('${quotePath(s.path!, windows: windows)} '));
+    // As a paste where the program supports it: typed key by key, a path could
+    // answer a menu the agent has just put up.
+    terminal.paste('${quotePath(s.path!, windows: windows)} ');
     _fileFade = Timer(const Duration(seconds: 3), _closeFile);
   }
 
@@ -514,16 +539,27 @@ class _TerminalPageState extends State<TerminalPage> {
     searchHitForeground: T.bg,
   );
 
-  bool _keyboardOpen = true;
+  final _view = GlobalKey<TerminalViewState>();
+
+  /// Asked from the system, not remembered: the keyboard also opens from a tap
+  /// on the terminal, closes by swiping it away, and on iPhone never opens by
+  /// itself with the page.
+  bool get _keyboardOpen => MediaQuery.viewInsetsOf(context).bottom > 0;
 
   void _toggleKeyboard() {
-    setState(() => _keyboardOpen = !_keyboardOpen);
     if (_keyboardOpen) {
-      _termFocus.requestFocus();
-    } else {
       _termFocus.unfocus();
+    } else {
+      // The terminal may still have focus with no keyboard. A fresh input
+      // connection, inside the tap, is what makes the phone raise it again.
+      _view.currentState
+        ?..closeKeyboard()
+        ..requestKeyboard();
     }
   }
 
-  void _raw(List<int> bytes) => _sendBytes?.call(bytes);
+  void _raw(List<int> bytes) {
+    if (_ctrl) setState(() => _ctrl = false);
+    _sendBytes?.call(bytes);
+  }
 }

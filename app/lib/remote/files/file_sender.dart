@@ -22,6 +22,9 @@ class FileSend extends ChangeNotifier {
   SendState state = SendState.sending;
   String? path;
   String? error;
+
+  /// False when the file itself is the problem.
+  bool get canRetry => file.size > 0 && file.size <= FileMsg.maxBytes;
   double get progress => file.size == 0 ? 0 : _acked / file.size;
 
   final String _id =
@@ -37,7 +40,9 @@ class FileSend extends ChangeNotifier {
     if (file.size > FileMsg.maxBytes) {
       return _finish(error: 'Files can be up to 50 MB.');
     }
-    _sub = messages.where((m) => m['id'] == _id).listen(_onMessage);
+    _sub = messages.where((m) => m['id'] == _id).listen(_onMessage,
+        // The session closed (dropped, or replaced by a reconnect).
+        onDone: () => _finish(error: 'Connection was lost while sending.'));
     _touch();
     send(FileMsg.put(_id, file.name, file.size));
   }

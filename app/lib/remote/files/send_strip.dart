@@ -38,9 +38,9 @@ class SendStrip extends StatelessWidget {
             ? 'Added to the prompt'
             : '${(s.progress * 100).floor()}%';
     return Container(
-      height: 52,
+      constraints: const BoxConstraints(minHeight: 52), // taller with big text
       color: T.surface,
-      child: Stack(children: [
+      child: Stack(alignment: Alignment.centerLeft, children: [
         // The line itself fills as the file goes out.
         Positioned.fill(
           child: TweenAnimationBuilder<double>(
@@ -55,7 +55,7 @@ class SendStrip extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.only(left: 16, right: 4),
+          padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
           child: Row(children: [
             Expanded(
               child: Semantics(
@@ -64,6 +64,7 @@ class SendStrip extends StatelessWidget {
                 label: '${s.file.name}. $status',
                 excludeSemantics: true,
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -75,7 +76,7 @@ class SendStrip extends StatelessWidget {
                             fontSize: 14,
                             fontWeight: FontWeight.w600)),
                     Text(status,
-                        maxLines: 1,
+                        maxLines: failed ? 4 : 1, // the reason, whole
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             color: failed ? T.danger : T.inkDim,
@@ -87,7 +88,7 @@ class SendStrip extends StatelessWidget {
                 ),
               ),
             ),
-            if (failed && onRetry != null)
+            if (failed && s.canRetry && onRetry != null)
               TextButton(
                   style: TextButton.styleFrom(
                       foregroundColor: T.ink, minimumSize: const Size(44, 44)),
