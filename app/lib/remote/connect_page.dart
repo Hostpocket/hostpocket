@@ -169,10 +169,10 @@ class _ConnectPageState extends State<ConnectPage> {
       if (mounted) setState(() => _serverOk = true);
       return;
     }
-    Uri wsUri;
-    try {
-      wsUri = Uri.parse(_server.text.trim());
-    } catch (_) {
+    // An empty field means the built-in server.
+    final raw = _server.text.trim();
+    final wsUri = parseRelay(raw.isEmpty ? kDefaultSignalingUrl : raw);
+    if (wsUri == null) {
       if (mounted) setState(() => _serverOk = false);
       return;
     }
@@ -547,9 +547,11 @@ class _ConnectPageState extends State<ConnectPage> {
                   child: Row(children: [
                     Text('HOSTPOCKET', style: T.label),
                     const SizedBox(width: 8),
-                    Text('v$kTetherVersion${kIsWeb ? ' · web' : ''}',
-                        style: T.label
-                            .copyWith(fontSize: 9, color: T.inkFaint)),
+                    Flexible(
+                      child: Text('v$kTetherVersion${kIsWeb ? ' · web' : ''}',
+                          style: T.label
+                              .copyWith(fontSize: 9, color: T.inkFaint)),
+                    ),
                   ]),
                 ),
                 if (DomainMove.onLegacyDomain) ...[
