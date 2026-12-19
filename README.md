@@ -42,9 +42,9 @@ cloud. So I built the remote desktop I wanted to use from a phone.
   your computer with the phone camera and you're in.
 - **Free and open source** (AGPL-3.0).
 
-**Stack:** Flutter (host app and phone client, one codebase) + Rust for
-capture/input, WebRTC data and media channels, Argon2id-based pairing, a
-tiny Node signaling relay.
+**Stack:** Flutter (host app and phone client, one codebase), WebRTC for the
+screen and data channels, a small Rust core for mouse and keyboard input,
+Argon2id-based pairing, and a tiny Rust signaling relay.
 
 **Platform status (honest version)**
 
