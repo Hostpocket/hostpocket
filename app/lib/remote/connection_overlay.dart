@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/tether_style.dart';
 import 'relief/relief_orb.dart';
+import 'alerts.dart';
 import 'remote_engine.dart';
 
 /// App-wide connection status, drawn ABOVE every route (installed via
@@ -85,6 +86,14 @@ class _ConnectionOverlayState extends State<ConnectionOverlay> {
         widget.child,
         // Load "danger" orb (self-hides when the computer is fine).
         ReliefOrb(navigatorKey: widget.navigatorKey),
+        // Threshold alert banner (CPU/RAM/battery/hot) — bottom, auto-hides.
+        if (_engine != null)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: MediaQuery.paddingOf(context).bottom + 12,
+            child: _AlertBanner(engine: _engine!),
+          ),
         Positioned(
           top: MediaQuery.paddingOf(context).top + 8,
           left: 12,
@@ -250,6 +259,98 @@ class _PillButton extends StatelessWidget {
                   letterSpacing: 1.1)),
         ),
       ),
+    );
+  }
+}
+
+
+/// Shows the engine's latest [HostAlert] for 8 s; tap to dismiss.
+class _AlertBanner extends StatefulWidget {
+  const _AlertBanner({required this.engine});
+  final RemoteEngine engine;
+  @override
+  State<_AlertBanner> createState() => _AlertBannerState();
+}
+
+class _AlertBannerState extends State<_AlertBanner> {
+  Timer? _hide;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.engine.alert.addListener(_onAlert);
+  }
+
+  @override
+  void didUpdateWidget(_AlertBanner old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.engine, widget.engine)) {
+      old.engine.alert.removeListener(_onAlert);
+      widget.engine.alert.addListener(_onAlert);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.engine.alert.removeListener(_onAlert);
+    _hide?.cancel();
+    super.dispose();
+  }
+
+  void _onAlert() {
+    _hide?.cancel();
+    if (widget.engine.alert.value != null) {
+      _hide = Timer(const Duration(seconds: 8), _dismiss);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _dismiss() => widget.engine.alert.value = null;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.engine.alert.value;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      child: a == null
+          ? const SizedBox.shrink(key: ValueKey('no-alert'))
+          : Material(
+              key: ValueKey(a.kind + a.title),
+              color: const Color(0xFF2A1A12),
+              borderRadius: BorderRadius.circular(14),
+              elevation: 6,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: _dismiss,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Row(children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        color: Color(0xFFFFB454), size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(a.title,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14)),
+                          const SizedBox(height: 2),
+                          Text(a.body,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Color(0xFFE0D0C4), fontSize: 12.5)),
+                        ],
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
     );
   }
 }

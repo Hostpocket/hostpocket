@@ -25,3 +25,8 @@ void goTo(String url) {}
 
 /// Native: no share sheet wired here; caller copies to the clipboard.
 Future<bool> shareText(String title, String text, String url) async => false;
+
+/// Native: no OS notification here (would need a plugin + permissions);
+/// the in-app alert banner + haptic covers it.
+void showSystemNotification(String title, String body) {}
+Future<bool> requestNotificationPermission() async => false;

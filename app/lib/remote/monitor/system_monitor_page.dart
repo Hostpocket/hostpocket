@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'alerts_sheet.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
@@ -46,6 +47,13 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
         backgroundColor: Colors.transparent,
         title: const Text('SYSTEM MONITOR', style: T.label),
         centerTitle: false,
+        actions: [
+          IconButton(
+            tooltip: 'Alerts',
+            icon: const Icon(Icons.notifications_active_outlined),
+            onPressed: () => showAlertsSheet(context),
+          ),
+        ],
       ),
       body: LiquidBackdrop(
         child: s == null

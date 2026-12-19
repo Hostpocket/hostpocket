@@ -15,6 +15,7 @@ import 'tether_hub.dart';
 import 'core/live_update.dart';
 import 'core/telemetry.dart';
 import 'core/domain_move.dart';
+import 'remote/alerts.dart';
 import 'core/version_gate.dart';
 import 'core/update_check.dart';
 import 'ui/tether_style.dart';
@@ -79,6 +80,7 @@ void main() async {
   // Anonymous, content-free usage analytics (consent-gated). Fire-and-forget.
   // Domain move: import saved computers from the old address (#import=) and
   // capture ?src= before anything reads prefs or the URL is cleaned.
+  unawaited(HostAlerts.instance.load()); // alert thresholds (tiny prefs read)
   await DomainMove.consumeLaunchUrl()
       .timeout(const Duration(seconds: 4), onTimeout: () {});
   unawaited(Telemetry.init(

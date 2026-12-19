@@ -57,3 +57,22 @@ Future<bool> shareText(String title, String text, String url) async {
     return false;
   }
 }
+
+/// Web Notification when the tab/PWA is in the background and the user
+/// granted permission (asked when they turn alerts on). Silent otherwise.
+void showSystemNotification(String title, String body) {
+  try {
+    if (web.Notification.permission != 'granted') return;
+    if (web.document.visibilityState == 'visible') return; // banner shows
+    web.Notification(title, web.NotificationOptions(body: body, tag: 'hp-alert'));
+  } catch (_) {}
+}
+
+Future<bool> requestNotificationPermission() async {
+  try {
+    final r = await web.Notification.requestPermission().toDart;
+    return r.toDart == 'granted';
+  } catch (_) {
+    return false;
+  }
+}

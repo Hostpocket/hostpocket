@@ -8,9 +8,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/auth.dart';
+import '../core/platform_bits.dart' show showSystemNotification;
 import '../core/device_identity.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import 'alerts.dart';
 import '../signaling/signaling_client.dart';
 import 'latency_tuner_io.dart' if (dart.library.js_interop) 'latency_tuner_web.dart';
 import 'remote_log.dart';
@@ -507,12 +509,14 @@ class RemoteEngine extends ChangeNotifier {
       switch (msg['t']) {
         case 'host-info':
           hostInfo = msg;
+          HostAlerts.instance.reset();
           if (msg['vitals'] is Map) {
             vitals = (msg['vitals'] as Map).cast<String, dynamic>();
           }
           notifyListeners();
         case 'vitals':
           vitals = (msg['v'] as Map).cast<String, dynamic>();
+          _checkAlerts(vitals!);
           notifyListeners();
         case 'cc-sysmon-frame':
           sysmon = (msg['f'] as Map).cast<String, dynamic>();
@@ -1214,6 +1218,19 @@ class RemoteEngine extends ChangeNotifier {
     }
     phase = p;
     notifyListeners();
+  }
+
+  /// Latest threshold alert for the overlay banner (null = none showing).
+  final alert = ValueNotifier<HostAlert?>(null);
+
+  void _checkAlerts(Map<String, dynamic> v) {
+    final a = HostAlerts.instance.check(v,
+        host: (hostInfo?['name'] as String?) ?? 'Your computer');
+    if (a == null) return;
+    alert.value = a;
+    HapticFeedback.heavyImpact();
+    showSystemNotification(a.title, a.body); // web, if allowed + tab hidden
+    Telemetry.featureAction('alerts', a.kind);
   }
 
   /// Anonymous per-session id (telemetry only) tying start/beats/end.
