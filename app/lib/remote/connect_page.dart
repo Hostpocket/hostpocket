@@ -21,6 +21,7 @@ import '../core/telemetry.dart';
 import '../core/hard_refresh.dart';
 import '../core/update_check.dart';
 import '../onboarding/cinematic_intro.dart';
+import '../features_page.dart';
 import '../ui/tether_style.dart';
 import 'dashboard/agent_dashboard.dart';
 import 'qr_scan_page.dart';
@@ -649,6 +650,8 @@ class _ConnectPageState extends State<ConnectPage> {
                             builder: (ctx) => CinematicIntro(
                                 onDone: () => Navigator.of(ctx).pop()),
                           ))),
+                  _miniAction(Icons.auto_stories_outlined, 'FEATURES',
+                      () => showFeatures(context)),
                   _miniAction(Icons.chat_bubble_outline_rounded, 'FEEDBACK',
                       () => showFeedbackSheet(context)),
                   _miniAction(Icons.ios_share_rounded, 'SHARE', _shareApp),

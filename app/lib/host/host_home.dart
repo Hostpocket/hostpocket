@@ -21,6 +21,7 @@ import '../core/update_check.dart';
 import '../main.dart' show resolveSignalingUrl;
 import '../remote/connect_page.dart';
 import '../servers/servers_home.dart';
+import '../features_page.dart';
 import '../ui/tether_style.dart';
 import 'cinematic_onboarding.dart';
 import 'host_engine.dart';
@@ -579,15 +580,22 @@ class _HostHomePageState extends State<HostHomePage> {
 
           // --- footer: replay the cinematic intro anytime -------------------
           const SizedBox(height: 10),
-          Center(
-            child: TextButton.icon(
+          Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+            TextButton.icon(
+              icon: const Icon(Icons.auto_stories_outlined,
+                  size: 16, color: T.inkDim),
+              label: Text('EVERYTHING IT DOES',
+                  style: T.label.copyWith(fontSize: 10, color: T.inkDim)),
+              onPressed: () => showFeatures(context),
+            ),
+            TextButton.icon(
               icon: const Icon(Icons.play_circle_outline_rounded,
                   size: 16, color: T.inkFaint),
               label: Text('REPLAY INTRO',
                   style: T.label.copyWith(fontSize: 10, color: T.inkFaint)),
               onPressed: CinematicMode.enter,
             ),
-          ),
+          ]),
         ]);
   }
 

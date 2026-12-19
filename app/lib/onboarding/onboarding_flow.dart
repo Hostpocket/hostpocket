@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../core/auth.dart';
 import '../host/host_engine.dart';
+import '../features_page.dart';
 import '../ui/tether_style.dart';
 import 'parallax.dart';
 import 'tether_scene.dart';
@@ -105,6 +106,11 @@ class _OnboardingFlowState extends State<OnboardingFlow>
           body:
               'End-to-end encrypted, peer-to-peer. Our server only introduces your devices, then steps aside. It can never see your screen.',
           scene: TetherScene(TetherSceneState.sealed, animate: !_reduced),
+        ),
+        _Beat(
+          title: 'WHAT YOU\nCAN DO',
+          scene: null,
+          builder: (context, next) => FeatureTaster(onNext: next),
         ),
         if (widget.isHost) ..._hostSetupBeats else ..._remoteSetupBeats,
         _Beat(
@@ -240,18 +246,20 @@ class _OnboardingFlowState extends State<OnboardingFlow>
 
 class _Beat {
   _Beat({
-    required this.eyebrow,
+    this.eyebrow,
     required this.title,
-    required this.body,
+    this.body,
     required this.scene,
     this.builder,
     this.cta,
   });
 
-  final String eyebrow;
+  final String? eyebrow;
   final String title;
-  final String body;
-  final Widget scene;
+  final String? body;
+
+  /// Null leaves the room to the content.
+  final Widget? scene;
 
   /// Optional interactive setup content replacing the default Next button.
   final Widget Function(BuildContext, VoidCallback next)? builder;
@@ -289,7 +297,7 @@ class _BeatView extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     // Scene floats above the words, deeper in the parallax stack.
-                    ParallaxLayer(
+                    if (beat.scene != null) ParallaxLayer(
                       controller: parallax,
                       depth: 0.5,
                       child: FloatingScene(
@@ -307,11 +315,15 @@ class _BeatView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(beat.eyebrow, style: T.label),
-                          const SizedBox(height: 12),
+                          if (beat.eyebrow != null) ...[
+                            Text(beat.eyebrow!, style: T.label),
+                            const SizedBox(height: 12),
+                          ],
                           Text(beat.title, style: T.display(context, size: 40)),
-                          const SizedBox(height: 14),
-                          Text(beat.body, style: T.body),
+                          if (beat.body != null) ...[
+                            const SizedBox(height: 14),
+                            Text(beat.body!, style: T.body),
+                          ],
                           const SizedBox(height: 26),
                           if (beat.builder != null)
                             beat.builder!(context, onNext)

@@ -82,6 +82,7 @@ flutter:
   assets:
     - assets/brand/tether-logo.png
     - assets/sounds/
+    - assets/features.json
     - assets/termius_migrate/
   # Bundled so the web app needs no Google font for normal text (rare scripts
   # and emoji still fall back to one), and so a terminal

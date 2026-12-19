@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
+import '../../features_page.dart';
 import '../../ui/tether_style.dart';
 import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
@@ -218,29 +219,41 @@ class _AgentDashboardState extends State<AgentDashboard> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                            foregroundColor: T.inkDim,
+                            minimumSize: const Size(44, 44)),
+                        onPressed: () => showFeatures(context, engine: engine),
+                        child: const Text('All features'),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
             if (sessions.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 110),
+                sliver: SliverToBoxAdapter(
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('NO AGENTS\nYET',
-                          style: T.display(context, size: 34)
-                              .copyWith(color: T.inkFaint)),
-                      const SizedBox(height: 12),
+                      const Text('Try first',
+                          style: TextStyle(
+                              color: T.ink,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      FeatureTaster(engine: engine),
+                      const SizedBox(height: 20),
                       Text(
-                        'Launch one below, or start claude / codex on $hostName through a Hostpocket terminal — it shows up here automatically.',
+                        'Coding agents show up here by themselves. Launch one '
+                        'below, or start claude or codex in a terminal on '
+                        '$hostName.',
                         style: T.body,
                       ),
-                      const SizedBox(height: 90),
                     ],
                   ),
                 ),
