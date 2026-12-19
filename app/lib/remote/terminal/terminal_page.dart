@@ -223,7 +223,7 @@ class _TerminalPageState extends State<TerminalPage> {
             radius: 26,
             blur: 30,
             child: SafeArea(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -244,18 +244,15 @@ class _TerminalPageState extends State<TerminalPage> {
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       _quickChip('New Claude', () {
                         Navigator.pop(ctx);
-                        engine.launchAgent('claude');
-                        _openFreshAfterLaunch(engine);
+                        _openSession(engine.launchAgent('claude'));
                       }),
                       _quickChip('Resume Claude', () {
                         Navigator.pop(ctx);
-                        engine.launchAgent('claude --continue');
-                        _openFreshAfterLaunch(engine);
+                        _openSession(engine.launchAgent('claude --continue'));
                       }),
                       _quickChip('New Codex', () {
                         Navigator.pop(ctx);
-                        engine.launchAgent('codex');
-                        _openFreshAfterLaunch(engine);
+                        _openSession(engine.launchAgent('codex'));
                       }),
                     ]),
                     const SizedBox(height: 16),
@@ -300,10 +297,9 @@ class _TerminalPageState extends State<TerminalPage> {
                           // in, so it picks up that project's context.
                           final name = e['name'] as String;
                           final resumable = name == 'claude' || name == 'codex';
-                          engine.launchAgent(
+                          _openSession(engine.launchAgent(
                               resumable ? '$name --continue' : name,
-                              cwd: e['cwd'] as String?);
-                          _openFreshAfterLaunch(engine);
+                              cwd: e['cwd'] as String?));
                         },
                       ),
                     if (exited.isNotEmpty) ...[
@@ -390,25 +386,12 @@ class _TerminalPageState extends State<TerminalPage> {
         ),
       );
 
-  /// After relaunching an external agent, hop to a fresh terminal showing the
-  /// newest Tether session once the host reports it.
-  void _openFreshAfterLaunch(RemoteEngine engine) {
-    // The host will add a new agent session; give it a moment, then attach to
-    // the most recent one.
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted) return;
-      final newest = engine.agentSessions.values
-          .where((s) => s.status != AgentStatus.exited)
-          .fold<AgentSessionInfo?>(null, (a, b) => a == null ? b : b);
-      if (newest != null) {
-        Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-                builder: (_) =>
-                    TerminalPage(engine: engine, attachTo: newest.id)));
-      }
-    });
-  }
+  /// Attach to exactly the session just launched (the host accepts an attach
+  /// before the session exists), never to "the newest one listed so far".
+  void _openSession(String sid) => Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+          builder: (_) => TerminalPage(engine: widget.engine, attachTo: sid)));
 
   @override
   Widget build(BuildContext context) {
