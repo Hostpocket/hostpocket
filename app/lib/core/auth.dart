@@ -20,6 +20,11 @@ import 'trust_store.dart';
 ///   remote -> host  : proof + device pubkey + ed25519 sig over nonce
 ///   host            : recompute HMAC from stored k; constant-time compare;
 ///                     check pubkey against allow-list (or queue for approval)
+///
+/// Both proofs cover the connection's two certificates ([ChannelBinding]), so
+/// the signaling server can't sit in the middle and pass them along. Apps from
+/// before 0.25.3 don't know this and still get in with the plain proof, except
+/// where either side has already seen the other do better.
 abstract final class MasterPassword {
   static Argon2id kdf({int memoryKib = 65536, int iterations = 3, int parallelism = 1}) =>
       Argon2id(
@@ -135,11 +140,13 @@ class HostAuth {
         .ready(Channels.control)
         .timeout(const Duration(seconds: 30));
     final nonce = MasterPassword.randomBytes(32);
+    final binding = await peer.binding();
     peer.send(
       Channels.control,
       ControlMsg.authChallenge(
         saltB64: verifier['salt']!,
         nonceB64: base64Encode(nonce),
+        bound: binding != null,
       ),
     );
 
@@ -148,15 +155,24 @@ class HostAuth {
         .firstWhere((m) => m['t'] == 'auth-proof')
         .timeout(const Duration(seconds: 60));
 
-    final expected =
-        await MasterPassword.proof(base64Decode(verifier['key']!), nonce);
+    final key = base64Decode(verifier['key']!);
+    final bound = binding != null && reply['b'] == 2;
+    final signed = bound ? binding.message('remote', nonce) : nonce;
+    final expected = await MasterPassword.proof(key, signed);
     final proofOk = MasterPassword.constantTimeEquals(
         base64Decode(reply['proof'] as String), expected);
 
     final pubB64 = reply['pub'] as String;
     final sigOk = await DeviceIdentity.verify(
-        nonce, base64Decode(reply['sig'] as String), base64Decode(pubB64));
+        signed, base64Decode(reply['sig'] as String), base64Decode(pubB64));
 
+    if (proofOk && sigOk && !bound && (trust.byKey(pubB64)?.bound ?? false)) {
+      peer.send(
+          Channels.control,
+          ControlMsg.authResult(
+              ok: false, reason: 'connection check failed, try again'));
+      return HostAuthResult(ok: false);
+    }
     if (!proofOk || !sigOk) {
       _recordFailure();
       peer.send(Channels.control,
@@ -182,13 +198,22 @@ class HostAuth {
         os: meta?['os'],
         model: meta?['model'],
         lastSeenAt: DateTime.now(),
+        bound: bound,
       ));
     } else {
       // Known device back again: bump last-seen + refresh reported meta.
-      await trust.touch(pubB64, os: meta?['os'], model: meta?['model']);
+      await trust.touch(pubB64,
+          os: meta?['os'], model: meta?['model'], bound: bound);
     }
 
-    peer.send(Channels.control, ControlMsg.authResult(ok: true));
+    peer.send(
+        Channels.control,
+        ControlMsg.authResult(
+            ok: true,
+            hostProof: bound
+                ? base64Encode(await MasterPassword.proof(
+                    key, binding.message('host', nonce)))
+                : null));
     // Prefer the owner's rename for the host status line.
     final display = trust.byKey(pubB64)?.displayName ?? name;
     return HostAuthResult(
@@ -198,7 +223,18 @@ class HostAuth {
 
 /// Remote side of the handshake.
 class RemoteAuth {
-  RemoteAuth({required this.identity, required this.deviceName, this.meta});
+  RemoteAuth(
+      {required this.identity,
+      required this.deviceName,
+      this.meta,
+      this.requireBound = false});
+
+  /// This computer has proved itself before ([provedHost]); accept no less.
+  final bool requireBound;
+
+  /// After [run]: the computer proved it knows the password, over this very
+  /// connection.
+  bool provedHost = false;
 
   final DeviceIdentity identity;
   final String deviceName;
@@ -238,8 +274,17 @@ class RemoteAuth {
       iterations: i,
       parallelism: par,
     );
-    final proof = await MasterPassword.proof(key, nonce);
-    final sig = await identity.sign(nonce);
+    final binding = challenge['b'] == 2 ? await peer.binding() : null;
+    if (requireBound && binding == null) {
+      return {
+        'ok': false,
+        'reason': "Couldn't confirm this is your computer. Update Hostpocket "
+            'on it, or forget it here and add it again.',
+      };
+    }
+    final signed = binding?.message('remote', nonce) ?? nonce;
+    final proof = await MasterPassword.proof(key, signed);
+    final sig = await identity.sign(signed);
 
     peer.send(
       Channels.control,
@@ -249,13 +294,25 @@ class RemoteAuth {
         deviceName: deviceName,
         signatureB64: base64Encode(sig),
         meta: meta,
+        bound: binding != null,
       ),
     );
 
     // May see a pending-approval result first, then the real verdict.
-    return peer
+    final result = await peer
         .on(Channels.control)
         .firstWhere((m) => m['t'] == 'auth-result' && m['pending'] != true)
         .timeout(const Duration(minutes: 3));
+    if (result['ok'] == true && binding != null) {
+      final hp = result['hp'];
+      final expected =
+          await MasterPassword.proof(key, binding.message('host', nonce));
+      provedHost = hp is String &&
+          MasterPassword.constantTimeEquals(base64Decode(hp), expected);
+      if (!provedHost) {
+        return {'ok': false, 'reason': "this computer couldn't prove itself"};
+      }
+    }
+    return result;
   }
 }

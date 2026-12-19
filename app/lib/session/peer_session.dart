@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../core/channel_binding.dart';
 import '../core/protocol.dart';
 import '../signaling/signaling_client.dart';
 
@@ -431,6 +432,23 @@ class PeerSession {
     final dc = _pick(channel);
     if (dc != null && dc.state == RTCDataChannelState.RTCDataChannelOpen) {
       dc.send(RTCDataChannelMessage(encodeMsg(msg)));
+    }
+  }
+
+  /// The two certificates of this connection as this side sees them, or null
+  /// if the platform can't say.
+  Future<ChannelBinding?> binding() async {
+    try {
+      final mine =
+          ChannelBinding.fingerprints((await pc.getLocalDescription())?.sdp);
+      final theirs =
+          ChannelBinding.fingerprints((await pc.getRemoteDescription())?.sdp);
+      final b = isHost
+          ? ChannelBinding(host: mine, remote: theirs)
+          : ChannelBinding(host: theirs, remote: mine);
+      return b.usable ? b : null;
+    } catch (_) {
+      return null;
     }
   }
 

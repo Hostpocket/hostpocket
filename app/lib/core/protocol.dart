@@ -135,9 +135,11 @@ abstract final class ControlMsg {
     int memoryKib = 65536,
     int iterations = 3,
     int parallelism = 1,
+    bool bound = false,
   }) =>
       {
         't': 'auth-challenge',
+        if (bound) 'b': 2, // can tie the proof to this connection
         'salt': saltB64,
         'nonce': nonceB64,
         'm': memoryKib,
@@ -154,9 +156,11 @@ abstract final class ControlMsg {
     required String deviceName,
     required String signatureB64, // ed25519 over nonce, proves key ownership
     Map<String, String>? meta,
+    bool bound = false,
   }) =>
       {
         't': 'auth-proof',
+        if (bound) 'b': 2,
         'proof': proofB64,
         'pub': devicePubKeyB64,
         'name': deviceName,
@@ -165,8 +169,19 @@ abstract final class ControlMsg {
       };
 
   /// host -> remote.
-  static Map<String, dynamic> authResult({required bool ok, String? reason, bool pendingApproval = false}) =>
-      {'t': 'auth-result', 'ok': ok, 'reason': reason, 'pending': pendingApproval};
+  /// [hostProof]: the computer shows it knows the password too.
+  static Map<String, dynamic> authResult(
+          {required bool ok,
+          String? reason,
+          bool pendingApproval = false,
+          String? hostProof}) =>
+      {
+        't': 'auth-result',
+        'ok': ok,
+        'reason': reason,
+        'pending': pendingApproval,
+        if (hostProof != null) 'hp': hostProof,
+      };
 
   // --- session housekeeping ---
 

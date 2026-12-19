@@ -342,6 +342,10 @@ class _ConnectPageState extends State<ConnectPage> {
       setState(() => _recents.removeWhere((h) => h['id'] == id));
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
+      await prefs.setStringList(RemoteEngine.provedHostsKey, [
+        ...?prefs.getStringList(RemoteEngine.provedHostsKey)
+            ?.where((h) => h != id),
+      ]);
     } else if (action == 'rename') {
       final ctrl = TextEditingController(text: r['name'] as String? ?? id);
       final name = await showDialog<String>(

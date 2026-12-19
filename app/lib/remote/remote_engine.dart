@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/auth.dart';
 import '../core/platform_bits.dart' show showSystemNotification;
 import '../core/device_identity.dart';
@@ -88,6 +89,9 @@ class RemoteEngine extends ChangeNotifier {
 
   /// Automatic reconnect attempts before giving up to [RemotePhase.offline].
   static const maxAutoRetries = 2;
+
+  /// Computers that have proved themselves over a bound connection.
+  static const provedHostsKey = 'tether.proved_hosts';
 
   /// 1-based attempt currently running while [phase] is reconnecting.
   int reconnectAttempt = 0;
@@ -335,8 +339,13 @@ class RemoteEngine extends ChangeNotifier {
 
     _setPhase(RemotePhase.authenticating);
     final identity = await DeviceIdentity.load();
+    final prefs = await SharedPreferences.getInstance();
+    final proved = prefs.getStringList(provedHostsKey) ?? const [];
     final auth = RemoteAuth(
-        identity: identity, deviceName: deviceName, meta: deviceMeta);
+        identity: identity,
+        deviceName: deviceName,
+        meta: deviceMeta,
+        requireBound: proved.contains(hostDeviceId));
 
     // Surface "waiting for host approval" while the host owner decides.
     final pendingSub = peer
@@ -351,6 +360,10 @@ class RemoteEngine extends ChangeNotifier {
     if (result['ok'] != true) {
       throw _AuthRejected(
           result['reason'] as String? ?? 'authentication failed');
+    }
+
+    if (auth.provedHost && !proved.contains(hostDeviceId)) {
+      unawaited(prefs.setStringList(provedHostsKey, [...proved, hostDeviceId]));
     }
 
     _listen(peer);

@@ -10,10 +10,17 @@ set -euo pipefail
 
 REL="https://github.com/ggaryaman12/tether-releases/releases/latest/download"
 DL="https://hostpocket-stats.vercel.app/dl"   # counts the install anonymously, then redirects to $REL
-# Opted out → fetch straight from GitHub: no analytics request at all.
+# Opted out → fetch straight from GitHub: no analytics request at all. Each
+# system has its own latest version, because a release may not cover them all.
 asset() { # file key (macos.zip | linux.tar.gz) -> download URL
-  if [ -n "${DO_NOT_TRACK:-}${HOSTPOCKET_NO_TELEMETRY:-}" ]; then echo "$REL/tether-$1"; else echo "$DL/$1?src=installer"; fi
+  if [ -n "${DO_NOT_TRACK:-}${HOSTPOCKET_NO_TELEMETRY:-}" ]; then
+    v="$(curl -fsS -m 8 https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json 2>/dev/null \
+      | sed -n "s/.*\"${1%%.*}\":\"\([0-9.]*\)\".*/\1/p")"
+    if [ -n "$v" ]; then echo "${REL%/latest/download}/download/v$v/tether-$1"; else echo "$REL/tether-$1"; fi
+  else echo "$DL/$1?src=installer"; fi
 }
+# Only an app signed with Hostpocket's own certificate gets installed.
+SIGNER='=identifier "dev.tether.tether" and anchor apple generic and certificate leaf[subject.OU] = "D2D5X282FP"'
 OS="$(uname -s)"
 STAGE="start"
 
@@ -43,19 +50,18 @@ case "$OS" in
     /usr/bin/ditto -x -k "$tmp/tether.zip" "$tmp/out" || die "unzip failed"
     app="$(/usr/bin/find "$tmp/out" -maxdepth 2 -name 'tether.app' -print -quit)"
     [ -n "$app" ] || die "tether.app not found in archive"
-    /usr/bin/codesign --verify --deep "$app" 2>/dev/null || die "the download is damaged, please try again"
+    /usr/bin/codesign --verify --deep -R "$SIGNER" "$app" 2>/dev/null || die "the download is damaged or not from Hostpocket, please try again"
     # Clear the quarantine flag so Gatekeeper opens the self-installed app.
     /usr/bin/xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
     # Copy next to the old app first and swap only once that worked, so a full
     # disk or an interrupted copy never leaves you without a working app.
-    new="/Applications/.tether-new.app"; old="/Applications/.tether-old.app"
-    rm -rf "$new" "$old"
+    new="/Applications/.tether-new.$$.app"; old="/Applications/.tether-old.$$.app"
     /bin/cp -R "$app" "$new" || { rm -rf "$new"; die "could not copy to /Applications (is the disk full?)"; }
     /usr/bin/osascript -e 'tell application "tether" to quit' >/dev/null 2>&1 || true
     sleep 1
     if [ -d /Applications/tether.app ]; then mv /Applications/tether.app "$old" || { rm -rf "$new"; die "could not replace the old app"; }; fi
     mv "$new" /Applications/tether.app || { [ ! -d "$old" ] || mv "$old" /Applications/tether.app; die "could not install the new app"; }
-    rm -rf "$old" "$tmp"
+    rm -rf "$tmp"
     # `hostpocket` command so it can be reopened from any terminal.
     cmd_dir=/usr/local/bin
     [ -w "$cmd_dir" ] || { cmd_dir="$HOME/.local/bin"; mkdir -p "$cmd_dir" 2>/dev/null || true; }
@@ -81,7 +87,12 @@ esac
 CMD
     STAGE=launch
     say "Launching Hostpocket…"
-    /usr/bin/open "/Applications/tether.app" || die "could not launch"
+    if ! /usr/bin/open "/Applications/tether.app"; then
+      # The old copy stays until the new one has opened.
+      if [ -d "$old" ]; then rm -rf /Applications/tether.app; mv "$old" /Applications/tether.app; say "Your previous version is back in place."; fi
+      die "could not launch"
+    fi
+    rm -rf "$old"
     ping ok
     say "Done. Hostpocket updates itself automatically from now on."
     say "Reopen it anytime: run \"hostpocket\", or Spotlight (⌘ Space) → \"tether\""

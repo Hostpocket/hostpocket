@@ -42,3 +42,26 @@ rollback (fixed), but neither verifies a signature.
 `scripts/publish-release.sh`; installers verify before installing. Longer term:
 Apple notarization and a Windows code-signing certificate (removes the
 SmartScreen "unknown publisher" warning) — both cost money.
+
+## Fixed in 0.25.3: the signaling server could have sat in the middle
+**Before:** the password proof covered only a nonce. Whoever controlled the
+signaling server could swap the WebRTC certificate fingerprints, connect to both
+sides and pass the handshake along. No sign that this ever happened; it would
+have needed control of our server.
+
+**Now:** both certificates are part of the proof (`core/channel_binding.dart`),
+and the computer proves it knows the password as well. After one such sign-in
+neither side accepts the older, weaker form from the other.
+
+**Left:** a phone app and a computer that are BOTH meeting for the first time
+with one of them older than 0.25.3 still use the old form. Once few users run
+older versions (dashboard → versions), refuse it outright in `HostAuth.run`.
+
+Verified with real WebRTC on macOS and in Chrome
+(`integration_test/auth_test.dart`), and against a simulated attacker
+(`test/channel_binding_test.dart`).
+
+## Installers (review 2)
+macOS: install.sh installs only an app signed by our certificate
+(team D2D5X282FP) and keeps the old copy until the new one has opened.
+Windows and Linux still rely on HTTPS + GitHub alone: no publisher certificate.

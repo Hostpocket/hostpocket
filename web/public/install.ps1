@@ -11,6 +11,11 @@ $rel  = "$dl/windows.zip?src=installer"  # anonymous count, then redirects to Gi
 # Opted out → fetch straight from GitHub: no analytics request at all.
 if ($env:DO_NOT_TRACK -or $env:HOSTPOCKET_NO_TELEMETRY) {
   $rel = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download/tether-windows.zip'
+  # Windows has its own latest version: a release may not cover every system.
+  try {
+    $v = (Invoke-RestMethod -TimeoutSec 8 -Uri 'https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json').windows
+    if ($v -match '^[0-9.]+$') { $rel = "https://github.com/ggaryaman12/tether-releases/releases/download/v$v/tether-windows.zip" }
+  } catch {}
 }
 $stage = 'start'
 
@@ -58,7 +63,6 @@ try {
   if (Test-Path $backup) { Move-Item $backup $dest }   # roll back
   throw
 }
-if (Test-Path $backup) { Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue }
 
 $exe = Get-ChildItem -Path $dest -Recurse -Filter 'tether.exe' | Select-Object -First 1
 if (-not $exe) { throw 'tether.exe not found in archive' }
@@ -76,7 +80,14 @@ foreach ($dir in @(
 
 $stage = 'launch'
 Write-Host "> Launching Hostpocket..." -ForegroundColor Green
-Start-Process $exe.FullName
+try {
+  Start-Process $exe.FullName
+} catch {
+  # The old copy stays until the new one has started.
+  if (Test-Path $backup) { Remove-Item -Recurse -Force $dest; Move-Item $backup $dest; Write-Host '> Your previous version is back in place.' }
+  throw
+}
+if (Test-Path $backup) { Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue }
 Ping 'ok'
 Write-Host "> Done. Hostpocket updates itself automatically from now on." -ForegroundColor Green
 Write-Host "> Reopen it anytime from the Start Menu or the 'Tether' desktop shortcut." -ForegroundColor Green

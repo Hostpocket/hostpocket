@@ -12,9 +12,14 @@ class TrustedDevice {
     this.os,
     this.model,
     this.lastSeenAt,
+    this.bound = false,
   });
 
   final String publicKeyB64;
+
+  /// Has signed in with a proof tied to the connection. From then on nothing
+  /// weaker is accepted from it: a fallback would be what an attacker forces.
+  final bool bound;
 
   /// Name the device reported at approval time ("Safari on iPhone").
   final String name;
@@ -45,8 +50,10 @@ class TrustedDevice {
     String? os,
     String? model,
     DateTime? lastSeenAt,
+    bool? bound,
   }) =>
       TrustedDevice(
+        bound: bound ?? this.bound,
         publicKeyB64: publicKeyB64,
         name: name,
         approvedAt: approvedAt,
@@ -64,6 +71,7 @@ class TrustedDevice {
         if (os != null) 'os': os,
         if (model != null) 'model': model,
         if (lastSeenAt != null) 'seen': lastSeenAt!.toIso8601String(),
+        if (bound) 'bound': true,
       };
 
   static TrustedDevice fromJson(Map<String, dynamic> j) => TrustedDevice(
@@ -71,6 +79,7 @@ class TrustedDevice {
         name: j['name'] as String,
         approvedAt: DateTime.parse(j['at'] as String),
         customName: j['rename'] as String?,
+        bound: j['bound'] == true,
         os: j['os'] as String?,
         model: j['model'] as String?,
         lastSeenAt:
@@ -134,6 +143,7 @@ class TrustStore {
                 os: d.os,
                 model: d.model,
                 lastSeenAt: d.lastSeenAt,
+                bound: d.bound,
               )
             : d,
     ]);
@@ -141,11 +151,15 @@ class TrustStore {
 
   /// Update last-seen + refresh reported meta on every successful auth.
   Future<void> touch(String publicKeyB64,
-      {String? os, String? model}) async {
+      {String? os, String? model, bool bound = false}) async {
     await _save([
       for (final d in devices)
         d.publicKeyB64 == publicKeyB64
-            ? d.copyWith(lastSeenAt: DateTime.now(), os: os, model: model)
+            ? d.copyWith(
+                lastSeenAt: DateTime.now(),
+                os: os,
+                model: model,
+                bound: d.bound || bound)
             : d,
     ]);
   }
