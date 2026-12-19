@@ -108,6 +108,7 @@ class Telemetry {
     'feature_open', 'feature_action', 'pairing_completed',
     'update_installed', 'error_surfaced', 'intro_completed', 'intro_skipped',
     'intro_started', 'session_beat', 'connect_attempt', 'app_background',
+    'connect_path', 'conn_drop',
   };
 
   /// Test/QA builds: `--dart-define=TETHER_NO_TELEMETRY=true` compiles every
@@ -145,6 +146,17 @@ class Telemetry {
         if (DomainMove.onLegacyDomain) 'legacy_domain': true,
       });
   static void appBackground() => track('app_background');
+  /// How the P2P connection got through + measured round-trip time.
+  static void connectPath(
+          {required String local, required String remote, int? rttMs}) =>
+      track('connect_path', {
+        'local': local,
+        'remote': remote,
+        if (rttMs != null) 'rtt_ms': rttMs,
+      });
+  /// A live connection dropped and had to reconnect.
+  static void connDrop(String reason) =>
+      track('conn_drop', {'reason': reason});
   static void connectAttempt(String via) =>
       track('connect_attempt', {'via': via});
   static void hostOnline(String os) => track('host_online', {'os': os});

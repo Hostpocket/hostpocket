@@ -8,6 +8,7 @@ const ALLOWED_EVENTS = new Set([
   'feature_open', 'feature_action', 'pairing_completed',
   'update_installed', 'error_surfaced', 'intro_completed', 'intro_skipped',
   'intro_started', 'session_beat', 'connect_attempt', 'app_background',
+  'connect_path', 'conn_drop',
   // landing page (hostpocket.vercel.app)
   'page_view', 'cta_click', 'section_view',
 ]);

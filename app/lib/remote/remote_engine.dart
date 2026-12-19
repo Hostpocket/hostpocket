@@ -604,17 +604,25 @@ class RemoteEngine extends ChangeNotifier {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
           _discTimer?.cancel();
           _discTimer = null;
+          unawaited(_reportPath(peer));
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
           // Often transient (network flip, brief radio dropout). Let ICE try
           // to recover before rebuilding the whole session.
           _discTimer ??= Timer(const Duration(seconds: 6), () {
             _discTimer = null;
             RemoteLog.emit('conn', 'ICE disconnected 6s — reconnecting');
+            if (everConnected) Telemetry.connDrop('ice_disconnected');
             _scheduleReconnect();
           });
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
         case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
           RemoteLog.emit('conn', 'peer connection $st — reconnecting');
+          if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+            // Never connected = P2P couldn't get through (what a relay fixes).
+            everConnected
+                ? Telemetry.connDrop('ice_failed')
+                : Telemetry.error('ice_failed');
+          }
           _scheduleReconnect();
         default:
           break;
@@ -623,6 +631,38 @@ class RemoteEngine extends ChangeNotifier {
   }
 
   Timer? _remoteStatsTimer;
+
+  bool _pathReported = false;
+
+  /// Once per engine: which path the connection took (host = same network,
+  /// srflx/prflx = direct through NAT via STUN, relay = TURN) and the RTT.
+  /// Tells us how often users would need a relay, and real latency. One
+  /// getStats walk — negligible.
+  Future<void> _reportPath(PeerSession peer) async {
+    if (_pathReported) return;
+    _pathReported = true;
+    try {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final reports = await peer.pc.getStats();
+      final byId = {for (final r in reports) r.id: r};
+      for (final r in reports) {
+        final v = r.values;
+        if (r.type != 'candidate-pair') continue;
+        final active = v['selected'] == true ||
+            (v['nominated'] == true && v['state'] == 'succeeded');
+        if (!active) continue;
+        String type(Object? id) =>
+            (byId[id]?.values['candidateType'] as String?) ?? 'unknown';
+        final rtt = (v['currentRoundTripTime'] as num?)?.toDouble();
+        Telemetry.connectPath(
+          local: type(v['localCandidateId']),
+          remote: type(v['remoteCandidateId']),
+          rttMs: rtt == null ? null : (rtt * 1000).round(),
+        );
+        return;
+      }
+    } catch (_) {}
+  }
 
   /// Web forensics: sample inbound video RTP + the selected ICE pair every 3s
   /// into the -LOGS room. Separates "packets never arrive at the browser"

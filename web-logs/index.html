@@ -187,6 +187,7 @@ function loadStats(){
       card('MOST-USED FEATURES (by devices)',featHtml,true)+
       card('DEEPEST ACTIONS',rows(d.actions))+
       card('SESSION LENGTHS',rows(d.durations))+
+      card('CONNECTION QUALITY',`<div class="big">${d.connection.rtt_median_ms??'–'}<span class="sub2"> ms median</span></div><div class="sub2">p90 ${d.connection.rtt_p90_ms??'–'} ms · ${d.connection.samples} connections · ${d.connection.drops_per_session} drops/session · ${d.connection.ice_failed_first_connect} couldn't connect (P2P blocked)</div>`+rows(d.connection.paths)+rows(Object.fromEntries(Object.entries(d.connection.drop_reasons).map(([k,v])=>['drop: '+k,v]))))+
       card('CONNECT VIA',rows(d.connect_via))+
       card('PLATFORMS',rows(d.platforms))+
       card('VERSIONS',rows(d.versions))+

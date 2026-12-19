@@ -94,6 +94,7 @@ export default async function handler(req, res) {
   const firstSeen = {}, seenDays = {};
   const move = { shown: new Set(), tap: new Set() };
   const updates = {};
+  const conn = { paths: {}, rtts: [], drops: 0, dropReasons: {} };
   const feedback = [];                 // newest last (data is ascending)
   const moods = {};
   const lastVer = {};                  // aid -> { platform, v } (latest seen)
@@ -216,6 +217,17 @@ export default async function handler(req, res) {
         }
         break;
       case 'update_installed': inc(updates, `${p.from_version} → ${p.to_version}`); break;
+      case 'connect_path': {
+        // host = same network · srflx/prflx = direct through NAT · relay = TURN
+        const kind = (p.local === 'relay' || p.remote === 'relay') ? 'relay'
+          : (p.local === 'host' && p.remote === 'host') ? 'same network'
+          : 'direct over internet';
+        inc(conn.paths, kind);
+        const r = Number(p.rtt_ms);
+        if (Number.isFinite(r) && r >= 0 && r < 10000) conn.rtts.push(r);
+        break;
+      }
+      case 'conn_drop': conn.drops++; inc(conn.dropReasons, p.reason); break;
     }
   }
 
@@ -384,6 +396,16 @@ export default async function handler(req, res) {
     updates,
     durations,
     sessions: { count: mins.length, median_min: median },
+    connection: (() => {
+      const r = conn.rtts.slice().sort((a, b) => a - b);
+      const q = (f) => (r.length ? r[Math.min(r.length - 1, Math.floor(r.length * f))] : null);
+      return {
+        paths: conn.paths, rtt_median_ms: q(0.5), rtt_p90_ms: q(0.9), samples: r.length,
+        drops: conn.drops, drop_reasons: conn.dropReasons,
+        drops_per_session: mins.length ? +(conn.drops / mins.length).toFixed(2) : 0,
+        ice_failed_first_connect: errors.ice_failed ?? 0,
+      };
+    })(),
     errors,
     errors_by_version: errByVer,
     crashes,
