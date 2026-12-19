@@ -71,7 +71,10 @@ case "${1:-}" in
     [ -S "$sock" ] || { echo "Hostpocket isn't running. Open it with: hostpocket" >&2; exit 1; }
     reply=$(printf '%s\n' "$*" | LC_ALL=C tr '\n' ' ' | { cat; echo; } | /usr/bin/nc -U -w 3 "$sock" 2>/dev/null)
     [ "$reply" = sent ] && exit 0
-    echo "Not sent: ${reply:-Hostpocket did not answer}" >&2; exit 1 ;;
+    # Nobody listening is normal, not an error: never fail a script over it.
+    echo "Not sent: ${reply:-Hostpocket did not answer}" >&2
+    [ "$reply" = "no phone connected" ] && exit 0
+    exit 1 ;;
   -h|--help|help) echo 'hostpocket                  open the app'; echo 'hostpocket notify "message"  alert your connected phone' ;;
   *) exec /usr/bin/open -a tether "$@" ;;
 esac

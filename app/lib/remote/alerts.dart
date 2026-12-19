@@ -121,15 +121,30 @@ class HostAlerts {
   /// No entry yet = nothing seen from that source since connecting.
   final _needing = <String, Set<String>>{};
 
+  /// When each one stopped waiting. A redraw looks like "busy" for a moment
+  /// and then "waiting" again; that is the same question, not a new one.
+  final _leftAt = <String, DateTime>{};
+  static const sameQuestion = Duration(seconds: 20);
+
+  /// Answered from this app: whatever it asks next is new.
+  void answered(String source, String id) => _leftAt.remove('$source:$id');
+
   /// Feed the full set of agents that need the user right now. Alerts once
   /// for each agent that NEWLY entered that state (not again until it leaves
   /// and comes back). The first snapshot after connecting is silent — you
   /// can already see those on the board.
   HostAlert? checkAgents(String source, Map<String, String> needing) {
     final before = _needing[source];
+    for (final id in before ?? const <String>{}) {
+      if (!needing.containsKey(id)) _leftAt['$source:$id'] = _now();
+    }
     _needing[source] = needing.keys.toSet();
     if (before == null) return null;
-    final fresh = needing.keys.where((id) => !before.contains(id)).toList();
+    final fresh = needing.keys.where((id) {
+      if (before.contains(id)) return false;
+      final left = _leftAt['$source:$id'];
+      return left == null || _now().difference(left) > sameQuestion;
+    }).toList();
     final s = settings.value;
     if (!s.enabled || !s.agents || fresh.isEmpty) return null;
     final title = needing[fresh.first]!;

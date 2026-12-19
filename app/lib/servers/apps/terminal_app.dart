@@ -296,6 +296,7 @@ class _TerminalAppState extends State<TerminalApp> {
                     _terminal,
                     controller: _ctrl,
                     scrollController: _scroll,
+                    textStyle: T.terminal,
                     theme: _theme,
                     autofocus: true,
                     backgroundOpacity: 0,

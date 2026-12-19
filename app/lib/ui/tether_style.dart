@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:xterm/xterm.dart' show TerminalStyle;
 
 /// Tether design language.
 ///
@@ -41,10 +42,16 @@ abstract final class T {
   static const bodyInk = TextStyle(fontSize: 15, height: 1.5, color: ink);
 
   static const mono = TextStyle(
-    fontFamily: 'monospace',
+    fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'],
     fontSize: 15,
     letterSpacing: 1.2,
     color: ink,
+  );
+
+  static const terminal = TerminalStyle(
+    fontSize: 13,
+    fontFamily: 'HostpocketMono',
+    fontFamilyFallback: ['TerminalSymbols', 'Menlo', 'Consolas', 'monospace'],
   );
 
   // --- shape / spacing -------------------------------------------------------

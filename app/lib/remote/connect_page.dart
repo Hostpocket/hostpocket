@@ -235,7 +235,8 @@ class _ConnectPageState extends State<ConnectPage> {
   /// Record a successful connection: bubble the host to the top of the saved
   /// list and, if opted in, stash the password in secure storage for
   /// one-tap reconnect.
-  Future<void> _rememberHost(String id, {String? name, String? password}) async {
+  Future<void> _rememberHost(String id,
+      {String? name, String? password, String? server}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('tether.last_host', id);
     final existing =
@@ -246,6 +247,7 @@ class _ConnectPageState extends State<ConnectPage> {
       'name': name ?? existing?['name'] ?? id,
       'saved': password != null || (existing?['saved'] == true),
       'at': DateTime.now().toIso8601String(),
+      if (server != null && server != kDefaultSignalingUrl) 'server': server,
     });
     if (_recents.length > 8) _recents = _recents.sublist(0, 8);
     await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
@@ -288,6 +290,8 @@ class _ConnectPageState extends State<ConnectPage> {
         unawaited(_engine?.disconnect());
       }
       _hostId.text = id;
+      // Each computer is reached through the server it was paired on.
+      _server.text = r['server'] as String? ?? '';
       _error = null;
     });
     final pw = await _savedPassword(id);
@@ -506,7 +510,8 @@ class _ConnectPageState extends State<ConnectPage> {
           }
           _rememberHost(id,
               name: engine.hostInfo?['name'] as String?,
-              password: remember ? password : null);
+              password: remember ? password : null,
+              server: '$server');
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => AgentDashboard(engine: engine)),
@@ -550,6 +555,14 @@ class _ConnectPageState extends State<ConnectPage> {
       }
       unawaited(engine.disconnect());
     }
+  }
+
+  void _cancel() {
+    setState(() {
+      _attempt++; // whatever that attempt still does is ignored
+      _busy = false;
+    });
+    unawaited(_engine?.disconnect());
   }
 
   Widget _miniAction(IconData icon, String label, VoidCallback onTap) =>
@@ -648,7 +661,9 @@ class _ConnectPageState extends State<ConnectPage> {
                   ),
                 ],
                 const SizedBox(height: 18),
-                TStatus(
+                // A browser can't check this without connecting, so it only
+                // speaks up where it really knows.
+                if (!kIsWeb) TStatus(
                   switch (_serverOk) {
                     null => 'Checking server…',
                     true => 'Server reachable',
@@ -799,6 +814,16 @@ class _ConnectPageState extends State<ConnectPage> {
                     ),
                   ),
                 ),
+                if (_busy)
+                  Center(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                          foregroundColor: T.ink,
+                          minimumSize: const Size(88, 48)),
+                      onPressed: _cancel,
+                      child: const Text('Cancel'),
+                    ),
+                  ),
                 if (pending) ...[
                   const SizedBox(height: 18),
                   const TStatus('Waiting for approval on the computer',

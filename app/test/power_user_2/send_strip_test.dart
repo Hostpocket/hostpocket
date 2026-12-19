@@ -31,7 +31,7 @@ void main() {
               onCtrl: () {},
               keyboardOpen: false,
               onKeyboard: () {},
-              onAttach: () {}),
+              onPaste: () {}),
         ]),
       )),
     ));

@@ -13,7 +13,7 @@ class TerminalKeyBar extends StatelessWidget {
     required this.onCtrl,
     required this.keyboardOpen,
     required this.onKeyboard,
-    this.onAttach,
+    this.onPaste,
   });
 
   final void Function(List<int>) onBytes;
@@ -22,8 +22,7 @@ class TerminalKeyBar extends StatelessWidget {
   final bool keyboardOpen;
   final VoidCallback onKeyboard;
 
-  /// Null hides the button (older computer, or no picker on this device).
-  final VoidCallback? onAttach;
+  final VoidCallback? onPaste;
 
   static const _esc = 0x1b;
 
@@ -44,27 +43,28 @@ class TerminalKeyBar extends StatelessWidget {
                 : Icons.keyboard_outlined,
             onTap: onKeyboard),
         gap,
-        if (onAttach != null) ...[
-          _Key(
-              name: 'Send a photo or file',
-              icon: Icons.attach_file_rounded,
-              onTap: onAttach!),
-          gap,
-        ],
         Expanded(
           child: ListView(scrollDirection: Axis.horizontal, children: [
-            // Esc and up/down first: they answer an agent's menus.
+            // What agents need most comes first and fits a 390 pt phone:
+            // Esc, Ctrl (then C), up and down.
             send('Escape', [_esc], text: 'esc'),
+            gap,
+            _Key(name: 'Control', text: 'ctrl', on: ctrl, onTap: onCtrl),
             gap,
             send('Up', [_esc, 0x5b, 0x41], icon: Icons.arrow_upward_rounded),
             gap,
             send('Down', [_esc, 0x5b, 0x42],
                 icon: Icons.arrow_downward_rounded),
             gap,
-            _Key(name: 'Control', text: 'ctrl', on: ctrl, onTap: onCtrl),
-            gap,
             send('Tab', [0x09], text: 'tab'),
             gap,
+            if (onPaste != null) ...[
+              _Key(
+                  name: 'Paste',
+                  icon: Icons.content_paste_rounded,
+                  onTap: onPaste!),
+              gap,
+            ],
             send('Left', [_esc, 0x5b, 0x44], icon: Icons.arrow_back_rounded),
             gap,
             send('Right', [_esc, 0x5b, 0x43],
@@ -128,9 +128,9 @@ class _Key extends StatelessWidget {
           },
           child: Container(
             height: 44,
-            constraints: BoxConstraints(minWidth: primary ? 60 : 44),
+            constraints: BoxConstraints(minWidth: primary ? 52 : 44),
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: icon != null
                 ? Icon(icon, color: fg, size: 20)
                 : Text(text!,

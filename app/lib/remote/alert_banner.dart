@@ -147,11 +147,11 @@ class _AlertBannerState extends State<AlertBanner> {
         : TextButton(
             style: TextButton.styleFrom(
                 foregroundColor: T.signal,
-                minimumSize: const Size(44, 44),
-                textStyle: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700)),
+                minimumSize: const Size(44, 44)),
             onPressed: () => _open(action.page),
-            child: Text(action.label),
+            child: Text(action.label,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700)),
           );
     return Dismissible(
       key: ObjectKey(a),

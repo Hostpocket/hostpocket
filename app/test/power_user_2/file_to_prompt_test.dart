@@ -28,7 +28,7 @@ void main() {
   }
 
   Future<String> pick(WidgetTester t, FakePeer p) async {
-    await t.tap(find.bySemanticsLabel('Send a photo or file'));
+    await t.tap(find.byTooltip('Send a photo or file'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
     return p.on_(Channels.files, 'put').last['id'] as String;
@@ -100,6 +100,5 @@ void main() {
     expect(e.fake!.on_(Channels.files, 'abort').map((m) => m['id']),
         isNot(contains(first)));
     await close(t);
-  }, skip: true); // Known: the first is cancelled silently. Needs a decision
-  // (queue, send side by side, or turn the button off while sending).
+  });
 }

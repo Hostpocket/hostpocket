@@ -82,7 +82,7 @@ class _LoopbackPageState extends State<LoopbackPage> {
                   padding: const EdgeInsets.all(16),
                   child: SelectableText(
                     _status!,
-                    style: const TextStyle(fontFamily: 'monospace'),
+                    style: const TextStyle(fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace']),
                   ),
                 ),
               ),

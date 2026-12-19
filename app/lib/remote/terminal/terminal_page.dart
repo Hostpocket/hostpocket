@@ -84,6 +84,7 @@ class _TerminalPageState extends State<TerminalPage> {
     sessionId = widget.attachTo ??
         'shell-${DateTime.now().millisecondsSinceEpoch}';
     widget.engine.addListener(_onEngine);
+    widget.engine.viewingSession = sessionId;
     _wire();
   }
 
@@ -149,6 +150,7 @@ class _TerminalPageState extends State<TerminalPage> {
           !HardwareKeyboard.instance.isControlPressed) {
         data = '\r';
       }
+      if (!data.startsWith('\x1b')) _markUsed();
       send(TerminalMsg.data(
           sessionId, base64Encode(code ?? utf8.encode(data))));
     };
@@ -184,6 +186,9 @@ class _TerminalPageState extends State<TerminalPage> {
   @override
   void dispose() {
     widget.engine.removeListener(_onEngine);
+    if (widget.engine.viewingSession == sessionId) {
+      widget.engine.viewingSession = null;
+    }
     _rx?.cancel();
     _fileFade?.cancel();
     _file?.cancel();
@@ -379,7 +384,7 @@ class _TerminalPageState extends State<TerminalPage> {
                         style: const TextStyle(
                             color: T.inkFaint,
                             fontSize: 11,
-                            fontFamily: 'monospace')),
+                            fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
                   ],
                 ),
               ),
@@ -399,15 +404,25 @@ class _TerminalPageState extends State<TerminalPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // Leaving ends a shell opened here (a shared or agent session carries on).
+    return PopScope(
+      canPop: !_wouldLose,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped || !await _confirmClose() || !context.mounted) return;
+        setState(() => _used = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) Navigator.of(context).maybePop();
+        });
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(widget.title ??
             widget.engine.agentSessions[widget.attachTo]?.title ??
             'Terminal'),
         actions: [
-          if (_canAttach && !_touch)
+          if (_canAttach)
             IconButton(
-              tooltip: 'Send a file',
+              tooltip: 'Send a photo or file',
               icon: const Icon(Icons.attach_file_rounded),
               onPressed: _attach,
             ),
@@ -425,6 +440,7 @@ class _TerminalPageState extends State<TerminalPage> {
               child: TerminalView(
                 terminal,
                 theme: _theme,
+                textStyle: T.terminal,
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                 key: _view,
                 focusNode: _termFocus,
@@ -436,7 +452,10 @@ class _TerminalPageState extends State<TerminalPage> {
                 backgroundOpacity: 1,
               ),
             ),
-            SendStrip(send: _file, onClose: _closeFile, onRetry: _retryFile),
+            SendStrip(
+                send: _file,
+                waiting: _queue.length,
+                onClose: _closeFile, onRetry: _retryFile),
             if (_touch)
               TerminalKeyBar(
                 onBytes: _raw,
@@ -444,10 +463,11 @@ class _TerminalPageState extends State<TerminalPage> {
                 onCtrl: () => setState(() => _ctrl = !_ctrl),
                 keyboardOpen: _keyboardOpen,
                 onKeyboard: _toggleKeyboard,
-                onAttach: _canAttach ? _attach : null,
+                onPaste: _paste,
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -465,7 +485,48 @@ class _TerminalPageState extends State<TerminalPage> {
 
   Future<void> _attach() async {
     final f = await (widget.debugPickFile ?? pickFile)(); // straight from the tap: browsers require it
-    if (f != null && mounted) _startFile(f);
+    if (f == null || !mounted) return;
+    // One at a time, in the order picked.
+    if (_file?.state == SendState.sending) {
+      setState(() => _queue.add(f));
+    } else {
+      _startFile(f);
+    }
+  }
+
+  final _queue = <PickedFile>[];
+
+  bool _used = false; // something was typed into a shell we opened
+  bool get _wouldLose => _used && spawned && widget.command == null;
+
+  void _markUsed() {
+    if (!_used && mounted) setState(() => _used = true);
+  }
+
+  Future<bool> _confirmClose() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          backgroundColor: T.surfaceRaised,
+          title: const Text('Close this terminal?'),
+          content: const Text('Anything still running in it will stop.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Keep it open')),
+            TextButton(
+                style: TextButton.styleFrom(foregroundColor: T.danger),
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Close')),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<void> _paste() async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (text == null || text.isEmpty || !mounted) return;
+    terminal.paste(text);
   }
 
   void _startFile(PickedFile f) {
@@ -496,7 +557,8 @@ class _TerminalPageState extends State<TerminalPage> {
     // As a paste where the program supports it: typed key by key, a path could
     // answer a menu the agent has just put up.
     terminal.paste('${quotePath(s.path!, windows: windows)} ');
-    _fileFade = Timer(const Duration(seconds: 3), _closeFile);
+    _fileFade =
+        Timer(Duration(seconds: _queue.isEmpty ? 3 : 1), _closeFile);
   }
 
   void _closeFile() {
@@ -505,6 +567,7 @@ class _TerminalPageState extends State<TerminalPage> {
     s.cancel();
     setState(() => _file = null);
     s.dispose();
+    if (_queue.isNotEmpty) _startFile(_queue.removeAt(0));
   }
 
   void _retryFile() {

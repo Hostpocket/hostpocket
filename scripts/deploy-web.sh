@@ -13,7 +13,7 @@ SIGNALING="${TETHER_SIGNALING:-wss://52-66-24-29.sslip.io/tether/ws}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "› Building Flutter web (signaling: $SIGNALING) …"
-( cd "$ROOT/app" && flutter build web --release \
+( cd "$ROOT/app" && flutter build web --release --no-web-resources-cdn \
     --dart-define=TETHER_SIGNALING="$SIGNALING" )
 
 echo "› Deploying to the 'web' Vercel project (→ hostpocket-app.vercel.app) …"

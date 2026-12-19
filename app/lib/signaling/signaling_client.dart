@@ -109,8 +109,13 @@ class SignalingClient {
       await client.close();
       throw SignalingRejected('unexpected ack: ${ack['type']}');
     }
+    client.peersOnJoin = (ack['peers'] as num?)?.toInt();
     return client;
   }
+
+  /// How many others were already in the room when we joined. 0 for a remote
+  /// means the computer isn't connected to the server at all.
+  int? peersOnJoin;
 
   /// Relay an opaque payload (SDP / ICE) to the other peer(s) in the room.
   void sendSignal(Map<String, dynamic> payload) {

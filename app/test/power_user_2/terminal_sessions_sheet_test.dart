@@ -49,7 +49,17 @@ void main() {
       (t) async {
     final e = await open(t, attachTo: null);
     await type(t, 'npm run deploy\n');
-    await close(t); // Back
+    final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(MaterialPageRoute<void>(builder: (_) => const SizedBox())); // has a page below?
+    await t.pumpAndSettle();
+    nav.pop();
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute(); // the phone's Back
+    await t.pumpAndSettle();
+    expect(find.text('Close this terminal?'), findsOneWidget);
+    await t.tap(find.text('Keep it open'));
+    await t.pumpAndSettle();
     expect(e.fake!.on_(Channels.terminal, 'kill'), isEmpty);
-  }, skip: true); // Known: by design today, with no warning.
+    await close(t);
+  });
 }

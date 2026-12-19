@@ -344,7 +344,7 @@ void main() {
         expect('${RemoteEngine.active.value!.signalingUrl}',
             kDefaultSignalingUrl);
       });
-    }, skip: true); // Known: the server is one app-wide setting, not per computer.
+    });
 
     testWidgets('a broken server address in the code is refused', (t) async {
       await run(t, () async {

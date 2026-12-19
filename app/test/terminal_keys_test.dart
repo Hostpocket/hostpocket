@@ -17,7 +17,7 @@ TerminalKeyBar bar(List<List<int>> out,
         onCtrl: () {},
         keyboardOpen: true,
         onKeyboard: () {},
-        onAttach: attach ? () {} : null);
+        onPaste: attach ? () {} : null);
 
 FileSend job(String name, {double at = 0}) => FileSend(
     PickedFile(name, 100, (s, e) async => Uint8List(e - s)),
@@ -45,7 +45,7 @@ void main() {
           home: Scaffold(
               body: Align(
                   alignment: Alignment.bottomCenter, child: bar(out)))));
-      for (final name in ['Hide keyboard', 'Send a photo or file', 'Escape', 'Backspace', 'Enter']) {
+      for (final name in ['Hide keyboard', 'Escape', 'Control', 'Backspace', 'Enter']) {
         final f = find.bySemanticsLabel(name);
         expect(f, findsOneWidget, reason: name);
         expect(t.getSize(f).height, greaterThanOrEqualTo(44));

@@ -89,10 +89,10 @@ class ConnectSequence extends StatelessWidget {
     Widget marker;
     if (failedHere) {
       marker = const Text('[FAIL]',
-          style: TextStyle(color: T.danger, fontFamily: 'monospace', fontSize: 12));
+          style: TextStyle(color: T.danger, fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'], fontSize: 12));
     } else if (done) {
       marker = const Text('[ OK ]',
-          style: TextStyle(color: T.signal, fontFamily: 'monospace', fontSize: 12));
+          style: TextStyle(color: T.signal, fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'], fontSize: 12));
     } else if (isCurrent) {
       marker = const SizedBox(
         width: 12,
@@ -101,7 +101,7 @@ class ConnectSequence extends StatelessWidget {
       );
     } else {
       marker = const Text('[    ]',
-          style: TextStyle(color: T.inkFaint, fontFamily: 'monospace', fontSize: 12));
+          style: TextStyle(color: T.inkFaint, fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'], fontSize: 12));
     }
 
     final color = failedHere

@@ -82,7 +82,7 @@ void main() {
     expect(got, [r'tests passed: 130 $(whoami) "ok" 🎉']);
     phone = false;
     final none = await run(['notify', 'x']);
-    expect(none.exitCode, 1);
+    expect(none.exitCode, 0); // normal: must not fail a build script
     expect(none.stderr, contains('no phone connected'));
     expect((await run(['notify'])).exitCode, 2);
     await n.stop();

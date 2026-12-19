@@ -61,7 +61,12 @@ void main() {
     expect(hit?.kind, 'agent');
     expect(hit?.body, contains('codex'));
     expect(a.checkAgents('pty', {'cc:1': 'Fix login', 'pty:2': 'codex'}), isNull);
-    expect(a.checkAgents('pty', {'cc:1': 'Fix login'}), isNull); // codex answered
+    expect(a.checkAgents('pty', {'cc:1': 'Fix login'}), isNull); // codex busy
+    // A redraw a moment later is the same question…
+    expect(a.checkAgents('pty', {'cc:1': 'Fix login', 'pty:2': 'codex'}), isNull);
+    // …but after a real answer, the next one is new.
+    a.checkAgents('pty', {'cc:1': 'Fix login'});
+    a.answered('pty', 'pty:2');
     expect(a.checkAgents('pty', {'cc:1': 'Fix login', 'pty:2': 'codex'})?.kind, 'agent');
   });
 

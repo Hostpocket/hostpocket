@@ -7,8 +7,11 @@ import 'file_sender.dart';
 /// what happened. Slides in with the first file and folds away by itself.
 class SendStrip extends StatelessWidget {
   const SendStrip(
-      {super.key, required this.send, required this.onClose, this.onRetry});
+      {super.key, required this.send, required this.onClose, this.onRetry, this.waiting = 0});
   final FileSend? send;
+
+  /// Files picked after this one.
+  final int waiting;
 
   /// Cancel while sending, dismiss afterwards.
   final VoidCallback onClose;
@@ -36,7 +39,8 @@ class SendStrip extends StatelessWidget {
         ? s.error!
         : sent
             ? 'Added to the prompt'
-            : '${(s.progress * 100).floor()}%';
+            : '${(s.progress * 100).floor()}%'
+                '${waiting > 0 ? ', $waiting more waiting' : ''}';
     return Container(
       constraints: const BoxConstraints(minHeight: 52), // taller with big text
       color: T.surface,

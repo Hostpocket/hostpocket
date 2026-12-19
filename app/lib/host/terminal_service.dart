@@ -59,9 +59,15 @@ class PtySession {
   final _osc = Osc7501();
   final _utf8 = Utf8Stream();
 
+  /// The program accepts pastes. Announced once at start, so a phone that
+  /// joins later must be told, or a file path would be typed key by key.
+  bool pasteMode = false;
+
   void recordOutput(Uint8List data) {
     lastOutputAt = DateTime.now();
     final text = _utf8.add(data);
+    final on = text.lastIndexOf('\x1b[?2004h'), off = text.lastIndexOf('\x1b[?2004l');
+    if (on != off) pasteMode = on > off;
     final r = _osc.feed(text);
     if (r != null) {
       if (r.hasReport) {
@@ -249,7 +255,10 @@ class TerminalService {
             // Replay current screen so the remote isn't blank; then nudge the
             // PTY (tiny resize) so a full-screen TUI like claude repaints.
             peer.send(Channels.terminal,
-                TerminalMsg.data(s.id, base64Encode(utf8.encode(s.tail))));
+                TerminalMsg.data(
+                    s.id,
+                    base64Encode(utf8.encode(
+                        '${s.tail}${s.pasteMode ? '\x1b[?2004h' : ''}'))));
             _nudge(s);
           }
         case 'detach':

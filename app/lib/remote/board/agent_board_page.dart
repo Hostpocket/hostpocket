@@ -343,7 +343,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                                 style: const TextStyle(
                                     color: T.inkFaint,
                                     fontSize: 11,
-                                    fontFamily: 'monospace')),
+                                    fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
                           ),
                       ]),
                       if (s.pendingPrompt != null) ...[
@@ -368,7 +368,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                                   color: T.inkDim,
                                   fontSize: 11,
                                   height: 1.4,
-                                  fontFamily: 'monospace')),
+                                  fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
                         ),
                       ],
                       if (needs) ...[
@@ -500,7 +500,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                             style: const TextStyle(
                                 color: T.inkFaint,
                                 fontSize: 11.5,
-                                fontFamily: 'monospace')),
+                                fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
                       ],
                       const SizedBox(height: 6),
                       Text(

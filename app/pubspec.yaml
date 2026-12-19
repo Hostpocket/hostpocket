@@ -83,6 +83,28 @@ flutter:
     - assets/brand/tether-logo.png
     - assets/sounds/
     - assets/termius_migrate/
+  # Bundled so the web app needs no Google font for normal text (rare scripts
+  # and emoji still fall back to one), and so a terminal
+  # in a browser gets a real fixed-width font. Trimmed to Latin, Greek,
+  # Cyrillic and terminal symbols (about 630 KB in all).
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Roboto-Black.ttf
+          weight: 900
+    - family: HostpocketMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
+    - family: TerminalSymbols
+      fonts:
+        - asset: assets/fonts/TerminalSymbols.ttf
 
 flutter_launcher_icons:
   image_path: "../brand/tether-logo-1024.png"

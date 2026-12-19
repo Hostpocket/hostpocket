@@ -9,6 +9,7 @@ import 'fakes.dart';
 Map<String, dynamic> session(String id, {bool waiting = true}) => {
       'id': id,
       'title': 'task $id',
+      'cwd': '/work',
       'status': (waiting ? AgentStatus.waitingForApproval : AgentStatus.running)
           .name,
     };
@@ -93,7 +94,7 @@ void main() {
       await agents(t, [session('a', waiting: false)]);
     }
     expect(raised, hasLength(1));
-  }, skip: true); // Known; alerts_test.dart pins today's behaviour on purpose.
+  });
 
   testWidgets('one question from one Claude session alerts once', (t) async {
     // A Claude started from Hostpocket is seen twice: as a terminal and as a
@@ -105,10 +106,10 @@ void main() {
     p.receive(Channels.agents, {
       't': 'board',
       'sessions': [
-        {'session': 'uuid-1', 'title': 'task', 'state': 'approval', 'sure': true}
+        {'session': 'uuid-1', 'title': 'task', 'state': 'approval', 'sure': true, 'cwd': '/work'}
       ]
     });
     await t.pump();
     expect(raised, hasLength(1));
-  }, skip: true); // Known; needs the computer to say they are the same session.
+  });
 }

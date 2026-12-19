@@ -171,7 +171,7 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
                   color: color ?? T.ink,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  fontFamily: 'monospace')),
+                  fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
         ]),
       );
 
@@ -377,7 +377,7 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
                   style: T.label.copyWith(
                       color: heavy ? T.amber : T.ink,
                       fontSize: 12,
-                      fontFamily: 'monospace')),
+                      fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
             ),
             SizedBox(
               width: 52,
@@ -386,7 +386,7 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
                   style: T.label.copyWith(
                       color: cpu >= 50 ? T.danger : T.inkDim,
                       fontSize: 12,
-                      fontFamily: 'monospace')),
+                      fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
             ),
           ],
         ),

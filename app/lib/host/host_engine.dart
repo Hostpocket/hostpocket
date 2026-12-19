@@ -340,6 +340,9 @@ class HostEngine extends ChangeNotifier {
     } catch (e) {
       // No capture permission yet — session still serves terminal + agents.
       _setStatus('connected (no screen permission): $e');
+      try {
+        await _sendHostInfo(peer); // name, OS and file support still matter
+      } catch (_) {}
     }
 
     // Input (Phase 2), terminal (Phase 3), agents (Phase 4).
@@ -469,7 +472,9 @@ class HostEngine extends ChangeNotifier {
   /// currently being captured flagged (`current`) so the remote picker can
   /// highlight it.
   Future<void> _sendHostInfo(PeerSession peer) async {
-    final sources = await screen.listScreens();
+    var sources = await screen
+        .listScreens()
+        .onError((_, __) => const []); // no screen permission
     final currentId = screen.currentSource?.id;
     peer.send(
       Channels.control,

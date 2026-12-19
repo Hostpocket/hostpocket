@@ -247,7 +247,9 @@ class RemoteEngine extends ChangeNotifier {
       if (_reconnecting || _disposed) return;
       // Transport trouble (timeout, ICE, signaling) is retryable: offline +
       // RECONNECT with a human reason, never a raw exception string.
-      offlineReason = e is TimeoutException
+      offlineReason = e is _HostAbsent
+          ? _HostAbsent.message
+          : e is TimeoutException
           ? "Couldn't reach the computer. Is it awake and online?"
           : 'Connection failed. Check both devices are online.';
       RemoteLog.emit('conn', 'first connect failed: $e');
@@ -278,10 +280,31 @@ class RemoteEngine extends ChangeNotifier {
       throw StateError('superseded attempt');
     }
 
-    final signal =
+    var signal =
         await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote');
     await bailIfStale(signal);
     _signal = signal;
+    if (signal.peersOnJoin == 0) {
+      // The computer isn't connected to the server. Before, we sent an offer
+      // into an empty room and waited out a minute of timeouts. Give it a
+      // moment (it may be mid-reconnect), longer if we were just connected,
+      // then say so. The instant it appears, join again: the host only
+      // answers someone who arrives after it.
+      final came = await signal.messages
+          .where((m) => m['type'] == 'peer-joined' && m['role'] == 'host')
+          .first
+          .then((_) => true)
+          .timeout(Duration(seconds: everConnected ? 20 : 4),
+              onTimeout: () => false)
+          .catchError((_) => false);
+      await bailIfStale(signal);
+      await signal.close();
+      if (!came) throw const _HostAbsent();
+      signal =
+          await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote');
+      await bailIfStale(signal);
+      _signal = signal;
+    }
     final peer = await PeerSession.asRemote(signal);
     await bailIfStale(signal, peer);
     _peer = peer;
@@ -466,7 +489,8 @@ class RemoteEngine extends ChangeNotifier {
         _setPhase(RemotePhase.failed);
         _reconnecting = false;
         return;
-      } catch (_) {
+      } catch (e) {
+        if (e is _HostAbsent) offlineReason = _HostAbsent.message;
         await _teardownTransport();
         if (_disposed) break;
         if (i < maxAutoRetries) {
@@ -798,10 +822,12 @@ class RemoteEngine extends ChangeNotifier {
 
   void approve(String sid) {
     _act('agents', 'approve');
+    HostAlerts.instance.answered('pty', sid);
     _peer?.send(Channels.agents, AgentsMsg.approve(sid));
   }
   void deny(String sid) {
     _act('agents', 'deny');
+    HostAlerts.instance.answered('pty', sid);
     _peer?.send(Channels.agents, AgentsMsg.deny(sid));
   }
   void interrupt(String sid) {
@@ -810,6 +836,7 @@ class RemoteEngine extends ChangeNotifier {
   }
   void reply(String sid, String text) {
     _act('agents', 'reply');
+    HostAlerts.instance.answered('pty', sid);
     _peer?.send(Channels.agents, AgentsMsg.reply(sid, text));
   }
   /// Launch an agent; returns the session id it will get so the caller can
@@ -1315,19 +1342,30 @@ class RemoteEngine extends ChangeNotifier {
     Telemetry.featureAction('alerts', a.kind); // the kind, never the text
   }
 
+  /// The session whose terminal is on screen: no alert about what you see.
+  String? viewingSession;
+
   /// "An agent needs you": PTY agents waiting for approval (incl. OSC 7501
   /// `blocked`) + Claude Code sessions the board marks as waiting.
   void _checkAgentAlerts(Object? source) {
     final raise = switch (source) {
       'list' || 'status' => HostAlerts.instance.checkAgents('pty', {
           for (final a in agentSessions.values)
-            if (a.status == AgentStatus.waitingForApproval) a.id: a.title,
+            if (a.status == AgentStatus.waitingForApproval &&
+                a.id != viewingSession)
+              a.id: a.title,
         }),
       // Only waits the computer is sure about: a build that has been running
       // for a while looks the same as a permission prompt in the transcript.
       'board' => HostAlerts.instance.checkAgents('cc', {
           for (final b in boardSessions)
-            if (b['state'] == 'approval' && b['sure'] == true)
+            if (b['state'] == 'approval' &&
+                b['sure'] == true &&
+                // Started from Hostpocket: already covered as a terminal.
+                !agentSessions.values.any((a) =>
+                    a.status != AgentStatus.exited &&
+                    a.cwd != null &&
+                    a.cwd == b['cwd']))
               '${b['session'] ?? b['file']}': (b['title'] as String?) ?? '',
         }),
       _ => null,
@@ -1393,6 +1431,12 @@ class RemoteEngine extends ChangeNotifier {
     await _signal?.close();
     await renderer.dispose();
   }
+}
+
+class _HostAbsent implements Exception {
+  const _HostAbsent();
+  static const message =
+      "That computer isn't online. Check it's awake and Hostpocket is open on it.";
 }
 
 class _ResumeObserver with WidgetsBindingObserver {

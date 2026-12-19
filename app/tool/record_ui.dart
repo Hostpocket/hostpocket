@@ -69,7 +69,11 @@ Future<void> fonts(WidgetTester t) async {
         for (final w in ['Regular', 'Medium', 'Bold', 'Black']) '$dir/Roboto-$w.ttf',
       ]);
     }
-    await load('monospace', ['/System/Library/Fonts/SFNSMono.ttf']);
+    await load('HostpocketMono', [
+      'assets/fonts/JetBrainsMono-Regular.ttf',
+      'assets/fonts/JetBrainsMono-Bold.ttf',
+    ]);
+    await load('TerminalSymbols', ['assets/fonts/TerminalSymbols.ttf']);
   });
 }
 
@@ -204,16 +208,16 @@ void main() {
       '$b> $x the total is wrong on this screen',
       '$b  $x ~/Hostpocket/IMG_4821.jpeg',
       '',
-      '$g●$x Looking at the screenshot',
-      '$d  The tax is added twice for$x',
-      '$d  shipped orders.$x',
+      '$g⏺$x Looking at the screenshot',
+      '$d  ⎿ The tax is added twice for$x',
+      '$d    shipped orders.$x',
       '',
-      '$g●$x Edit src/cart/total.ts',
+      '$g⏺$x Edit src/cart/total.ts',
       '\x1b[31m  - const total = sub + tax + fee$x',
       '$g  + const total = sub + fee$x',
       '',
       '${b}Apply this change?$x',
-      '$g> 1. Yes$x',
+      '$g❯ 1. Yes$x',
       '  2. Yes, and don\'t ask again',
       '  3. No',
     ].join('\r\n'));
