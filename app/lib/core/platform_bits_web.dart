@@ -62,7 +62,8 @@ Future<bool> shareText(String title, String text, String url) async {
 }
 
 /// A system notification while this tab or installed app is in the background,
-/// if the user allowed it. In the foreground the in-app banner is enough.
+/// if the user allowed it. Repeats of one message replace each other; different
+/// ones stack. In the foreground the in-app banner is enough.
 void showSystemNotification(String title, String body) {
   if (web.document.visibilityState == 'visible') return;
   unawaited(() async {
@@ -71,7 +72,7 @@ void showSystemNotification(String title, String body) {
       final reg = await _notifyWorker();
       await reg
           .showNotification(title,
-              web.NotificationOptions(body: body, tag: 'hostpocket', icon: 'icons/Icon-192.png'))
+              web.NotificationOptions(body: body, tag: 'hp-${Object.hash(title, body)}', icon: 'icons/Icon-192.png'))
           .toDart;
     } catch (_) {}
   }());

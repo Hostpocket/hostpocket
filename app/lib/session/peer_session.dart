@@ -434,6 +434,15 @@ class PeerSession {
     }
   }
 
+  /// Bytes still waiting to leave on [channel].
+  Future<int> queued(String channel) async {
+    final dc = _pick(channel);
+    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) {
+      return 0;
+    }
+    return dc.getBufferedAmount();
+  }
+
   final _closed = Completer<void>();
 
   /// Completes when this session is closed — services hang their per-peer

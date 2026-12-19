@@ -1280,6 +1280,9 @@ class RemoteEngine extends ChangeNotifier {
   /// Drives the local session-time log (see SessionLog — never leaves device).
   DateTime? _sessionStart;
 
+  /// Runs only while connected: an hour offline is not an hour of use.
+  final _connectedFor = Stopwatch();
+
   /// Test hook: drive the phase machine without a network.
   @visibleForTesting
   void debugSetPhase(RemotePhase p, {int attempt = 0}) {
@@ -1309,13 +1312,16 @@ class RemoteEngine extends ChangeNotifier {
       everConnected = true;
       if (_sessionStart == null) {
         _sessionStart = DateTime.now();
+        _connectedFor.reset();
         _sid = _newSid();
         Telemetry.sessionStart('p2p', _sid!);
       }
+      _connectedFor.start();
       // Beat only while actually connected (not during reconnects).
       _beatTimer ??=
           Timer.periodic(const Duration(minutes: 1), (_) => _beat());
     } else {
+      _connectedFor.stop();
       _beatTimer?.cancel();
       _beatTimer = null;
       if (p == RemotePhase.failed) _flushSessionLog(clean: false);
@@ -1386,9 +1392,9 @@ class RemoteEngine extends ChangeNotifier {
   /// closing a tab / swiping the PWA away sends nothing else, so the last
   /// beat is the session's length.
   void _beat() {
-    final start = _sessionStart, sid = _sid;
-    if (start == null || sid == null || phase != RemotePhase.connected) return;
-    Telemetry.sessionBeat(sid, DateTime.now().difference(start));
+    final sid = _sid;
+    if (_sessionStart == null || sid == null || phase != RemotePhase.connected) return;
+    Telemetry.sessionBeat(sid, _connectedFor.elapsed);
   }
 
   void _onBackground() {
@@ -1402,7 +1408,7 @@ class RemoteEngine extends ChangeNotifier {
     _beatTimer?.cancel();
     _beatTimer = null;
     if (start != null) {
-      final dur = DateTime.now().difference(start);
+      final dur = _connectedFor.elapsed;
       unawaited(SessionLog.record(hostDeviceId, start, DateTime.now()));
       Telemetry.sessionEnd(dur, clean: clean, sid: _sid);
     }

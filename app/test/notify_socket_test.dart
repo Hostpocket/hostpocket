@@ -33,12 +33,40 @@ void main() {
   });
 
   test('restarts after a crash left the socket file behind', () async {
-    final a = NotifySocket(dir: tmp.path, deliver: (_) => true);
-    await a.start();
+    // A bound socket whose process died: the file stays, nobody answers.
+    final r = await Process.run('/usr/bin/python3', [
+      '-c',
+      'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])',
+      '${tmp.path}/notify.sock'
+    ]);
+    expect(r.exitCode, 0, reason: '${r.stderr}');
     final b = NotifySocket(dir: tmp.path, deliver: (_) => true);
     await b.start();
     expect(await say(b, 'hi'), 'sent');
+    await b.stop();
+  });
+
+  test('a second copy leaves the first alone, and takes over when it quits',
+      () async {
+    final got = <String>[];
+    NotifySocket make(String who) => NotifySocket(
+        dir: tmp.path,
+        retryEvery: const Duration(milliseconds: 50),
+        deliver: (t) {
+          got.add('$who:$t');
+          return true;
+        });
+    final a = make('a'), b = make('b'), c = make('c');
+    await a.start();
+    await b.start();
+    await c.start();
+    await say(a, 'one');
+    await c.stop(); // must not delete a's socket
+    await say(a, 'two');
     await a.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await say(b, 'three');
+    expect(got, ['a:one', 'a:two', 'b:three']);
     await b.stop();
   });
 

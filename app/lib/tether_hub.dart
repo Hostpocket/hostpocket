@@ -157,7 +157,9 @@ class _UpdateBannerState extends State<_UpdateBanner> {
           if (LiveUpdate.canSelfUpdate)
             TextButton(
               onPressed: () {
-                snoozeUpdate(_version!);
+                // Out of the way while the updater works. If it fails, the
+                // reminder is back tomorrow, not in three days.
+                snoozeUpdate(_version!, const Duration(days: 1));
                 setState(() => _dismissed = true);
                 LiveUpdate.installDesktop();
               },

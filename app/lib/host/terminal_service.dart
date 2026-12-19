@@ -11,6 +11,7 @@ import 'package:flutter_pty/flutter_pty.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
 import 'host_log.dart';
+import 'output_flow.dart';
 
 /// One PTY running on the host — a plain shell or an AI agent process.
 class PtySession {
@@ -182,12 +183,16 @@ class TerminalService {
     return session;
   }
 
+  /// What a phone that joins late needs: recent output and the paste mode.
+  static String _screenOf(PtySession s) =>
+      '${s.tail}${s.pasteMode ? '\x1b[?2004h' : ''}';
+
   void _replay(String id) {
     final s = _sessions[id];
     if (s == null) return;
     for (final peer in _peers) {
       peer.send(Channels.terminal,
-          TerminalMsg.data(id, base64Encode(utf8.encode(s.tail))));
+          TerminalMsg.data(id, base64Encode(utf8.encode(_screenOf(s)))));
     }
   }
 
@@ -256,9 +261,7 @@ class TerminalService {
             // PTY (tiny resize) so a full-screen TUI like claude repaints.
             peer.send(Channels.terminal,
                 TerminalMsg.data(
-                    s.id,
-                    base64Encode(utf8.encode(
-                        '${s.tail}${s.pasteMode ? '\x1b[?2004h' : ''}'))));
+                    s.id, base64Encode(utf8.encode(_screenOf(s)))));
             _nudge(s);
           }
         case 'detach':
@@ -280,10 +283,25 @@ class TerminalService {
     // NO per-chunk logging here: this fires for every PTY write (hundreds
     // per second while an agent streams) and each log line was a websocket
     // send to the signaling server.
+    final flow = OutputFlow(
+      send: (data) => peer.send(
+          Channels.terminal, TerminalMsg.data(s.id, base64Encode(data))),
+      queued: () => peer.queued(Channels.terminal),
+      catchUp: () {
+        if (!_attached.contains(s.id) || !_peers.contains(peer)) return;
+        peer.send(
+            Channels.terminal,
+            TerminalMsg.data(
+                s.id,
+                base64Encode(utf8.encode('\x1b[0m\x1b[2J\x1b[H'
+                    '[skipped ahead: output was faster than the connection]\r\n'
+                    '${_screenOf(s)}'))));
+        _nudge(s);
+      },
+    );
+    peer.done.then((_) => flow.close());
     final sub = s.output.stream.listen((data) {
-      if (_attached.contains(s.id) && _peers.contains(peer)) {
-        peer.send(Channels.terminal, TerminalMsg.data(s.id, base64Encode(data)));
-      }
+      if (_attached.contains(s.id) && _peers.contains(peer)) flow.add(data);
     });
     (_subs[peer] ??= []).add(sub);
     s.pty.exitCode.then((code) {

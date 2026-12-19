@@ -40,15 +40,15 @@ Future<String?> checkForUpdate() async {
 const _snoozeKey = 'tether.update_snooze.v1';
 const _snoozeFor = Duration(days: 3);
 
-/// Hide the banner for [version] for 3 days — called when the user taps ✕ or
-/// INSTALL. Before this, ✕ only lasted until the next launch, and INSTALL left
+/// Hide the banner for [version] for 3 days (✕), or [forTime] (INSTALL). Before this, ✕ only lasted until the next launch, and INSTALL left
 /// the banner up even when the updater had nothing newer to install (e.g. a
 /// release that only shipped for another OS), so it nagged forever.
-Future<void> snoozeUpdate(String version) async {
+Future<void> snoozeUpdate(String version,
+    [Duration forTime = _snoozeFor]) async {
   try {
     final p = await SharedPreferences.getInstance();
     await p.setString(
-        _snoozeKey, '$version|${DateTime.now().millisecondsSinceEpoch}');
+        _snoozeKey, '$version|${DateTime.now().subtract(_snoozeFor - forTime).millisecondsSinceEpoch}');
   } catch (_) {}
 }
 
