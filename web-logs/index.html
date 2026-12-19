@@ -95,7 +95,8 @@ const RELAY='wss://52-66-24-29.sslip.io/tether/ws';
 let PASS='';
 function unlock(){
   PASS=document.getElementById('pass').value.trim();
-  fetch('/api/stats?days=1&pass='+encodeURIComponent(PASS)).then(r=>{
+  fetch('/api/stats?days=1',{headers:{'x-dash-pass':PASS}}).then(r=>{
+    if(r.status===429){document.getElementById('gateerr').textContent='too many tries, wait a minute';return;}
     if(r.status===401){document.getElementById('gateerr').textContent='wrong passcode';return;}
     sessionStorage.setItem('td_pass',PASS);
     document.getElementById('gate').style.display='none';
@@ -134,7 +135,7 @@ function funnelBars(steps,green){
 let TEAM=false;
 function toggleTeam(){TEAM=!TEAM;loadStats();}
 function loadStats(){
-  fetch('/api/stats?days=14'+(TEAM?'&team=1':'')+'&pass='+encodeURIComponent(PASS)).then(r=>r.json()).then(d=>{
+  fetch('/api/stats?days=14'+(TEAM?'&team=1':''),{headers:{'x-dash-pass':PASS}}).then(r=>r.json()).then(d=>{
     if(!d.ok){document.getElementById('cards').innerHTML=card('NOT AVAILABLE','<div class="sub">'+esc(d.reason||'set SUPABASE_URL / SUPABASE_SERVICE_KEY / DASH_PASS')+' — if "database", the Supabase project is probably paused: restore it.</div>');return;}
     const days=[...Array(14)].map((_,i)=>new Date(Date.now()-(13-i)*864e5).toISOString().slice(0,10));
     const bars=(m)=>{const v=days.map(day=>m[day]??0),mx=Math.max(...v,1);

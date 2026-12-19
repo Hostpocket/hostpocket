@@ -2,6 +2,7 @@
 // Accepts ONE event or a small batch from the apps' Telemetry wrapper.
 // Privacy: no IP stored, no content, schema-validated event names only.
 import { createClient } from '@supabase/supabase-js';
+import { tooMany } from '../lib/limit.js';
 
 const ALLOWED_EVENTS = new Set([
   'app_open', 'host_online', 'session_start', 'session_end',
@@ -16,10 +17,50 @@ const ALLOWED_EVENTS = new Set([
 const WITH_COUNTRY = new Set(['app_open', 'page_view']);
 const MAX_BATCH = 20;
 const MAX_PROPS_BYTES = 512;
+const MAX_BODY_BYTES = 32 * 1024;
+
+// The contract: which properties each event may carry, and what they look like.
+// Anything else is dropped here, so "content-free" doesn't rest on the client.
+const word = (v) => typeof v === 'string' && /^[A-Za-z0-9_.:/<>+-]{1,48}$/.test(v) ? v : undefined;
+const oneOf = (...a) => (v) => a.includes(v) ? v : undefined;
+const flag = (v) => typeof v === 'boolean' ? v : undefined;
+const int = (max) => (v) => Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : undefined;
+const sid = (v) => typeof v === 'string' && /^[a-z0-9]{6,16}$/.test(v) ? v : undefined;
+const variant = oneOf('short', 'full');
+const COMMON = { src: word, team: flag };
+const PROPS = {
+  app_open: { display: oneOf('installed', 'browser'), ff: oneOf('phone', 'tablet', 'desktop'), via: word, legacy_domain: flag },
+  host_online: { os: word },
+  session_start: { transport: word, sid },
+  session_beat: { sid, min: int(60 * 24 * 14) },
+  session_end: { duration_bucket: word, clean_disconnect: flag, sid },
+  feature_open: { feature: word },
+  feature_action: { feature: word, action: word },
+  pairing_completed: { method: word },
+  update_installed: { from_version: word, to_version: word },
+  error_surfaced: {
+    code: word, where: word,
+    type: (v) => typeof v === 'string' && /^[\w<>.,?() $-]{1,48}$/.test(v) ? v : undefined,
+    // A crash frame is useful from its END (file:line).
+    frame: (v) => typeof v === 'string' && /^[\w./: -]+$/.test(v.slice(-80)) ? v.slice(-80) : undefined,
+  },
+  intro_started: { variant },
+  intro_completed: { variant },
+  intro_skipped: { variant, scene: int(50), of: int(50) },
+  connect_attempt: { via: word },
+  connect_path: { local: word, remote: word, rtt_ms: int(60000) },
+  conn_drop: { reason: word },
+  page_view: { path: word, ff: oneOf('phone', 'tablet', 'desktop'), os: word, landing_domain: oneOf('new', 'legacy') },
+  cta_click: { cta: word, os: word, at_s: int(86400) },
+  section_view: { section: word, at_s: int(86400) },
+};
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ ok: false });
+
+  if (Number(req.headers['content-length'] ?? 0) > MAX_BODY_BYTES) return res.status(413).json({ ok: false });
+  if (tooMany(req, 't', 120)) return res.status(429).json({ ok: false });
 
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_KEY;
@@ -38,22 +79,12 @@ export default async function handler(req, res) {
     const { aid, event, platform, app_version: v, props } = e;
     if (!ALLOWED_EVENTS.has(event)) continue;           // schema is the contract
     if (typeof aid !== 'string' || !/^[0-9a-f-]{36}$/i.test(aid)) continue;
-    // Props schema (review #7): ≤16 snake_case keys, scalar values only,
-    // strings ≤48 chars. Anything else is dropped — "content-free" enforced
-    // here, not just promised by the client.
     const p = {};
     if (props && typeof props === 'object' && !Array.isArray(props)) {
-      for (const [k, v] of Object.entries(props).slice(0, 16)) {
-        if (!/^[a-z][a-z0-9_]{0,23}$/.test(k)) continue;
-        if (typeof v === 'string') {
-          // A crash frame is useful from its END (file:line).
-          if (k === 'frame') { p[k] = v.slice(-80); continue; }
-          if (k === 'variant' && !/^(short|full)$/.test(v)) continue;
-          if (k === 'sid' && !/^[a-z0-9]{6,16}$/.test(v)) continue;
-          p[k] = v.slice(0, 48);
-        }
-        else if (typeof v === 'boolean') p[k] = v;
-        else if (typeof v === 'number' && Number.isFinite(v)) p[k] = Math.max(-1e9, Math.min(1e9, v));
+      for (const [k, check] of Object.entries({ ...COMMON, ...PROPS[event] })) {
+        if (!Object.prototype.hasOwnProperty.call(props, k)) continue;
+        const v = check(props[k]);
+        if (v !== undefined) p[k] = v;
       }
     }
     if (WITH_COUNTRY.has(event) && country) p.country = country;

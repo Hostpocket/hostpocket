@@ -1,4 +1,5 @@
-// Hostpocket analytics reader — GET /api/stats?pass=…&days=14[&team=1][&from=YYYY-MM-DD]
+// Hostpocket analytics reader — GET /api/stats?days=14[&team=1][&from=YYYY-MM-DD]
+// with the passcode in the x-dash-pass header (an address ends up in logs)
 // Passcode-gated aggregates for the dashboard. Returns everything the
 // dashboard renders in ONE call (volumes are small → aggregate in JS).
 //
@@ -11,7 +12,14 @@
 //
 // Team devices (ours + friends testing — tagged props.team) are excluded
 // unless ?team=1, so the numbers are real users only.
+import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { tooMany } from '../lib/limit.js';
+
+const same = (a, b) => {
+  const h = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
+};
 
 const FILE_EVENTS = new Set(['download', 'link_click']);
 const LANDING_EVENTS = new Set(['page_view', 'section_view', 'cta_click']);
@@ -37,8 +45,9 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   // Fail CLOSED: a missing DASH_PASS must not mean "no password" (review #8).
   const pass = process.env.DASH_PASS;
-  if (!pass || String(req.query.pass ?? '') !== pass) {
-    return res.status(401).json({ ok: false });
+  if (!pass || !same(req.headers['x-dash-pass'] ?? '', pass)) {
+    // Guessing is slow: 10 wrong tries a minute.
+    return res.status(tooMany(req, 's', 10) ? 429 : 401).json({ ok: false });
   }
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_KEY;
@@ -52,7 +61,9 @@ export default async function handler(req, res) {
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
   // PostgREST caps rows per response (1,000 by default), so read pages until
-  // one comes back empty. Newest first: if the cap is hit, the oldest go.
+  // one comes back empty. Newest first: if the cap is hit, the oldest go. The
+  // fixed end and the id keep pages from shifting while events arrive.
+  const until = new Date().toISOString();
   const MAX_ROWS = 50000;
   const raw = [];
   let error = null;
@@ -61,12 +72,13 @@ export default async function handler(req, res) {
       .from('events')
       .select('ts, aid, event, platform, app_version, props')
       .gte('ts', since)
+      .lte('ts', until)
       .order('ts', { ascending: false })
+      .order('id', { ascending: false })
       .range(raw.length, raw.length + 999);
     if (r.error) { error = r.error; break; }
     if (!r.data.length) break;
     raw.push(...r.data);
-    if (r.data.length < 100) break; // clearly the last page, whatever the cap
   }
   if (error) {
     // Most common cause on the free tier: the Supabase project auto-paused.

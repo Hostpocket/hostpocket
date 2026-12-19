@@ -3,8 +3,10 @@
 // app version and platform. No device id, no IP. Shown on the dashboard.
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { tooMany } from '../lib/limit.js';
 
 const MOODS = new Set(['love', 'ok', 'broken']);
+const clean = (v) => String(v ?? '').replace(/[^0-9A-Za-z.+_-]/g, '').slice(0, 16);
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -14,6 +16,8 @@ export default async function handler(req, res) {
     return res.status(204).end();
   }
   if (req.method !== 'POST') return res.status(405).json({ ok: false });
+  if (Number(req.headers['content-length'] ?? 0) > 8192) return res.status(413).json({ ok: false });
+  if (tooMany(req, 'f', 5)) return res.status(429).json({ ok: false });
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_KEY;
   if (!url || !key) return res.status(503).json({ ok: false });
 
@@ -28,8 +32,8 @@ export default async function handler(req, res) {
   const { error } = await sb.from('events').insert({
     aid: crypto.randomUUID(),              // per-message, not per-device
     event: 'feedback',
-    platform: String(b.platform ?? '').slice(0, 16),
-    app_version: String(b.version ?? '').slice(0, 16),
+    platform: clean(b.platform),
+    app_version: clean(b.version),
     props: {
       mood, text,
       ...(b.team === true ? { team: true } : {}),   // QA/team feedback stays out of real numbers
