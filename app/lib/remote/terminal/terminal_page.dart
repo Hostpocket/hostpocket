@@ -41,7 +41,8 @@ class TerminalPage extends StatefulWidget {
       this.attachTo,
       this.command,
       this.args = const [],
-      this.title});
+      this.title,
+      @visibleForTesting this.debugPickFile});
 
   final RemoteEngine engine;
 
@@ -54,6 +55,9 @@ class TerminalPage extends StatefulWidget {
   final String? command;
   final List<String> args;
   final String? title;
+
+  /// Tests: stands in for the phone's own picker (which only exists on web).
+  final Future<PickedFile?> Function()? debugPickFile;
 
   @override
   State<TerminalPage> createState() => _TerminalPageState();
@@ -454,10 +458,11 @@ class _TerminalPageState extends State<TerminalPage> {
   // --- send a photo or file -------------------------------------------------
 
   bool get _canAttach =>
-      canPickFiles && widget.engine.hostInfo?['files'] == true;
+      (canPickFiles || widget.debugPickFile != null) &&
+      widget.engine.hostInfo?['files'] == true;
 
   Future<void> _attach() async {
-    final f = await pickFile(); // straight from the tap: browsers require it
+    final f = await (widget.debugPickFile ?? pickFile)(); // straight from the tap: browsers require it
     if (f != null && mounted) _startFile(f);
   }
 
@@ -486,8 +491,9 @@ class _TerminalPageState extends State<TerminalPage> {
     Telemetry.featureAction('terminal', 'file_sent');
     // Type the path, never Enter: the user decides what to do with it.
     final windows = widget.engine.hostInfo?['os'] == 'windows';
-    _sendBytes?.call(
-        utf8.encode('${quotePath(s.path!, windows: windows)} '));
+    // As a paste where the program supports it: typed key by key, a path could
+    // answer a menu the agent has just put up.
+    terminal.paste('${quotePath(s.path!, windows: windows)} ');
     _fileFade = Timer(const Duration(seconds: 3), _closeFile);
   }
 
