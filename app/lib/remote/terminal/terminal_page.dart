@@ -20,6 +20,18 @@ import '../files/send_strip.dart';
 import '../remote_engine.dart';
 import 'terminal_keys.dart';
 
+const _anchor = 1024;
+
+/// The part of the host's [replay] that isn't on screen yet, given the last
+/// characters shown. Without this every reconnect prints recent commands again
+/// and it looks as if they ran twice. All of it when our place isn't in there.
+String unseenPart(String seen, String replay) {
+  final at = seen.length < _anchor
+      ? (replay.startsWith(seen) ? 0 : -1) // short: we saw it from the start
+      : replay.lastIndexOf(seen);
+  return at < 0 ? replay : replay.substring(at + seen.length);
+}
+
 /// Live terminal over the reliable `terminal` data channel: either a fresh
 /// shell on the host, or attached to an existing (agent) session by id.
 class TerminalPage extends StatefulWidget {
@@ -75,6 +87,9 @@ class _TerminalPageState extends State<TerminalPage> {
   /// engine has a NEW PeerSession; the old one is dead, so re-wire and
   /// re-attach to the same host PTY (it survives on the computer).
   PeerSession? _wired;
+
+  /// The end of what is on screen, to find our place in the host's replay.
+  String _seen = '';
   StreamSubscription? _rx;
 
   void _onEngine() {
@@ -94,11 +109,19 @@ class _TerminalPageState extends State<TerminalPage> {
     await _rx?.cancel();
 
     final text = Utf8Stream();
+    var replay = reconnect; // the first message repeats what we may have shown
     _rx = peer.on(Channels.terminal).listen((msg) {
       if (msg['sid'] != sessionId) return;
       switch (msg['t']) {
         case 'data':
-          terminal.write(text.add(base64Decode(msg['b'] as String)));
+          var s = text.add(base64Decode(msg['b'] as String));
+          if (replay) s = unseenPart(_seen, s);
+          replay = false;
+          final all = _seen + s;
+          _seen = all.length > _anchor
+              ? all.substring(all.length - _anchor)
+              : all;
+          terminal.write(s);
         case 'exit':
           terminal.write('\r\n[process exited: ${msg['code']}]\r\n');
       }
