@@ -120,4 +120,11 @@ printf '{"macos":"%s","android":"%s","web":"%s","windows":"%s","linux":"%s"}\n' 
   "$VER" "$VER" "$WEB" "$VER" "$VER" > out/versions.json
 put versions.json out/versions.json "versions: $VER on every platform (web $WEB)"
 
+say "Download tracker: fallback versions → $VER"
+sed -i '' -E "s/^const FALLBACK = \{.*\};/const FALLBACK = { macos: '$VER', windows: '$VER', android: '$VER', linux: '$VER' };/" "$ROOT/web-logs/api/dl.js"
+(cd "$ROOT/web-logs" && vercel deploy --prod --yes >/dev/null)
+
+say "Cleaning up $W (disk is tight)"
+cd "$HOME" && rm -rf "$W"
+
 say "Published v$VER. Check: https://github.com/$REL_REPO/releases/tag/v$VER"
