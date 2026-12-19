@@ -47,12 +47,18 @@ case "$OS" in
     # Clear the quarantine flag so Gatekeeper opens the self-installed app.
     /usr/bin/xattr -dr com.apple.quarantine "/Applications/tether.app" 2>/dev/null || true
     rm -rf "$tmp"
+    # `hostpocket` command so it can be reopened from any terminal.
+    cmd_dir=/usr/local/bin
+    [ -w "$cmd_dir" ] || { cmd_dir="$HOME/.local/bin"; mkdir -p "$cmd_dir"; }
+    printf '#!/bin/sh\nexec /usr/bin/open -a tether "$@"\n' > "$cmd_dir/hostpocket" && chmod +x "$cmd_dir/hostpocket" || true
     STAGE=launch
     say "Launching Hostpocket…"
     /usr/bin/open "/Applications/tether.app" || die "could not launch"
     ping ok
     say "Done. Hostpocket updates itself automatically from now on."
-    say "Reopen it anytime: Spotlight (⌘ Space) → type \"tether\", or run: open -a tether"
+    say "Reopen it anytime: run \"hostpocket\", or Spotlight (⌘ Space) → \"tether\""
+    case ":$PATH:" in *":$cmd_dir:"*) ;; *) say "(add $cmd_dir to your PATH to use the hostpocket command)";; esac
+    say "Tip: in the app, turn on \"Start Hostpocket when I log in\" so this Mac is always reachable."
     say "On your phone: scan the QR in the app, or open https://hostpocket-app.vercel.app/?src=installer"
     ;;
   Linux)
@@ -67,8 +73,23 @@ case "$OS" in
     [ -n "$bin" ] || die "tether binary not found"
     chmod +x "$bin"
     ln -sf "$bin" "$HOME/.local/bin/tether"
+    ln -sf "$bin" "$HOME/.local/bin/hostpocket"
+    # App-menu entry (GNOME/KDE/etc.) so it can be opened like any other app.
+    icon="$(find "$dest" -path '*flutter_assets/assets/brand/*' -name '*.png' -print -quit 2>/dev/null || true)"
+    mkdir -p "$HOME/.local/share/applications"
+    cat > "$HOME/.local/share/applications/hostpocket.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Hostpocket
+Comment=Control your computers from anywhere
+Exec=$bin
+Icon=${icon:-utilities-terminal}
+Categories=Network;RemoteAccess;
+Terminal=false
+DESKTOP
     ping ok
-    say "Installed. Ensure ~/.local/bin is on your PATH, then run: tether"
+    say "Installed. Open \"Hostpocket\" from your app menu, or run: hostpocket"
+    case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "(add ~/.local/bin to your PATH to use the hostpocket command)";; esac
     say "Control other computers from any browser: https://hostpocket-app.vercel.app/?src=installer"
     ;;
   *)

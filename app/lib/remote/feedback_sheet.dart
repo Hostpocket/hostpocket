@@ -90,7 +90,9 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
+    // Scrollable so the form never overflows when the keyboard takes half a
+    // small or landscape screen.
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(24, 20, 24, 24 + pad),
       child: _sent
           ? Column(mainAxisSize: MainAxisSize.min, children: [
@@ -130,7 +132,12 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                 if (_error != null)
                   Text(_error!, style: T.body.copyWith(color: T.danger)),
                 const SizedBox(height: 8),
-                Row(children: [
+                Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
                   TextButton(
                     onPressed: () {
                       Telemetry.featureAction('feedback', 'github');
@@ -139,7 +146,6 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                     },
                     child: const Text('REPORT ON GITHUB'),
                   ),
-                  const Spacer(),
                   FilledButton(
                     onPressed: _sending ? null : _send,
                     child: Text(_sending ? 'SENDING…' : 'SEND'),

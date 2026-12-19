@@ -11,7 +11,7 @@ void main() {
 
   test('https link carries a custom relay for the in-app scanner', () {
     final p = PairPayload.parse(
-        'https://hostpocket-app.vercel.app/?pair=THR-1&s=wss%3A%2F%2Fr.example%2Fws');
+        'https://hostpocket-app.vercel.app/?pair=THR-1234&s=wss%3A%2F%2Fr.example%2Fws');
     expect(p?.signalingUrl, 'wss://r.example/ws');
   });
 

@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../core/autostart.dart';
+import '../core/telemetry.dart';
 import '../core/domain_move.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
@@ -46,6 +48,9 @@ class _HostHomePageState extends State<HostHomePage> {
     engine.addListener(_onEngine);
     checkForUpdate().then((v) {
       if (v != null && mounted) setState(() => _updateVersion = v);
+    });
+    Autostart.isEnabled().then((v) {
+      if (mounted) setState(() => _autostart = v);
     });
     // First launch: play the cinematic intro (Perplexity-style full-screen
     // translucent scene sequence), then land on the permission checklist.
@@ -149,6 +154,7 @@ class _HostHomePageState extends State<HostHomePage> {
   }
 
   String? _updateVersion;
+  bool? _autostart; // null until read from the OS
 
   bool get _online => engine.connectedDeviceName != null;
 
@@ -424,6 +430,32 @@ class _HostHomePageState extends State<HostHomePage> {
                 ),
               ],
             ),
+          ),
+
+          TCard(
+            label: 'Always available',
+            child: Row(children: [
+              const Icon(Icons.power_settings_new_rounded,
+                  size: 18, color: T.inkDim),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                    'Start Hostpocket when I log in, so this computer is always '
+                    'reachable from your phone.',
+                    style: T.body),
+              ),
+              Switch(
+                value: _autostart ?? false,
+                onChanged: _autostart == null
+                    ? null
+                    : (v) async {
+                        setState(() => _autostart = v);
+                        final ok = await Autostart.setEnabled(v);
+                        Telemetry.featureAction('autostart', v ? 'on' : 'off');
+                        if (!ok && mounted) setState(() => _autostart = !v);
+                      },
+              ),
+            ]),
           ),
 
           TCard(

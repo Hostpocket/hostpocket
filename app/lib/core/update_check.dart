@@ -27,22 +27,14 @@ Future<String?> checkForUpdate() async {
     if (!_isNewer(perPlatform, kTetherVersion)) return null;
     return await _snoozed(perPlatform) ? null : perPlatform;
   }
-  try {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    final req = await client.getUrl(Uri.parse(
-        'https://api.github.com/repos/ggaryaman12/tether-releases/releases/latest'));
-    req.headers.set('Accept', 'application/vnd.github+json');
-    final res = await req.close();
-    if (res.statusCode != 200) return null;
-    final body = jsonDecode(await res.transform(utf8.decoder).join());
-    client.close();
-    final tag = (body['tag_name'] as String? ?? '').replaceFirst('v', '');
-    if (tag.isEmpty) return null;
-    if (!_isNewer(tag, kTetherVersion)) return null;
-    return await _snoozed(tag) ? null : tag;
-  } catch (_) {
-    return null;
-  }
+  final body = await _getJson(
+      'https://api.github.com/repos/ggaryaman12/tether-releases/releases/latest',
+      headers: {'Accept': 'application/vnd.github+json'});
+  if (body is! Map) return null;
+  final tag = (body['tag_name'] as String? ?? '').replaceFirst('v', '');
+  if (tag.isEmpty) return null;
+  if (!_isNewer(tag, kTetherVersion)) return null;
+  return await _snoozed(tag) ? null : tag;
 }
 
 const _snoozeKey = 'tether.update_snooze.v1';
@@ -68,7 +60,9 @@ Future<bool> _snoozed(String version) async {
     final parts = raw.split('|');
     if (parts.length != 2 || parts[0] != version) return false;
     final at = DateTime.fromMillisecondsSinceEpoch(int.tryParse(parts[1]) ?? 0);
-    return DateTime.now().difference(at) < _snoozeFor;
+    final age = DateTime.now().difference(at);
+    // A timestamp in the future (clock changed) must not hide updates forever.
+    return !age.isNegative && age < _snoozeFor;
   } catch (_) {
     return false;
   }
@@ -86,18 +80,29 @@ Future<String?> _platformLatest() async {
                   ? 'linux'
                   : null;
   if (key == null) return null;
+  final body = await _getJson(
+      'https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json');
+  final v = body is Map ? body[key] : null;
+  return (v is String && v.isNotEmpty) ? v : null;
+}
+
+/// GET + decode JSON; always closes the client (error status, offline and
+/// malformed bodies used to leak it). Null on any failure.
+Future<dynamic> _getJson(String url, {Map<String, String>? headers}) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    final req = await client.getUrl(Uri.parse(
-        'https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json'));
+    final req = await client.getUrl(Uri.parse(url));
+    headers?.forEach(req.headers.set);
     final res = await req.close();
-    if (res.statusCode != 200) return null;
-    final body = jsonDecode(await res.transform(utf8.decoder).join());
-    client.close();
-    final v = body is Map ? body[key] as String? : null;
-    return (v == null || v.isEmpty) ? null : v;
+    if (res.statusCode != 200) {
+      await res.drain<void>().catchError((_) {});
+      return null;
+    }
+    return jsonDecode(await res.transform(utf8.decoder).join());
   } catch (_) {
     return null;
+  } finally {
+    client.close(force: true);
   }
 }
 

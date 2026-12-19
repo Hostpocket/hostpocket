@@ -193,7 +193,7 @@ class _CinematicOnboardingState extends State<CinematicOnboarding>
     super.initState();
     // One continuous cinematic bed for the whole intro — no per-scene stabs.
     _music.setReleaseMode(ReleaseMode.loop);
-    _music.play(AssetSource('sounds/ambient.wav'), volume: 1.0).catchError((_) {});
+    _music.play(AssetSource('sounds/ambient.mp3'), volume: 1.0).catchError((_) {});
     _in.forward();
     _schedule();
     // GLOBAL key handler — a FocusNode in a borderless overlay window can
@@ -216,7 +216,7 @@ class _CinematicOnboardingState extends State<CinematicOnboarding>
   void _cmdKSuccess() {
     if (_cmdKDone) return;
     _cmdKDone = true;
-    _fx.play(AssetSource('sounds/shatter.wav'), volume: 0.9).catchError((_) {});
+    _fx.play(AssetSource('sounds/shatter.mp3'), volume: 0.9).catchError((_) {});
     _burst.forward(from: 0);
     setState(() {});
     Timer(const Duration(milliseconds: 3800), _next);

@@ -15,29 +15,39 @@ class PairPayload {
   /// `https://hostpocket-app.vercel.app/?src=qr&pair=THR-…` (a phone camera
   /// opens it straight into the web app), and a bare device ID.
   static PairPayload? parse(String raw) {
-    final text = raw.trim();
-    final uri = Uri.tryParse(text);
-    if (uri != null &&
-        (uri.scheme == 'https' || uri.scheme == 'http') &&
-        (uri.queryParameters['pair'] ?? '').isNotEmpty) {
-      return PairPayload(
-        hostId: uri.queryParameters['pair']!.toUpperCase(),
-        signalingUrl: uri.queryParameters['s'],
-      );
+    try {
+      final text = raw.trim();
+      final uri = Uri.tryParse(text);
+      if (uri != null &&
+          (uri.scheme == 'https' || uri.scheme == 'http') &&
+          uri.queryParameters.containsKey('pair')) {
+        final id = _id(uri.queryParameters['pair']);
+        return id == null
+            ? null
+            : PairPayload(hostId: id, signalingUrl: uri.queryParameters['s']);
+      }
+      if (uri != null && uri.scheme == 'tether' && uri.host == 'pair') {
+        final id = _id(uri.queryParameters['id']);
+        return id == null
+            ? null
+            : PairPayload(hostId: id, signalingUrl: uri.queryParameters['s']);
+      }
+      // Bare ID fallback: looks like THR-XXXX-XXXX.
+      final id = _id(text);
+      return id == null ? null : PairPayload(hostId: id);
+    } catch (_) {
+      return null; // damaged QR / bad percent-encoding: never throw
     }
-    if (uri != null && uri.scheme == 'tether' && uri.host == 'pair') {
-      final id = uri.queryParameters['id'];
-      if (id == null || id.isEmpty) return null;
-      return PairPayload(
-        hostId: id.toUpperCase(),
-        signalingUrl: uri.queryParameters['s'],
-      );
-    }
-    // Bare ID fallback: looks like THR-XXXX-XXXX.
-    if (RegExp(r'^[A-Za-z0-9]{2,4}(-[A-Za-z0-9]{3,6}){1,3}$').hasMatch(text)) {
-      return PairPayload(hostId: text.toUpperCase());
-    }
-    return null;
+  }
+
+  /// Device IDs look like THR-957T-NVC6. Anything else (spaces inside,
+  /// slashes, emoji, 10 000 chars) is rejected rather than shown or dialled.
+  static final _idShape =
+      RegExp(r'^[A-Z0-9]{2,4}(-[A-Z0-9]{3,6}){1,3}$');
+  static String? _id(String? raw) {
+    if (raw == null) return null;
+    final id = raw.trim().toUpperCase();
+    return id.length <= 24 && _idShape.hasMatch(id) ? id : null;
   }
 }
 

@@ -216,11 +216,13 @@ class Telemetry {
     } catch (_) {}
   }
 
-  static void introStarted() => track('intro_started');
-  static void introCompleted() => track('intro_completed');
+  static void introStarted(String variant) =>
+      track('intro_started', {'variant': variant});
+  static void introCompleted(String variant) =>
+      track('intro_completed', {'variant': variant});
   /// `scene` = how far they got before skipping (0-based).
-  static void introSkipped(int scene, int of) =>
-      track('intro_skipped', {'scene': scene, 'of': of});
+  static void introSkipped(int scene, int of, String variant) =>
+      track('intro_skipped', {'scene': scene, 'of': of, 'variant': variant});
 
   static String _bucket(Duration d) {
     final m = d.inMinutes;

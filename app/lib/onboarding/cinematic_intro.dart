@@ -53,7 +53,24 @@ class _CinematicIntroState extends State<CinematicIntro>
 
   static const _accent = Color(0xFF62E88B);
 
-  late final List<_Scene> _scenes = [
+  /// A/B test (all 7 early viewers skipped the full intro): half of new
+  /// devices get a 4-scene cut (~10 s) instead of 9 (~30 s). Fixed per launch,
+  /// reported with every intro event so the dashboard compares the two.
+  static final String variant = math.Random().nextBool() ? 'short' : 'full';
+
+  late final List<_Scene> _scenes =
+      variant == 'short' ? _shortScenes : _fullScenes;
+
+  late final List<_Scene> _shortScenes = [
+    _Scene(_logoScene, hold: const Duration(milliseconds: 2400)),
+    _Scene((_) => _line([_n('Your computer, '), _i('in your pocket.')]),
+        hold: const Duration(milliseconds: 2600)),
+    _Scene((_) => _tapScene(), interactive: true),
+    _Scene((_) => _line([_n("Now let's make it "), _i('yours.')]),
+        hold: const Duration(milliseconds: 2000)),
+  ];
+
+  late final List<_Scene> _fullScenes = [
     _Scene(_logoScene, hold: const Duration(milliseconds: 3200)),
     _Scene((_) => _line([_n('Your Mac, '), _i('in your pocket.')])),
     _Scene((_) => _vignette(
@@ -94,14 +111,14 @@ class _CinematicIntroState extends State<CinematicIntro>
   @override
   void initState() {
     super.initState();
-    Telemetry.introStarted(); // shown — before any "tap to begin" gate
+    Telemetry.introStarted(variant); // shown — before any "tap to begin" gate
     if (_started) _begin();
   }
 
   void _begin() {
     _music.setReleaseMode(ReleaseMode.loop);
     _music
-        .play(AssetSource('sounds/ambient.wav'), volume: 1.0)
+        .play(AssetSource('sounds/ambient.mp3'), volume: 1.0)
         .catchError((_) {});
     _in.forward();
     _schedule();
@@ -121,7 +138,7 @@ class _CinematicIntroState extends State<CinematicIntro>
 
   Future<void> _next() async {
     if (_index >= _scenes.length - 1) {
-      Telemetry.introCompleted();
+      Telemetry.introCompleted(variant);
       unawaited(_music.stop().catchError((_) {}));
       widget.onDone();
       return;
@@ -135,7 +152,7 @@ class _CinematicIntroState extends State<CinematicIntro>
 
   void _skip() {
     _advance?.cancel();
-    Telemetry.introSkipped(_index, _scenes.length);
+    Telemetry.introSkipped(_index, _scenes.length, variant);
     unawaited(_music.stop().catchError((_) {}));
     widget.onDone();
   }
@@ -144,7 +161,7 @@ class _CinematicIntroState extends State<CinematicIntro>
     if (_tapDone) return;
     _tapDone = true;
     HapticFeedback.heavyImpact(); // real vibration on the phone
-    _fx.play(AssetSource('sounds/shatter.wav'), volume: 0.9).catchError((_) {});
+    _fx.play(AssetSource('sounds/shatter.mp3'), volume: 0.9).catchError((_) {});
     _burst.forward(from: 0);
     setState(() {});
     Timer(const Duration(milliseconds: 3800), _next);

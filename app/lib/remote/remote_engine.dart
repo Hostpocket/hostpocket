@@ -1194,6 +1194,9 @@ class RemoteEngine extends ChangeNotifier {
   bool everConnected = false;
 
   void _setPhase(RemotePhase p) {
+    // A late callback (ICE/data-channel event) after disconnect() must not
+    // revive a dead engine: no heartbeat, no session, no notify.
+    if (_disposed) return;
     if (p == RemotePhase.connected) {
       everConnected = true;
       if (_sessionStart == null) {
@@ -1261,6 +1264,9 @@ class RemoteEngine extends ChangeNotifier {
     }
     _connectWatchdog?.cancel();
     _beatTimer?.cancel();
+    _beatTimer = null;
+    _moveFlush?.cancel(); // queued pointer move must not fire after disconnect
+    _moveFlush = null;
     _pingTimer?.cancel();
     _remoteStatsTimer?.cancel();
     _discTimer?.cancel();

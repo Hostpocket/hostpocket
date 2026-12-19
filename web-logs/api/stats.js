@@ -78,6 +78,7 @@ export default async function handler(req, res) {
     session_start: new Set(), engaged1: new Set(), engaged5: new Set(),
   };
   const intro = { started: new Set(), completed: new Set(), skipped: new Set(), skipAt: {}, tapBegin: new Set() };
+  const introVar = {};  // variant (short|full) -> { started, completed, skipped } Sets
   const sessions = {};          // sid -> { aid, min, ended }
   const legacyDurations = {};   // old clients: session_end buckets without sid
   const firstSeen = {}, seenDays = {};
@@ -159,10 +160,11 @@ export default async function handler(req, res) {
         if (p.country) add(appCountries, p.country, e.aid);
         if (p.legacy_domain) legacyApp.add(e.aid);
         break;
-      case 'intro_started': intro.started.add(e.aid); break;
-      case 'intro_completed': intro.completed.add(e.aid); intro.started.add(e.aid); break;
+      case 'intro_started': intro.started.add(e.aid); if (p.variant) ((introVar[p.variant] ??= { started: new Set(), completed: new Set(), skipped: new Set() }).started.add(e.aid)); break;
+      case 'intro_completed': intro.completed.add(e.aid); intro.started.add(e.aid); if (p.variant) ((introVar[p.variant] ??= { started: new Set(), completed: new Set(), skipped: new Set() }).completed.add(e.aid)); break;
       case 'intro_skipped':
         intro.skipped.add(e.aid); intro.started.add(e.aid);
+        if (p.variant) ((introVar[p.variant] ??= { started: new Set(), completed: new Set(), skipped: new Set() }).skipped.add(e.aid));
         if (p.scene != null) inc(intro.skipAt, `scene ${Number(p.scene) + 1}/${p.of ?? '?'}`);
         break;
       case 'connect_attempt':
@@ -385,6 +387,10 @@ export default async function handler(req, res) {
       abandoned: Math.max(0, intro.started.size - intro.completed.size - intro.skipped.size),
       skip_pct: intro.started.size ? Math.round((intro.skipped.size / intro.started.size) * 100) : 0,
       skip_at: intro.skipAt,
+      by_variant: Object.fromEntries(Object.entries(introVar).map(([k, v]) => [k, {
+        started: v.started.size, completed: v.completed.size, skipped: v.skipped.size,
+        finish_pct: v.started.size ? Math.round((v.completed.size / v.started.size) * 100) : 0,
+      }])),
     },
     retention: { cohort, returned, rate_pct: cohort ? Math.round((returned / cohort) * 100) : 0 },
   });

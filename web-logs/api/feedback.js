@@ -32,6 +32,7 @@ export default async function handler(req, res) {
     app_version: String(b.version ?? '').slice(0, 16),
     props: {
       mood, text,
+      ...(b.team === true ? { team: true } : {}),   // QA/team feedback stays out of real numbers
       country: String(req.headers['x-vercel-ip-country'] ?? '').slice(0, 2) || null,
     },
   });

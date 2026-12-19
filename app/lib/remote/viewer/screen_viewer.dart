@@ -289,6 +289,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   @override
   void dispose() {
+    _releaseRotation();
     if (!kIsWeb && !_desktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -441,6 +442,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
   int _virtualTurns = 0;
   bool _landscapeOn = false;
 
+  /// Leaving the viewer must not leave the whole app stuck in landscape.
+  void _releaseRotation() {
+    if (_landscapeOn) unawaited(lockLandscape(false));
+  }
+
   Future<void> _toggleRotate() async {
     HapticFeedback.selectionClick();
     if (_landscapeOn) {
@@ -452,10 +458,15 @@ class _ScreenViewerState extends State<ScreenViewer> {
       return;
     }
     setState(() => _landscapeOn = true);
-    final ok = await lockLandscape(true);
-    // Give the device a moment to actually turn; if it didn't, rotate the
-    // viewer ourselves so the button always works.
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    // The OS may never answer (some browsers leave the promise pending), so
+    // don't wait on it: give the device ~600 ms to actually turn, then rotate
+    // the viewer ourselves so the button always works. If the real rotation
+    // arrives later, build() drops the virtual turn (no double rotation).
+    final ok = await Future.any([
+      lockLandscape(true),
+      Future<bool>.delayed(const Duration(milliseconds: 600), () => false),
+    ]);
+    if (ok) await Future<void>.delayed(const Duration(milliseconds: 600));
     if (!mounted || !_landscapeOn) return;
     final size = MediaQuery.sizeOf(context);
     if (!ok || size.height > size.width) {
@@ -757,6 +768,15 @@ class _ScreenViewerState extends State<ScreenViewer> {
     // not its bottom, so don't treat it as covering the bottom edge.
     final kbInset =
         _virtualTurns == 0 ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
+    if (_virtualTurns != 0) {
+      final sz = MediaQuery.sizeOf(context);
+      if (sz.width > sz.height) {
+        // The device rotated for real after we fell back: undo ours.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _virtualTurns != 0) setState(() => _virtualTurns = 0);
+        });
+      }
+    }
     _bottomObscured = kbInset + (_keyboardVisible ? _keyBarHeight : 0);
     return Scaffold(
       backgroundColor: Colors.black,
@@ -846,7 +866,18 @@ class _ScreenViewerState extends State<ScreenViewer> {
                             icon: Icons.arrow_back,
                             onTap: () => Navigator.of(context).maybePop(),
                           ),
-                          const Spacer(),
+                          // Right-hand controls: on narrow phones (≤ 400 pt)
+                          // they shrink to fit instead of overflowing the bar.
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
                           if (_scale > _baseScale * 1.01)
                             _glassChip(
                               label: '${(_scale / _baseScale).toStringAsFixed(1)}x',
@@ -880,6 +911,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
                           ),
                           const SizedBox(width: 8),
                           _qualityMenu(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       )),
                     ),

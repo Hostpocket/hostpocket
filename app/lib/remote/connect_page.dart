@@ -194,6 +194,22 @@ class _ConnectPageState extends State<ConnectPage> {
     }
   }
 
+  /// Saved computers from prefs. Damaged data (bad JSON, wrong shapes, nulls)
+  /// is skipped instead of crashing the connect screen.
+  static List<Map<String, dynamic>> _parseRecents(String raw) {
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return [];
+      return [
+        for (final e in list)
+          if (e is Map && e['id'] is String && (e['id'] as String).isNotEmpty)
+            e.cast<String, dynamic>(),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<void> _restoreLastHost() async {
     final prefs = await SharedPreferences.getInstance();
     final last = prefs.getString('tether.last_host');
@@ -201,12 +217,7 @@ class _ConnectPageState extends State<ConnectPage> {
     if (!mounted) return;
     setState(() {
       if (last != null) _hostId.text = last;
-      if (recentsRaw != null) {
-        _recents = [
-          for (final e in jsonDecode(recentsRaw) as List)
-            (e as Map).cast<String, dynamic>(),
-        ];
-      }
+      if (recentsRaw != null) _recents = _parseRecents(recentsRaw);
     });
   }
 
@@ -529,9 +540,13 @@ class _ConnectPageState extends State<ConnectPage> {
                   Row(children: [
                     const Text('MY COMPUTERS', style: T.label),
                     const SizedBox(width: 8),
-                    Text('tap to connect · hold to manage',
-                        style: T.label.copyWith(
-                            fontSize: 9, color: T.inkFaint)),
+                    Flexible(
+                      child: Text('tap to connect · hold to manage',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: T.label.copyWith(
+                              fontSize: 9, color: T.inkFaint)),
+                    ),
                   ]),
                   const SizedBox(height: 8),
                   SizedBox(
@@ -555,11 +570,18 @@ class _ConnectPageState extends State<ConnectPage> {
                                     : Icons.computer_rounded,
                                 size: 15,
                                 color: saved ? T.signal : T.inkDim),
-                            label: Text(
-                              (r['name'] as String?) ??
-                                  (r['id'] as String? ?? '?'),
-                              style: const TextStyle(
-                                  color: T.ink, fontSize: 12.5),
+                            label: ConstrainedBox(
+                              // A very long computer name is truncated, not
+                              // allowed to push the chip off-screen.
+                              constraints: const BoxConstraints(maxWidth: 200),
+                              child: Text(
+                                (r['name'] as String?) ??
+                                    (r['id'] as String? ?? '?'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: T.ink, fontSize: 12.5),
+                              ),
                             ),
                             onPressed: () => _useHost(r),
                           ),

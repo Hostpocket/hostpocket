@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -580,7 +581,10 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
       final pages = (_pins.length / perPage).ceil();
       if (_page >= pages) _page = pages - 1;
       // Big: as large as the cell allows, leaving room for the label + dot.
-      final icon = (cellH - 50).clamp(44.0, cellW * 0.78).clamp(44.0, 150.0);
+      // On very narrow screens the cell can be < 44 px wide: the minimum
+      // must shrink with it (clamp throws when lower > upper).
+      final iconMax = math.min(150.0, cellW * 0.78);
+      final icon = (cellH - 50).clamp(math.min(44.0, iconMax), iconMax).toDouble();
 
       Widget cell(int index) {
         if (index >= _pins.length) return const SizedBox.shrink();
