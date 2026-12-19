@@ -27,5 +27,11 @@
       "source": "/go/:f",
       "destination": "/api/dl?f=:f"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/keepalive",
+      "schedule": "17 6 * * *"
+    }
   ]
 }

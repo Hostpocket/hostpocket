@@ -107,8 +107,13 @@ class Telemetry {
     'intro_started', 'session_beat', 'connect_attempt', 'app_background',
   };
 
+  /// Test/QA builds: `--dart-define=TETHER_NO_TELEMETRY=true` compiles every
+  /// event out, so automated testers (CI, review bots) can never pollute the
+  /// real numbers.
+  static const _disabled = bool.fromEnvironment('TETHER_NO_TELEMETRY');
+
   static void track(String event, [Map<String, dynamic>? props]) {
-    if (!_consent) return;
+    if (_disabled || !_consent) return;
     if (!_allowed.contains(event)) {
       assert(false, 'unknown telemetry event: $event');
       return;
