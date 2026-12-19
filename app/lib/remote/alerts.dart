@@ -19,23 +19,38 @@ class AlertSettings {
     this.ram = 90,
     this.battery = 15,
     this.hot = true,
+    this.agents = true,
   });
   final bool enabled;
   final int cpu, ram, battery;
   final bool hot;
+  final bool agents; // "an agent needs you"
+
 
   AlertSettings copyWith(
-          {bool? enabled, int? cpu, int? ram, int? battery, bool? hot}) =>
+          {bool? enabled,
+          int? cpu,
+          int? ram,
+          int? battery,
+          bool? hot,
+          bool? agents}) =>
       AlertSettings(
         enabled: enabled ?? this.enabled,
         cpu: cpu ?? this.cpu,
         ram: ram ?? this.ram,
         battery: battery ?? this.battery,
         hot: hot ?? this.hot,
+        agents: agents ?? this.agents,
       );
 
-  Map<String, dynamic> toJson() =>
-      {'on': enabled, 'cpu': cpu, 'ram': ram, 'bat': battery, 'hot': hot};
+  Map<String, dynamic> toJson() => {
+        'on': enabled,
+        'cpu': cpu,
+        'ram': ram,
+        'bat': battery,
+        'hot': hot,
+        'agents': agents,
+      };
 
   static AlertSettings fromJson(Object? j) {
     if (j is! Map) return const AlertSettings();
@@ -46,6 +61,7 @@ class AlertSettings {
       ram: pct(j['ram'], 90),
       battery: pct(j['bat'], 15),
       hot: j['hot'] is bool ? j['hot'] as bool : true,
+      agents: j['agents'] is bool ? j['agents'] as bool : true,
     );
   }
 }
@@ -88,6 +104,33 @@ class HostAlerts {
   void reset() {
     _cpuHigh = 0;
     _lastFired.clear();
+    _needing.clear();
+    _agentsPrimed = false;
+  }
+
+  /// Agents currently waiting for the user (id -> title).
+  final _needing = <String, String>{};
+  bool _agentsPrimed = false;
+
+  /// Feed the full set of agents that need the user right now. Alerts once
+  /// for each agent that NEWLY entered that state (not again until it leaves
+  /// and comes back). The first snapshot after connecting is silent — you
+  /// can already see those on the board.
+  HostAlert? checkAgents(Map<String, String> needing) {
+    final fresh = needing.keys.where((id) => !_needing.containsKey(id)).toList();
+    _needing
+      ..clear()
+      ..addAll(needing);
+    if (!_agentsPrimed) {
+      _agentsPrimed = true;
+      return null;
+    }
+    final s = settings.value;
+    if (!s.enabled || !s.agents || fresh.isEmpty) return null;
+    final title = needing[fresh.first]!;
+    final more = fresh.length > 1 ? ' (+${fresh.length - 1} more)' : '';
+    return HostAlert('agent', 'An agent needs you',
+        '${title.isEmpty ? 'A session' : title} is waiting for your answer$more.');
   }
 
   /// Feed one vitals sample; returns at most one alert to show.

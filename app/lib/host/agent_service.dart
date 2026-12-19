@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import '../core/osc7501.dart';
 import 'terminal_service.dart';
 
 /// The product's hero: watches agent PTY sessions, derives live status,
@@ -55,6 +56,16 @@ class AgentService {
   AgentStatus statusOf(PtySession s) {
     if (s.exitCode != null) {
       return s.exitCode == 0 ? AgentStatus.exited : AgentStatus.errored;
+    }
+    // The program told us itself (OSC 7501): trust it over heuristics.
+    final r = s.reported;
+    if (r != null) {
+      return switch (r.state) {
+        ProgramState.working => AgentStatus.running,
+        ProgramState.blocked => AgentStatus.waitingForApproval,
+        ProgramState.error => AgentStatus.errored,
+        ProgramState.idle || ProgramState.done => AgentStatus.idle,
+      };
     }
     final sinceOutput = DateTime.now().difference(s.lastOutputAt);
     final tail = s.tail;

@@ -502,6 +502,7 @@ class RemoteEngine extends ChangeNotifier {
               (e as Map).cast<String, dynamic>(),
           ];
       }
+      _checkAgentAlerts();
       notifyListeners();
     });
 
@@ -1230,6 +1231,24 @@ class RemoteEngine extends ChangeNotifier {
     alert.value = a;
     HapticFeedback.heavyImpact();
     showSystemNotification(a.title, a.body); // web, if allowed + tab hidden
+    Telemetry.featureAction('alerts', a.kind);
+  }
+
+  /// "An agent needs you": PTY agents waiting for approval (incl. OSC 7501
+  /// `blocked`) + Claude Code sessions the board marks as waiting.
+  void _checkAgentAlerts() {
+    final needing = <String, String>{
+      for (final a in agentSessions.values)
+        if (a.status == AgentStatus.waitingForApproval) 'pty:${a.id}': a.title,
+      for (final b in boardSessions)
+        if (b['state'] == 'approval' || b['state'] == 'waiting')
+          'cc:${b['session'] ?? b['file']}': (b['title'] as String?) ?? '',
+    };
+    final a = HostAlerts.instance.checkAgents(needing);
+    if (a == null) return;
+    alert.value = a;
+    HapticFeedback.heavyImpact();
+    showSystemNotification(a.title, a.body);
     Telemetry.featureAction('alerts', a.kind);
   }
 

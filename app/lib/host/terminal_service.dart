@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../core/osc7501.dart';
+
 import 'package:flutter_pty/flutter_pty.dart';
 
 import '../core/protocol.dart';
@@ -41,9 +43,24 @@ class PtySession {
 
   final output = StreamController<Uint8List>.broadcast();
 
+  /// Self-reported program status (OSC 7501 — Herdr's open protocol). When
+  /// set it beats the screen-scraping heuristics in AgentService.
+  ProgramStatus? reported;
+  final _osc = Osc7501();
+
   void recordOutput(Uint8List data) {
     lastOutputAt = DateTime.now();
     final text = utf8.decode(data, allowMalformed: true);
+    final r = _osc.feed(text);
+    if (r != null) {
+      if (r.hasReport) reported = r.status;
+      // "Do you speak 7501?" — answer so tools turn their reporting on.
+      for (final reply in r.replies) {
+        try {
+          pty.write(Uint8List.fromList(utf8.encode(reply)));
+        } catch (_) {}
+      }
+    }
     _tail.write(text);
     final s = _tail.toString();
     if (s.length > _tailMax) {

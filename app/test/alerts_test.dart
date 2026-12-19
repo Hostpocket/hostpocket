@@ -50,4 +50,26 @@ void main() {
     expect(AlertSettings.fromJson('garbage').cpu, 90);
     expect(AlertSettings.fromJson({'cpu': 900, 'ram': -4}).cpu, 100);
   });
+
+  test('agent needs-you: silent first snapshot, then once per new waiter', () {
+    final a = fresh();
+    expect(a.checkAgents({'cc:1': 'Fix login'}), isNull); // already visible
+    expect(a.checkAgents({'cc:1': 'Fix login'}), isNull); // unchanged
+    final hit = a.checkAgents({'cc:1': 'Fix login', 'pty:2': 'codex'});
+    expect(hit?.kind, 'agent');
+    expect(hit?.body, contains('codex'));
+    expect(a.checkAgents({'cc:1': 'Fix login', 'pty:2': 'codex'}), isNull);
+    expect(a.checkAgents({'cc:1': 'Fix login'}), isNull); // codex answered
+    expect(a.checkAgents({'cc:1': 'Fix login', 'pty:2': 'codex'})?.kind, 'agent');
+  });
+
+  test('agent alerts respect the toggle and reset per computer', () {
+    final a = fresh();
+    a.checkAgents({});
+    a.settings.value = const AlertSettings(agents: false);
+    expect(a.checkAgents({'x': 'y'}), isNull);
+    a.reset();
+    a.settings.value = const AlertSettings();
+    expect(a.checkAgents({'x': 'y'}), isNull); // first snapshot after reset
+  });
 }

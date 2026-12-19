@@ -82,6 +82,17 @@ class _AlertsSheet extends StatelessWidget {
                   (v) => s.copyWith(battery: v)),
               Row(children: [
                 Expanded(
+                    child: Text('An agent needs me',
+                        style: T.bodyInk.copyWith(fontSize: 13))),
+                Switch(
+                  value: s.agents,
+                  onChanged: s.enabled
+                      ? (v) => alerts.save(s.copyWith(agents: v))
+                      : null,
+                ),
+              ]),
+              Row(children: [
+                Expanded(
                     child: Text('Running hot',
                         style: T.bodyInk.copyWith(fontSize: 13))),
                 Switch(
