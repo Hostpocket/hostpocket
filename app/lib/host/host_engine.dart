@@ -18,7 +18,9 @@ import 'agent_service.dart';
 import 'app_catalog.dart';
 import 'claude_sessions.dart';
 import '../core/live_update.dart';
+import 'file_inbox.dart';
 import 'host_log.dart';
+import 'notify_socket.dart';
 import 'control_center_service.dart';
 import 'demo_mode.dart';
 import 'input_sink.dart';
@@ -98,6 +100,7 @@ class HostEngine extends ChangeNotifier {
     // Sparkle/WinSparkle: daily background update checks + in-app install.
     unawaited(LiveUpdate.initDesktop());
     unawaited(DemoMode.load());
+    unawaited(_notify.start());
     unawaited(HostLog.start(signalingUrl, identity.deviceId));
     // Shared session code logs through this hook; a direct HostLog import in
     // peer_session.dart would pull dart:io into the web build and crash it.
@@ -163,6 +166,19 @@ class HostEngine extends ChangeNotifier {
       }
     }
   }
+
+  final _files = FileInbox();
+
+  /// The phone that passed auth. [_peer] is set before auth, so anything that
+  /// pushes content on its own must check this one.
+  PeerSession? _authed;
+
+  late final _notify = NotifySocket(deliver: (text) {
+    final p = _authed;
+    if (p == null || !identical(p, _peer)) return false;
+    p.send(Channels.control, {'t': 'notify', 's': text});
+    return true;
+  });
 
   Future<void> _serveSession(SignalingClient signal) async {
     _setStatus('remote connecting…');
@@ -329,6 +345,8 @@ class HostEngine extends ChangeNotifier {
     // Input (Phase 2), terminal (Phase 3), agents (Phase 4).
     inputSink.bind(peer);
     terminals.bind(peer);
+    _files.bind(peer);
+    _authed = peer;
     agents.bind(peer);
     controlCenter.bind(peer);
     appCatalog.onFrontWindow = (r) => _followWindow(peer, r);
@@ -481,6 +499,7 @@ class HostEngine extends ChangeNotifier {
     _clipTimer?.cancel();
     _pressureTimer?.cancel();
     final p = _peer;
+    _authed = null;
     if (p != null) terminals.unbind(p);
     unawaited(stopSharing());
     _setStatus('waiting for remote');
@@ -616,6 +635,7 @@ class HostEngine extends ChangeNotifier {
 
   Future<void> stop() async {
     _running = false;
+    unawaited(_notify.stop());
     await _peer?.close();
     await _signal?.close();
     await screen.stop();

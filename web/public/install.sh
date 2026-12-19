@@ -54,7 +54,23 @@ case "$OS" in
     # `hostpocket` command so it can be reopened from any terminal.
     cmd_dir=/usr/local/bin
     [ -w "$cmd_dir" ] || { cmd_dir="$HOME/.local/bin"; mkdir -p "$cmd_dir"; }
-    printf '#!/bin/sh\nexec /usr/bin/open -a tether "$@"\n' > "$cmd_dir/hostpocket" && chmod +x "$cmd_dir/hostpocket" || true
+    cat > "$cmd_dir/hostpocket" <<'CMD' 2>/dev/null && chmod +x "$cmd_dir/hostpocket" || true
+#!/bin/sh
+# hostpocket                     open the app
+# hostpocket notify "build done"  alert your connected phone
+case "${1:-}" in
+  notify)
+    shift
+    [ $# -gt 0 ] || { echo 'usage: hostpocket notify "message"' >&2; exit 2; }
+    sock="$HOME/.hostpocket/notify.sock"
+    [ -S "$sock" ] || { echo "Hostpocket isn't running. Open it with: hostpocket" >&2; exit 1; }
+    reply=$(printf '%s\n' "$*" | tr '\n' ' ' | { cat; echo; } | /usr/bin/nc -U -w 3 "$sock" 2>/dev/null)
+    [ "$reply" = sent ] && exit 0
+    echo "Not sent: ${reply:-Hostpocket did not answer}" >&2; exit 1 ;;
+  -h|--help|help) echo 'hostpocket                  open the app'; echo 'hostpocket notify "message"  alert your connected phone' ;;
+  *) exec /usr/bin/open -a tether "$@" ;;
+esac
+CMD
     STAGE=launch
     say "Launching Hostpocket…"
     /usr/bin/open "/Applications/tether.app" || die "could not launch"
@@ -62,6 +78,7 @@ case "$OS" in
     say "Done. Hostpocket updates itself automatically from now on."
     say "Reopen it anytime: run \"hostpocket\", or Spotlight (⌘ Space) → \"tether\""
     case ":$PATH:" in *":$cmd_dir:"*) ;; *) say "(add $cmd_dir to your PATH to use the hostpocket command)";; esac
+    say "From any script: hostpocket notify \"build done\" alerts your connected phone."
     say "Tip: in the app, turn on \"Start Hostpocket when I log in\" so this Mac is always reachable."
     say "On your phone: scan the QR in the app, or open https://hostpocket-app.vercel.app/?src=installer"
     ;;

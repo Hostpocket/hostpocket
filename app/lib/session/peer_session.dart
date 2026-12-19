@@ -37,6 +37,7 @@ class PeerSession {
   RTCDataChannel? terminal;
   RTCDataChannel? control;
   RTCDataChannel? agents;
+  RTCDataChannel? files;
 
   final _channelOpen = <String, Completer<RTCDataChannel>>{};
   final _messages = StreamController<(String channel, Map<String, dynamic> msg)>.broadcast();
@@ -78,6 +79,7 @@ class PeerSession {
     s.terminal = await s._create(Channels.terminal, ordered: true);
     s.control = await s._create(Channels.control, ordered: true);
     s.agents = await s._create(Channels.agents, ordered: true);
+    s.files = await s._create(Channels.files, ordered: true);
 
     // IMPORTANT: do NOT set offerToReceiveVideo here. That legacy constraint
     // pre-creates a RECVONLY video transceiver on both peers before the host
@@ -384,6 +386,8 @@ class PeerSession {
         control = dc;
       case Channels.agents:
         agents = dc;
+      case Channels.files:
+        files = dc;
     }
     dc.onMessage = (msg) {
       if (msg.isBinary) return; // protocol is JSON-text for now
@@ -414,6 +418,7 @@ class PeerSession {
         Channels.terminal => terminal,
         Channels.control => control,
         Channels.agents => agents,
+        Channels.files => files,
         _ => null,
       };
 
@@ -437,7 +442,7 @@ class PeerSession {
   Future<void> close() async {
     if (!_closed.isCompleted) _closed.complete();
     await _signalSub?.cancel();
-    for (final dc in [input, terminal, control, agents]) {
+    for (final dc in [input, terminal, control, agents, files]) {
       await dc?.close();
     }
     await pc.close();

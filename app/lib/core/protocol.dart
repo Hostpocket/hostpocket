@@ -25,6 +25,7 @@ abstract final class Channels {
   static const terminal = 'terminal';
   static const control = 'control';
   static const agents = 'agents';
+  static const files = 'files';
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +184,7 @@ abstract final class ControlMsg {
         'name': hostName,
         'os': os,
         'displays': displays,
+        'files': true, // accepts files on Channels.files
         if (vitals != null) 'vitals': vitals,
       };
 

@@ -515,6 +515,12 @@ class RemoteEngine extends ChangeNotifier {
             vitals = (msg['vitals'] as Map).cast<String, dynamic>();
           }
           notifyListeners();
+        case 'notify':
+          final text = msg['s'];
+          if (text is String && text.isNotEmpty) {
+            _raise(HostAlerts.instance.script(text,
+                host: (hostInfo?['name'] as String?) ?? 'Your computer'));
+          }
         case 'vitals':
           vitals = (msg['v'] as Map).cast<String, dynamic>();
           _checkAlerts(vitals!);
@@ -1267,11 +1273,15 @@ class RemoteEngine extends ChangeNotifier {
   void _checkAlerts(Map<String, dynamic> v) {
     final a = HostAlerts.instance.check(v,
         host: (hostInfo?['name'] as String?) ?? 'Your computer');
+    _raise(a);
+  }
+
+  void _raise(HostAlert? a) {
     if (a == null) return;
     alert.value = a;
     HapticFeedback.heavyImpact();
     showSystemNotification(a.title, a.body); // web, if allowed + tab hidden
-    Telemetry.featureAction('alerts', a.kind);
+    Telemetry.featureAction('alerts', a.kind); // the kind, never the text
   }
 
   /// "An agent needs you": PTY agents waiting for approval (incl. OSC 7501
@@ -1284,12 +1294,7 @@ class RemoteEngine extends ChangeNotifier {
         if (b['state'] == 'approval' || b['state'] == 'waiting')
           'cc:${b['session'] ?? b['file']}': (b['title'] as String?) ?? '',
     };
-    final a = HostAlerts.instance.checkAgents(needing);
-    if (a == null) return;
-    alert.value = a;
-    HapticFeedback.heavyImpact();
-    showSystemNotification(a.title, a.body);
-    Telemetry.featureAction('alerts', a.kind);
+    _raise(HostAlerts.instance.checkAgents(needing));
   }
 
   /// Anonymous per-session id (telemetry only) tying start/beats/end.

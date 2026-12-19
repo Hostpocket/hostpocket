@@ -68,7 +68,7 @@ class AlertSettings {
 
 class HostAlert {
   const HostAlert(this.kind, this.title, this.body);
-  final String kind; // cpu | ram | battery | hot
+  final String kind; // cpu | ram | battery | hot | agent | script
   final String title, body;
 }
 
@@ -107,6 +107,10 @@ class HostAlerts {
     _needing.clear();
     _agentsPrimed = false;
   }
+
+  /// Sent on purpose by a script (`hostpocket notify "…"`): no cooldown.
+  HostAlert? script(String text, {required String host}) =>
+      settings.value.enabled ? HostAlert('script', text, 'From $host') : null;
 
   /// Agents currently waiting for the user (id -> title).
   final _needing = <String, String>{};

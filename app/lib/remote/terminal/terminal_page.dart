@@ -1,17 +1,23 @@
 import '../../session/peer_session.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
+import '../../core/file_transfer.dart';
+import '../../core/platform_bits.dart' show canPickFiles, pickFile;
 import '../../core/protocol.dart';
+import '../../core/telemetry.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
+import '../files/file_sender.dart';
+import '../files/send_strip.dart';
 import '../remote_engine.dart';
+import 'terminal_keys.dart';
 
 /// Live terminal over the reliable `terminal` data channel: either a fresh
 /// shell on the host, or attached to an existing (agent) session by id.
@@ -50,7 +56,9 @@ class _TerminalPageState extends State<TerminalPage> {
   void Function(List<int> bytes)? _sendBytes;
   bool _ctrl = false; // Ctrl is armed for the next letter
   final _termFocus = FocusNode();
-  int _rxBytes = 0; // debug: bytes received from host (proves transport)
+
+  FileSend? _file; // the file being sent, or its result
+  Timer? _fileFade;
 
   @override
   void initState() {
@@ -89,7 +97,6 @@ class _TerminalPageState extends State<TerminalPage> {
       switch (msg['t']) {
         case 'data':
           final bytes = base64Decode(msg['b'] as String);
-          if (mounted) setState(() => _rxBytes += bytes.length);
           terminal.write(utf8.decode(bytes, allowMalformed: true));
         case 'exit':
           terminal.write('\r\n[process exited: ${msg['code']}]\r\n');
@@ -100,8 +107,13 @@ class _TerminalPageState extends State<TerminalPage> {
     // captured, possibly dead one).
     void send(Map<String, dynamic> m) =>
         widget.engine.peer?.send(Channels.terminal, m);
-    terminal.onOutput = (data) =>
-        send(TerminalMsg.data(sessionId, base64Encode(utf8.encode(data))));
+    terminal.onOutput = (data) {
+      // Ctrl armed on the key bar applies to the next typed letter.
+      final code = _ctrl ? controlCode(data) : null;
+      if (code != null && mounted) setState(() => _ctrl = false);
+      send(TerminalMsg.data(
+          sessionId, base64Encode(code ?? utf8.encode(data))));
+    };
     _sendBytes = (bytes) => send(TerminalMsg.data(sessionId, base64Encode(bytes)));
     terminal.onResize = (cols, rows, _, __) =>
         send(TerminalMsg.resize(sessionId, cols, rows));
@@ -134,6 +146,9 @@ class _TerminalPageState extends State<TerminalPage> {
   void dispose() {
     widget.engine.removeListener(_onEngine);
     _rx?.cancel();
+    _fileFade?.cancel();
+    _file?.cancel();
+    _file?.dispose();
     final peer = widget.engine.peer;
     if (peer != null) {
       if (spawned) {
@@ -364,8 +379,16 @@ class _TerminalPageState extends State<TerminalPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.attachTo != null ? (widget.engine.agentSessions[widget.attachTo]?.title ?? 'session') : 'Terminal'} · ${_rxBytes}B'),
+        title: Text(widget.title ??
+            widget.engine.agentSessions[widget.attachTo]?.title ??
+            'Terminal'),
         actions: [
+          if (_canAttach && !_touch)
+            IconButton(
+              tooltip: 'Send a file',
+              icon: const Icon(Icons.attach_file_rounded),
+              onPressed: _attach,
+            ),
           IconButton(
             tooltip: 'Sessions',
             icon: const Icon(Icons.dashboard_customize_rounded),
@@ -384,72 +407,83 @@ class _TerminalPageState extends State<TerminalPage> {
                 // Soft keyboards don't send a delete key event when the hidden
                 // input is empty; deleteDetection keeps a sentinel char so the
                 // phone's own Backspace reaches the PTY.
-                deleteDetection: _touch,
+                deleteDetection: _touch && !kIsWeb,
                 backgroundOpacity: 1,
               ),
             ),
-            _keyBar(),
+            SendStrip(send: _file, onClose: _closeFile, onRetry: _retryFile),
+            if (_touch)
+              TerminalKeyBar(
+                onBytes: _raw,
+                ctrl: _ctrl,
+                onCtrl: () => setState(() => _ctrl = !_ctrl),
+                keyboardOpen: _keyboardOpen,
+                onKeyboard: _toggleKeyboard,
+                onAttach: _canAttach ? _attach : null,
+              ),
           ],
         ),
       ),
     );
   }
 
-  /// Key accessory bar — sequences a phone soft-keyboard can't send but a TUI
-  /// (claude, vim, menus) needs. Fixed layout: the essentials are ALWAYS
-  /// visible (Enter never scrolls off), with a keyboard-hide toggle so you can
-  /// scroll history, and Enter given prominent space.
-  /// Only touch remotes need the accessory bar; desktop-to-desktop uses a
-  /// real keyboard.
-  static final bool _touch = !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+  /// Phones and tablets, in the web app as well as native. A desktop browser
+  /// has a real keyboard and doesn't need the extra keys.
+  static final bool _touch = defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
 
-  Widget _keyBar() {
-    if (!_touch) return const SizedBox.shrink();
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF16181D),
-        border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
-      ),
-      padding: const EdgeInsets.fromLTRB(6, 7, 6, 7),
-      child: Row(
-        children: [
-          _iconKey(
-              _keyboardOpen
-                  ? Icons.keyboard_hide_rounded
-                  : Icons.keyboard_rounded,
-              _toggleKeyboard),
-          _gap,
-          // Middle cluster scrolls; the two most-used keys stay pinned right.
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                _key('esc', () => _raw([0x1b])),
-                _gap,
-                _keyToggle('⌃', _ctrl, () => setState(() => _ctrl = !_ctrl)),
-                _gap,
-                _key('⇥', () => _raw([0x09])),
-                _gap,
-                _key('↑', () => _raw([0x1b, 0x5b, 0x41])),
-                _gap,
-                _key('↓', () => _raw([0x1b, 0x5b, 0x42])),
-                _gap,
-                _key('←', () => _raw([0x1b, 0x5b, 0x44])),
-                _gap,
-                _key('→', () => _raw([0x1b, 0x5b, 0x43])),
-              ],
-            ),
-          ),
-          _gap,
-          _key('⌫', () => _raw([0x7f])), // DEL — what a Mac backspace sends
-          _gap,
-          _key('⏎', () => _raw([0x0d]), accent: true, minWidth: 70),
-        ],
-      ),
-    );
+  // --- send a photo or file -------------------------------------------------
+
+  bool get _canAttach =>
+      canPickFiles && widget.engine.hostInfo?['files'] == true;
+
+  Future<void> _attach() async {
+    final f = await pickFile(); // straight from the tap: browsers require it
+    if (f != null && mounted) _startFile(f);
   }
 
-  static const _gap = SizedBox(width: 5);
+  void _startFile(PickedFile f) {
+    final peer = widget.engine.peer;
+    if (peer == null) return;
+    _fileFade?.cancel();
+    _file?.cancel();
+    final old = _file;
+    final s = FileSend(f,
+        send: (m) => peer.send(Channels.files, m),
+        messages: peer.on(Channels.files));
+    s.addListener(() => _onFile(s));
+    setState(() => _file = s);
+    old?.dispose();
+    s.start();
+  }
+
+  void _onFile(FileSend s) {
+    if (!mounted || !identical(s, _file) || s.state == SendState.sending) return;
+    if (s.state == SendState.failed) {
+      HapticFeedback.heavyImpact();
+      return;
+    }
+    HapticFeedback.lightImpact();
+    Telemetry.featureAction('terminal', 'file_sent');
+    // Type the path, never Enter: the user decides what to do with it.
+    final windows = widget.engine.hostInfo?['os'] == 'windows';
+    _sendBytes?.call(
+        utf8.encode('${quotePath(s.path!, windows: windows)} '));
+    _fileFade = Timer(const Duration(seconds: 3), _closeFile);
+  }
+
+  void _closeFile() {
+    final s = _file;
+    if (s == null || !mounted) return;
+    s.cancel();
+    setState(() => _file = null);
+    s.dispose();
+  }
+
+  void _retryFile() {
+    final f = _file?.file;
+    if (f != null) _startFile(f);
+  }
 
   bool _keyboardOpen = true;
 
@@ -462,74 +496,5 @@ class _TerminalPageState extends State<TerminalPage> {
     }
   }
 
-  /// Send bytes; if Ctrl is armed and this is a plain letter, send the control
-  /// code instead (Ctrl-C = 0x03 etc), then disarm.
-  void _raw(List<int> bytes) {
-    HapticFeedback.selectionClick();
-    if (_ctrl && bytes.length == 1) {
-      final b = bytes.first;
-      if (b >= 0x61 && b <= 0x7a) bytes = [b - 0x60]; // ctrl-a..z
-      setState(() => _ctrl = false);
-    }
-    _sendBytes?.call(bytes);
-  }
-
-  Widget _key(String label, VoidCallback onTap,
-          {bool accent = false, double minWidth = 34}) =>
-      Material(
-        color: accent ? const Color(0xFF1F4A32) : const Color(0xFF23262C),
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            height: 38,
-            constraints: BoxConstraints(minWidth: minWidth),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(label,
-                style: TextStyle(
-                    color: accent ? const Color(0xFF62E88B) : Colors.white70,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: 'monospace')),
-          ),
-        ),
-      );
-
-  Widget _iconKey(IconData icon, VoidCallback onTap) => Material(
-        color: const Color(0xFF23262C),
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            height: 38,
-            width: 40,
-            alignment: Alignment.center,
-            child: Icon(icon, color: Colors.white70, size: 20),
-          ),
-        ),
-      );
-
-  Widget _keyToggle(String label, bool on, VoidCallback onTap) => Material(
-        color: on ? const Color(0xFF3A2A10) : const Color(0xFF23262C),
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            height: 38,
-            constraints: const BoxConstraints(minWidth: 34),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(label,
-                style: TextStyle(
-                    color: on ? const Color(0xFFE8C662) : Colors.white70,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: 'monospace')),
-          ),
-        ),
-      );
+  void _raw(List<int> bytes) => _sendBytes?.call(bytes);
 }

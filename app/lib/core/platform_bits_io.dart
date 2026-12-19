@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'file_transfer.dart';
+
 /// Native: no beacon API; the caller falls back to a normal POST.
 bool sendBeacon(String url, String body) => false;
 
@@ -30,3 +32,7 @@ Future<bool> shareText(String title, String text, String url) async => false;
 /// the in-app alert banner + haptic covers it.
 void showSystemNotification(String title, String body) {}
 Future<bool> requestNotificationPermission() async => false;
+
+/// Native builds have no file picker yet (it would add a plugin).
+const bool canPickFiles = false;
+Future<PickedFile?> pickFile() async => null;

@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
+
+import 'file_transfer.dart';
 
 /// navigator.sendBeacon survives the tab closing / the PWA being swiped away,
 /// and as text/plain it is a CORS "simple" request (no preflight).
@@ -75,4 +78,33 @@ Future<bool> requestNotificationPermission() async {
   } catch (_) {
     return false;
   }
+}
+
+const bool canPickFiles = true;
+
+/// Opens the phone's own picker (Photos, Camera or Files). Must be called
+/// directly from a tap. Null if the user backs out.
+Future<PickedFile?> pickFile() {
+  final done = Completer<PickedFile?>();
+  final input = web.HTMLInputElement()
+    ..type = 'file'
+    ..style.display = 'none';
+  web.document.body?.append(input); // iOS ignores a detached input
+  void finish(PickedFile? f) {
+    input.remove();
+    if (!done.isCompleted) done.complete(f);
+  }
+
+  input.onchange = ((web.Event _) {
+    final f = input.files?.item(0);
+    finish(f == null
+        ? null
+        : PickedFile(f.name, f.size, (start, end) async {
+            final buf = await f.slice(start, end).arrayBuffer().toDart;
+            return buf.toDart.asUint8List();
+          }));
+  }).toJS;
+  input.addEventListener('cancel', ((web.Event _) => finish(null)).toJS);
+  input.click();
+  return done.future;
 }
