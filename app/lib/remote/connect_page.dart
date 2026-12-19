@@ -46,6 +46,15 @@ class _ConnectPageState extends State<ConnectPage> {
   bool _showServer = false;
   String? _error;
 
+  /// The attempt on screen and the computer it dials. Starting or cancelling
+  /// one makes every late callback of the earlier ones stale.
+  int _attempt = 0;
+  String? _dialing;
+
+  /// A password this page filled in from storage (not typed by the user). It
+  /// belongs to one computer and must not be tried on the next.
+  String? _filledPassword;
+
   String? _updateVersion;
 
   /// Hidden dev gesture: 4 quick taps on the TETHER title force the PWA to
@@ -155,6 +164,8 @@ class _ConnectPageState extends State<ConnectPage> {
   void dispose() {
     _probeTimer?.cancel();
     _passwordFocus.dispose();
+    // Left while still connecting: don't finish the connection unseen.
+    if (_engine?.everConnected == false) unawaited(_engine!.disconnect());
     super.dispose();
   }
 
@@ -224,7 +235,7 @@ class _ConnectPageState extends State<ConnectPage> {
   /// Record a successful connection: bubble the host to the top of the saved
   /// list and, if opted in, stash the password in secure storage for
   /// one-tap reconnect.
-  Future<void> _rememberHost(String id, {String? name}) async {
+  Future<void> _rememberHost(String id, {String? name, String? password}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('tether.last_host', id);
     final existing =
@@ -233,29 +244,59 @@ class _ConnectPageState extends State<ConnectPage> {
     _recents.insert(0, {
       'id': id,
       'name': name ?? existing?['name'] ?? id,
-      'saved': _rememberPassword || (existing?['saved'] == true),
+      'saved': password != null || (existing?['saved'] == true),
       'at': DateTime.now().toIso8601String(),
     });
     if (_recents.length > 8) _recents = _recents.sublist(0, 8);
     await prefs.setString('tether.recent_hosts', jsonEncode(_recents));
-    if (_rememberPassword && _password.text.isNotEmpty) {
-      await _secure.write(key: _pwKey(id), value: _password.text);
+    if (password != null && password.isNotEmpty) {
+      await _secure.write(key: _pwKey(id), value: password);
     }
   }
 
+  /// The stored password, or null: none saved, or storage is locked/damaged.
+  Future<String?> _savedPassword(String id) async {
+    try {
+      final pw = await _secure.read(key: _pwKey(id));
+      return pw == null || pw.isEmpty ? null : pw;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _fillPassword(String? pw) {
+    if (pw != null) {
+      _password.text = pw;
+      _rememberPassword = true;
+    } else if (_password.text == _filledPassword) {
+      _password.clear();
+      _rememberPassword = false;
+    }
+    _filledPassword = pw;
+  }
+
   /// Tap a saved host: fill it, and if its password is stored, connect at
-  /// once — the multi-host switch.
+  /// once — the multi-host switch. Otherwise the password is what's missing.
   Future<void> _useHost(Map<String, dynamic> r) async {
     final id = r['id'] as String? ?? '';
+    if (_busy && id == _dialing) return;
     setState(() {
+      if (_busy) {
+        // Picked another computer while one wasn't answering.
+        _attempt++;
+        _busy = false;
+        unawaited(_engine?.disconnect());
+      }
       _hostId.text = id;
       _error = null;
     });
-    final pw = await _secure.read(key: _pwKey(id));
-    if (pw != null && pw.isNotEmpty) {
-      _password.text = pw;
-      _rememberPassword = true;
+    final pw = await _savedPassword(id);
+    if (!mounted || _hostId.text != id) return;
+    setState(() => _fillPassword(pw));
+    if (pw != null) {
       _connect();
+    } else {
+      _passwordFocus.requestFocus();
     }
   }
 
@@ -350,11 +391,10 @@ class _ConnectPageState extends State<ConnectPage> {
     // Smooth hand-off: if this computer's password is remembered, connect right
     // away. Otherwise fill the ID and jump the cursor to the password field.
     final messenger = ScaffoldMessenger.of(context);
-    final pw = await _secure.read(key: _pwKey(id));
+    final pw = await _savedPassword(id);
     if (!mounted) return;
-    if (!newRelay && pw != null && pw.isNotEmpty) {
-      _password.text = pw;
-      _rememberPassword = true;
+    _fillPassword(newRelay ? null : pw);
+    if (!newRelay && pw != null) {
       _connect();
     } else if (!newRelay && _password.text.isNotEmpty) {
       _connect();
@@ -406,10 +446,20 @@ class _ConnectPageState extends State<ConnectPage> {
   }
 
   Future<void> _connect() async {
-    final id0 = _hostId.text.trim().toUpperCase();
+    final id = _hostId.text.trim().toUpperCase();
+    if (_busy && id == _dialing) return; // double tap, or Done on the keyboard
+    if (id.isEmpty) {
+      setState(() => _error = 'Enter the Computer ID shown on your computer.');
+      return;
+    }
+    // What was asked for, whatever the fields say by the time it connects.
+    final my = ++_attempt;
+    final password = _password.text;
+    final remember = _rememberPassword;
+    _dialing = id;
     Telemetry.connectAttempt(_pairedViaQr
         ? 'qr'
-        : _recents.any((r) => r['id'] == id0)
+        : _recents.any((r) => r['id'] == id)
             ? 'saved'
             : 'manual');
     setState(() {
@@ -419,11 +469,12 @@ class _ConnectPageState extends State<ConnectPage> {
     // Real device identity ("Safari on iPhone", "Aryaman's iPhone") instead
     // of the old "Web browser"/"localhost" placeholders.
     final (label, meta) = await deviceLabel();
+    if (!mounted || my != _attempt) return;
     final Uri server;
     try {
       server = await _effectiveServer();
     } catch (_) {
-      if (mounted) {
+      if (mounted && my == _attempt) {
         setState(() {
           _busy = false;
           _showServer = true; // it may still be folded away
@@ -433,9 +484,10 @@ class _ConnectPageState extends State<ConnectPage> {
       }
       return;
     }
+    if (!mounted || my != _attempt) return;
     final engine = RemoteEngine(
       signalingUrl: server,
-      hostDeviceId: _hostId.text.trim().toUpperCase(),
+      hostDeviceId: id,
       deviceName: label,
       deviceMeta: meta,
     );
@@ -443,20 +495,18 @@ class _ConnectPageState extends State<ConnectPage> {
 
     var navigated = false;
     engine.addListener(() {
-      if (!mounted || navigated) return;
+      if (!mounted || navigated || my != _attempt) return;
       switch (engine.phase) {
         case RemotePhase.connected:
           // ONCE. The engine notifies many times while connected; pushing
           // again mid-transition replaced (and disposed) the first dashboard.
           navigated = true;
-          {
-            final id = _hostId.text.trim().toUpperCase();
-            if (!_recents.any((r) => r['id'] == id)) {
-              Telemetry.pairingCompleted(_pairedViaQr ? 'qr' : 'manual');
-            }
+          if (!_recents.any((r) => r['id'] == id)) {
+            Telemetry.pairingCompleted(_pairedViaQr ? 'qr' : 'manual');
           }
-          _rememberHost(_hostId.text.trim().toUpperCase(),
-              name: engine.hostInfo?['name'] as String?);
+          _rememberHost(id,
+              name: engine.hostInfo?['name'] as String?,
+              password: remember ? password : null);
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => AgentDashboard(engine: engine)),
@@ -488,10 +538,10 @@ class _ConnectPageState extends State<ConnectPage> {
     });
 
     try {
-      await engine.connect(_password.text);
+      await engine.connect(password);
     } catch (e) {
       // A setup exception must never leave the button busy.
-      if (mounted && !navigated) {
+      if (mounted && !navigated && my == _attempt) {
         navigated = true;
         setState(() {
           _busy = false;

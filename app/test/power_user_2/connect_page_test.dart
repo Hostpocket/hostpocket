@@ -92,6 +92,35 @@ void main() {
     });
   });
 
+  testWidgets('connecting without a Computer ID says so at once', (t) async {
+    await run(t, () async {
+      await fill(t, '  ', 'pw');
+      await t.tap(find.text('CONNECT'));
+      await settle(t);
+      expect(RemoteEngine.active.value, isNull,
+          reason: 'nothing to dial: this used to spin for a minute');
+      expect(find.textContaining('Computer ID'), findsWidgets);
+      expect(find.text('CONNECTING…'), findsNothing);
+    });
+  });
+
+  testWidgets('double tap and the keyboard\'s Done start one attempt',
+      (t) async {
+    await run(t, () async {
+      await fill(t, 'THR-AAAA-1111', 'pw');
+      await t.tap(find.text('CONNECT'));
+      await t.tap(find.text('CONNECT'));
+      await settle(t);
+      final first = RemoteEngine.active.value;
+      expect(first, isNotNull);
+      await t.tap(field('Master password'));
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await settle(t);
+      expect(RemoteEngine.active.value, same(first),
+          reason: 'a second attempt kicks the first one off the computer');
+    });
+  });
+
   testWidgets('a bad server address: clear message, nothing dialled or saved',
       (t) async {
     await run(t, () async {
@@ -159,6 +188,18 @@ void main() {
     });
   });
 
+  testWidgets('leaving the page stops the attempt', (t) async {
+    await run(t, () async {
+      await fill(t, 'THR-AAAA-1111', 'pw');
+      await t.tap(find.text('CONNECT'));
+      await settle(t);
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+      expect(RemoteEngine.active.value, isNull,
+          reason: 'it would connect unseen and hold the computer');
+    });
+  });
+
   group('saved computers', () {
     setUp(() {
       SharedPreferences.setMockInitialValues({
@@ -186,6 +227,50 @@ void main() {
         await settle(t);
         expect(RemoteEngine.active.value?.hostDeviceId, 'THR-CCCC-3333');
         expect(find.text('CONNECTING…'), findsOneWidget);
+      });
+    });
+
+    testWidgets('one without a saved password asks for it', (t) async {
+      await run(t, () async {
+        await t.tap(find.text('Laptop'));
+        await settle(t);
+        final pw = t.widget<TextField>(field('Master password'));
+        expect(pw.focusNode!.hasFocus, isTrue,
+            reason: '"tap to connect" did nothing visible');
+      });
+    });
+
+    testWidgets("one computer's saved password is not tried on another",
+        (t) async {
+      await run(t, () async {
+        await t.tap(find.text('Studio'));
+        await settle(t);
+        RemoteEngine.active.value!.debugSetPhase(RemotePhase.offline);
+        await settle(t);
+        await t.tap(find.text('Laptop'));
+        await settle(t);
+        expect(
+            t.widget<TextField>(field('Master password')).controller!.text, '');
+      });
+    });
+
+    testWidgets('the computer that connected is the one remembered', (t) async {
+      await run(t, () async {
+        await t.tap(find.text('Studio'));
+        await settle(t);
+        final studio = RemoteEngine.active.value!;
+        await t.tap(find.text('Laptop')); // meanwhile…
+        await settle(t);
+        studio.hostInfo = {'name': 'Studio'};
+        studio.debugSetPhase(RemotePhase.connected);
+        await settle(t);
+        final p = await SharedPreferences.getInstance();
+        final saved = {
+          for (final r in jsonDecode(p.getString('tether.recent_hosts')!) as List)
+            (r as Map)['id']: r['name']
+        };
+        expect(saved['THR-BBBB-2222'], 'Laptop');
+        expect(saved['THR-AAAA-1111'], 'Studio');
       });
     });
 
