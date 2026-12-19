@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../core/osc7501.dart';
+import '../core/utf8_stream.dart';
 
 import 'package:flutter_pty/flutter_pty.dart';
 
@@ -56,10 +57,11 @@ class PtySession {
   ProgramStatus? _reported;
   DateTime _reportedAt = DateTime(0), _repliedAt = DateTime(0);
   final _osc = Osc7501();
+  final _utf8 = Utf8Stream();
 
   void recordOutput(Uint8List data) {
     lastOutputAt = DateTime.now();
-    final text = utf8.decode(data, allowMalformed: true);
+    final text = _utf8.add(data);
     final r = _osc.feed(text);
     if (r != null) {
       if (r.hasReport) {

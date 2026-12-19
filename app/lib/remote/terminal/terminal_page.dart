@@ -12,6 +12,7 @@ import '../../core/file_transfer.dart';
 import '../../core/platform_bits.dart' show canPickFiles, pickFile;
 import '../../core/protocol.dart';
 import '../../core/telemetry.dart';
+import '../../core/utf8_stream.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
 import '../files/file_sender.dart';
@@ -92,12 +93,12 @@ class _TerminalPageState extends State<TerminalPage> {
     _wired = peer;
     await _rx?.cancel();
 
+    final text = Utf8Stream();
     _rx = peer.on(Channels.terminal).listen((msg) {
       if (msg['sid'] != sessionId) return;
       switch (msg['t']) {
         case 'data':
-          final bytes = base64Decode(msg['b'] as String);
-          terminal.write(utf8.decode(bytes, allowMalformed: true));
+          terminal.write(text.add(base64Decode(msg['b'] as String)));
         case 'exit':
           terminal.write('\r\n[process exited: ${msg['code']}]\r\n');
       }
