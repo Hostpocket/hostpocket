@@ -37,7 +37,9 @@ class FileSend extends ChangeNotifier {
     if (file.size > FileMsg.maxBytes) {
       return _finish(error: 'Files can be up to 50 MB.');
     }
-    _sub = messages.where((m) => m['id'] == _id).listen(_onMessage);
+    _sub = messages.where((m) => m['id'] == _id).listen(_onMessage,
+        // The session closed (dropped, or replaced by a reconnect).
+        onDone: () => _finish(error: 'Connection was lost while sending.'));
     _touch();
     send(FileMsg.put(_id, file.name, file.size));
   }
