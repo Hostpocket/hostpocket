@@ -12,11 +12,57 @@ peer-to-peer, end-to-end encrypted, no account, no App Store.
 </p>
 
 <p align="center">
-  <b>▶ <a href="https://hostpocket.vercel.app/?src=github#watch">Watch the 90-second launch film</a></b>
+  <b>▶ <a href="https://hostpocket.vercel.app/?src=github#watch">Watch the 87-second film</a></b>
   · <a href="https://github.com/ggaryaman12/tether/releases/download/media-launch/Hostpocket_launch_16x9.mp4">download MP4</a>
   · <a href="https://github.com/ggaryaman12/tether/releases/tag/media-launch">all cuts</a>
   · <a href="https://hostpocket.vercel.app/?src=github">website</a>
 </p>
+
+## Show HN: the short version
+
+I wanted to keep working when I'm away from my desk: check on a long
+Claude Code run from the gym, approve the next step on the bike home, kill a
+runaway process from bed. AnyDesk and TeamViewer work, but on a phone they're
+a mouse cursor on a tiny screen, need an account, and route through their
+cloud. So I built the remote desktop I wanted to use from a phone.
+
+**What's different**
+
+- **Touch-native, not a mouse emulator.** Tap, drag, pinch-zoom, scroll and
+  Spaces swipes map to real input. The keyboard stays out of the way of
+  where you zoomed.
+- **Phone as a control surface.** A dock of your apps and windows, live
+  CPU/RAM/battery, a memory "relief" button, and a board of your running
+  Claude Code / Codex sessions with their state (thinking / running a tool /
+  needs you).
+- **No account, no cloud in the middle.** WebRTC peer-to-peer, end to end
+  encrypted. The signaling server only introduces the devices and is
+  self-hostable.
+- **Nothing to install on the phone.** It's a web app (PWA); scan the QR on
+  your computer with the phone camera and you're in.
+- **Free and open source** (AGPL-3.0).
+
+**Stack:** Flutter (host app and phone client, one codebase) + Rust for
+capture/input, WebRTC data and media channels, Argon2id-based pairing, a
+tiny Node signaling relay.
+
+**Platform status (honest version)**
+
+| Computer you control | Status |
+|---|---|
+| macOS | Stable, most polished, auto-updates |
+| Windows | Beta: screen + control work, fewer extras, updates lag macOS |
+| Linux | Beta: Servers/SSH and remote client; **can't share its own screen yet** |
+
+| Device you control it from | Status |
+|---|---|
+| iPhone / iPad / Android / any browser | Web app, stable |
+| Android APK, desktop apps | Available, update less often |
+
+**What I'd love feedback on:** does pairing feel obvious the first time,
+does touch control feel natural on your phone, and what would make you use
+this instead of what you use today? There's a feedback button in the app, or
+open an issue.
 
 ## What it does
 
@@ -82,9 +128,9 @@ Open **[hostpocket-app.vercel.app](https://hostpocket-app.vercel.app/?src=github
 choose *Share → Add to Home Screen*. That's the whole install, no App
 Store. Android can also use the [APK](https://hostpocket-stats.vercel.app/dl/android.apk?src=github).
 
-Then on the computer, note the **device ID** shown in the app, enter it
-plus your master password on the phone, and approve the phone on the
-computer once.
+Then point the phone's camera at the QR in the computer app (or type the
+**device ID** it shows), enter your master password, and approve the phone
+on the computer once.
 
 ## How it works
 
@@ -110,12 +156,19 @@ phone (browser/PWA) ──── WebRTC, DTLS-SRTP, peer-to-peer ────►
   with a random install ID, **never** linked to your device ID, and with no
   content. You can switch them off in Settings. Details:
   [`docs/ANALYTICS-PLAN.md`](docs/ANALYTICS-PLAN.md).
+- Crash reports send only the error type and the line in our own code,
+  never the error message. Feedback you send from the app is anonymous.
+- The install scripts report anonymous progress (started / installed /
+  failed at which step); set `DO_NOT_TRACK=1` to turn that off.
+- The website counts visits and clicks anonymously (no cookies, no IP kept)
+  and respects Do Not Track.
 - Debug log streaming is off in release builds.
 
 ## Status
 
-Early and moving fast. macOS host is the most polished; Windows and Linux
-hosts work with fewer extras. See [`docs/TRACKER.md`](docs/TRACKER.md).
+Early and moving fast. macOS is the most polished host; Windows is beta;
+Linux can't share its screen yet (see the table above). See
+[`docs/TRACKER.md`](docs/TRACKER.md).
 
 ## Security
 
