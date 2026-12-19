@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070709" />
+    <title>How Hostpocket connects your phone and your computer</title>
+    <meta name="description" content="How your phone finds your computer, why nothing passes through our server, how the password is checked without being sent, and what the server can and can’t see." />
+    <link rel="canonical" href="https://hostpocket.vercel.app/how-it-works" />
+    <meta property="og:title" content="How Hostpocket connects your phone and your computer" />
+    <meta property="og:description" content="How your phone finds your computer, why nothing passes through our server, how the password is checked without being sent, and what the server can and can’t see." />
+    <meta property="og:url" content="https://hostpocket.vercel.app/how-it-works" />
+    <meta property="og:image" content="https://hostpocket.vercel.app/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+    <script type="module" src="/src/pages/page.ts"></script>
+  </head>
+  <body class="how">
+    <a class="skip" href="#main">Skip to content</a>
+    <header><a class="name" href="/">Hostpocket</a><nav aria-label="Site"><a href="/features">Features</a><a href="/how-it-works" aria-current="page">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a></nav></header>
+    <main id="main">
+
+<h1>How it works</h1>
+<p class="lead">Your phone and your computer, talking directly. Here is how they find each other, and who can see what.</p>
+<div class="tale">
+<div class="scene" aria-hidden="true"></div>
+<button type="button" id="pause" aria-pressed="false">Pause</button>
+<ol><li class="chapter"><div><h2>Two devices that can’t find each other</h2><p>Your phone and your computer both sit behind a router. Routers let you call out, but nobody can call in. So neither can reach the other by itself.</p><p class="src">This is called NAT. It is why remote desktop apps usually send everything through their own servers.</p></div></li><li class="chapter"><div><h2>A small server introduces them</h2><p>Both call our little server and name the same computer ID. It hands each one a note with the other’s address, and that is its whole job.</p><p class="src">The notes are WebRTC session descriptions and network candidates, sent over a secure WebSocket. The server is open source, and you can run your own.</p></div></li><li class="chapter"><div><h2>They check each other</h2><p>Both work out an answer from your password and this exact connection, then compare. The password itself is never sent. A new phone also needs a yes on the computer.</p><p class="src">Argon2id makes guessing slow. The answer covers both ends’ encryption certificates, so a server in the middle would be caught. Five wrong tries lock pairing for ten minutes.</p></div></li><li class="chapter"><div><h2>Then they talk directly</h2><p>The phone and the computer connect straight to each other. Nothing you see, type or send passes through our server.</p><p class="src">A WebRTC connection with DTLS and SRTP. The keys exist only on your two devices. Some mobile carriers and offices block direct connections, and there is no detour yet.</p></div></li><li class="chapter"><div><h2>After that it is a video call with your computer</h2><p>The screen comes to you as video. Your taps go back on a faster lane of their own, so they don’t wait for the picture.</p><p class="src">Hardware H.264 video. Pointer moves may be dropped, because a late one is worse than a lost one. Keys, terminal and files always arrive, in order.</p></div></li></ol>
+</div>
+<section id="knows">
+<h2>Who can see what</h2>
+<ul class="rows">
+  <li><div><h3>What our server can see</h3></div><div><p>The computer ID, the two internet addresses, and when they connected. It needs those to introduce them.</p></div></li>
+  <li><div><h3>What it can’t</h3></div><div><p>Your screen, what you type, your files, your terminal, your password.</p></div></li>
+  <li><div><h3>What stays on your computer</h3></div><div><p>The list of phones you approved, and a scrambled form of your password that can check it but not reveal it.</p></div></li>
+  <li><div><h3>What we count</h3></div><div><p>Anonymous use, such as which features get opened and whether connecting worked. Never content. You can turn it off under Usage in the app. <a href="https://github.com/ggaryaman12/tether/blob/main/docs/ANALYTICS-PLAN.md">Exactly what is counted</a></p></div></li>
+  <li><div><h3>What it is built from</h3></div><div><p>One Flutter app for phone and computer, WebRTC for the connection, and a little Rust for the mouse, the keyboard and the server. <a href="https://github.com/ggaryaman12/tether">Read the source</a></p></div></li>
+</ul>
+<a class="go" href="/#download">Set it up</a>
+</section>
+
+    </main>
+    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="/features">Features</a><a href="/how-it-works" aria-current="page">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
+  </body>
+</html>

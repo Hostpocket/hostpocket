@@ -1,6 +1,7 @@
 {
   "cleanUrls": true,
   "redirects": [
+    { "source": "/learn", "destination": "/how-it-works", "permanent": true },
     {
       "source": "/((?!install\\.sh$|install\\.ps1$).*)",
       "has": [

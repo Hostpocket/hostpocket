@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
-"""Writes index.html, compare.html and changelog.html. Edit the text here, then run it."""
+"""Writes every page of the site, docs/FEATURES.md and the list inside the app.
 
-NAV = [('/compare', 'Compare'), ('/changelog', 'What’s new'), ('https://github.com/ggaryaman12/tether', 'Source')]
+Edit the text here (features: docs/features.json), then run it from anywhere."""
+import html
+import json
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(os.path.join(ROOT, 'web'))
+
+NAV = [('/features', 'Features'), ('/how-it-works', 'How it works'), ('/compare', 'Compare'), ('/changelog', 'What’s new')]
+SOURCE = 'https://github.com/ggaryaman12/tether'
+PAGES = []
 
 
-def page(path, title, desc, url, body, home=False):
+def page(path, title, desc, url, body, home=False, cls=''):
+    PAGES.append(url)
     nav = ''
     for href, name in NAV:
         here = ' aria-current="page"' if href == url else ''
         nav += f'<a href="{href}"{here}>{name}</a>'
-    cls = ' class="home"' if home else ''
+    cls = ' class="home"' if home else f' class="{cls}"' if cls else ''
     canon = 'https://hostpocket.vercel.app' + url
-    header = f'<header><a class="name" href="/">Hostpocket</a>{nav}</header>'
+    header = f'<header><a class="name" href="/">Hostpocket</a><nav aria-label="Site">{nav}</nav></header>'
     main = f'<main id="main">\n{body}\n    </main>' if home else f'{header}\n    <main id="main">\n{body}\n    </main>'
     main = main.replace('%HEADER%', header)
     open(path, 'w').write(f'''<!doctype html>
@@ -37,7 +48,7 @@ def page(path, title, desc, url, body, home=False):
   <body{cls}>
     <a class="skip" href="#main">Skip to content</a>
     {main}
-    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
+    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a>{nav}<a href="{SOURCE}">Source code</a><a href="{SOURCE}/issues">Report a mistake</a></footer>
   </body>
 </html>
 ''')
@@ -68,19 +79,36 @@ def manual(name, steps):
 page('index.html', 'Hostpocket: your computer, on your phone',
      'Touch your computer’s screen, open apps, run a terminal and answer your coding agents from your phone. Free, open source, encrypted, no account. For Mac and Windows.',
      '/', f'''
-<div class="hero" id="top">
-  %HEADER%
-  <div class="hero-in">
-    <div>
-      <h1>Your computer, on your phone.</h1>
-      <p class="lead">Touch its screen, open its apps, run a terminal, and answer your coding agents from wherever you are. Free, open source, no account.</p>
-      <p class="acts"><a class="go" id="primary" href="#download">Set it up</a><a class="plain" href="#watch">Watch the film</a></p>
+<div class="story" id="top">
+  <div class="scene" aria-hidden="true"></div>
+  <div class="act hero">
+    %HEADER%
+    <div class="hero-in">
+      <div>
+        <h1>Your computer, on your phone.</h1>
+        <p class="lead">Touch its screen, open its apps, run a terminal, and answer your coding agents from wherever you are. Free, open source, no account.</p>
+        <p class="acts"><a class="go" id="primary" href="#download">Set it up</a><a class="plain" href="#watch">Watch the film</a></p>
+      </div>
+      <figure class="phone">
+        <video id="demo" src="/media/app-answer.mp4" poster="/media/app-answer.webp" width="590" height="1230" muted loop playsinline preload="none" aria-label="The Hostpocket app: a coding agent asks for permission, a tap on Answer opens it, a tap on Approve and it carries on."></video>
+      </figure>
     </div>
-    <figure class="phone">
-      <video id="demo" src="/media/app-answer.mp4" poster="/media/app-answer.webp" width="590" height="1230" autoplay muted loop playsinline aria-label="The Hostpocket app: a coding agent asks for permission, a tap on Answer opens it, a tap on Approve and it carries on."></video>
-      <button type="button" id="pause" aria-pressed="false">Pause</button>
-    </figure>
   </div>
+  <div class="act" id="touch">
+    <div class="act-in">
+      <h2>Touch here. It happens there.</h2>
+      <p>Hold the phone sideways and it is your computer’s screen. Drag, tap, pinch and scroll land on the real thing.</p>
+      <p class="try">Try it: drag the yellow note on the phone.</p>
+    </div>
+  </div>
+  <div class="act" id="away">
+    <div class="act-in">
+      <h2>Close the laptop. Keep going.</h2>
+      <p>Keep awake holds the Mac at work with the lid shut. When a coding agent has a question, your phone asks you. Tap Approve and it carries on.</p>
+      <p><a class="plain" href="/features">See everything it does</a></p>
+    </div>
+  </div>
+  <button type="button" id="pause" aria-pressed="false">Pause</button>
 </div>
 
 <section id="watch">
@@ -116,14 +144,15 @@ page('index.html', 'Hostpocket: your computer, on your phone',
   <div>
     <h2>Look after it from afar</h2>
     <p>Free up memory when the Mac slows down. Lock it, change the volume, or keep it awake with the lid closed so work carries on.</p>
-    <p>Choose what you want to hear about: CPU, memory, battery or heat. The checks use readings the computer already sends, so they add no load.</p>
+    <p>Choose what you want to hear about: CPU, memory, battery or heat.</p>
+    <p><a href="/features">All features, with something to try for each</a></p>
   </div>
 </section>
 
 <section id="privacy">
   <h2>Nobody in the middle</h2>
   {named([
-    ('Straight between your devices', '<p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two and then has nothing to see.</p>'),
+    ('Straight between your devices', '<p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two and then has nothing to see. <a href="/how-it-works">How it works</a></p>'),
     ('You approve every device', '<p>A new phone needs your password and a yes on the computer. The password is checked between the two devices and is never sent to a server.</p>'),
     ('You can check', f'<p>All of it is <a href="https://github.com/ggaryaman12/tether">open source</a>, and you can run the server yourself. We count anonymous use, such as which features get opened. You can turn that off.</p>'),
   ])}
@@ -147,6 +176,93 @@ page('index.html', 'Hostpocket: your computer, on your phone',
   <p>Linux computers, sound and strict office networks are <a href="/compare#limits">not covered yet</a>.</p>
 </section>
 ''', home=True)
+
+FEATURES = json.load(open(os.path.join(ROOT, 'docs', 'features.json')))['groups']
+OS = {'mac': 'Mac', 'windows': 'Windows', 'linux': 'Linux'}
+
+
+def feature(f):
+    tag = f' <span class="new">New in {f["new"]}</span>' if f.get('new') else ''
+    sample = f'<code class="line" tabindex="0">{html.escape(f["try"])}</code>' if f.get('code') else html.escape(f['try'], quote=False)
+    note = f'<p class="src">{f["note"]}</p>' if f.get('note') else ''
+    return (f'<li data-on="{" ".join(f["on"])}"><div><h3>{f["name"]}{tag}</h3><p class="src">{", ".join(OS[o] for o in f["on"])}</p></div>'
+            f'<div><p>{html.escape(f["what"], quote=False)}</p><p class="ex"><b>Try it</b> {sample}</p>{note}</div></li>')
+
+
+groups = ''.join(f'''<section id="{g["id"]}">
+<h2>{g["name"]}</h2>
+<ul class="rows">{"".join(feature(f) for f in g["items"])}</ul>
+{f'<p class="src after">{g["note"]}</p>' if g.get("note") else ""}
+</section>
+''' for g in FEATURES)
+toc = ''.join(f'<li><a href="#{g["id"]}">{g["name"]}</a></li>' for g in FEATURES)
+count = sum(len(g['items']) for g in FEATURES)
+page('features.html', 'Everything Hostpocket does',
+     f'All {count} features of Hostpocket with something to try for each: touch screen, terminal, coding agents, alerts, apps, servers and privacy. Shows what works on Mac, Windows and Linux.',
+     '/features', f'''
+<h1>Everything it does</h1>
+<p class="lead">{count} things, each with something to try. The same list is in the app, under Features.</p>
+<fieldset class="pick"><legend>Show what works on my computer</legend>
+<label><input type="radio" name="os" value="" checked> Any</label><label><input type="radio" name="os" value="mac"> Mac</label><label><input type="radio" name="os" value="windows"> Windows</label><label><input type="radio" name="os" value="linux"> Linux</label>
+<output id="shown">{count} features</output></fieldset>
+<div class="book">
+<nav class="toc" aria-label="Features"><ul>{toc}</ul></nav>
+<div>
+{groups}
+<a class="go" href="/#download">Set it up</a>
+<p class="src after">Missing something? <a href="/compare#limits">What it can’t do yet</a></p>
+</div></div>
+''')
+
+CHAPTERS = [
+    ('Two devices that can’t find each other', 'Your phone and your computer both sit behind a router. Routers let you call out, but nobody can call in. So neither can reach the other by itself.',
+     'This is called NAT. It is why remote desktop apps usually send everything through their own servers.'),
+    ('A small server introduces them', 'Both call our little server and name the same computer ID. It hands each one a note with the other’s address, and that is its whole job.',
+     'The notes are WebRTC session descriptions and network candidates, sent over a secure WebSocket. The server is open source, and you can run your own.'),
+    ('They check each other', 'Both work out an answer from your password and this exact connection, then compare. The password itself is never sent. A new phone also needs a yes on the computer.',
+     'Argon2id makes guessing slow. The answer covers both ends’ encryption certificates, so a server in the middle would be caught. Five wrong tries lock pairing for ten minutes.'),
+    ('Then they talk directly', 'The phone and the computer connect straight to each other. Nothing you see, type or send passes through our server.',
+     'A WebRTC connection with DTLS and SRTP. The keys exist only on your two devices. Some mobile carriers and offices block direct connections, and there is no detour yet.'),
+    ('After that it is a video call with your computer', 'The screen comes to you as video. Your taps go back on a faster lane of their own, so they don’t wait for the picture.',
+     'Hardware H.264 video. Pointer moves may be dropped, because a late one is worse than a lost one. Keys, terminal and files always arrive, in order.'),
+]
+KNOWS = named([
+    ('What our server can see', '<p>The computer ID, the two internet addresses, and when they connected. It needs those to introduce them.</p>'),
+    ('What it can’t', '<p>Your screen, what you type, your files, your terminal, your password.</p>'),
+    ('What stays on your computer', '<p>The list of phones you approved, and a scrambled form of your password that can check it but not reveal it.</p>'),
+    ('What we count', f'<p>Anonymous use, such as which features get opened and whether connecting worked. Never content. You can turn it off under Usage in the app. <a href="{SOURCE}/blob/main/docs/ANALYTICS-PLAN.md">Exactly what is counted</a></p>'),
+    ('What it is built from', f'<p>One Flutter app for phone and computer, WebRTC for the connection, and a little Rust for the mouse, the keyboard and the server. <a href="{SOURCE}">Read the source</a></p>'),
+])
+steps = ''.join(f'<li class="chapter"><div><h2>{t}</h2><p>{b}</p><p class="src">{d}</p></div></li>' for t, b, d in CHAPTERS)
+page('how-it-works.html', 'How Hostpocket connects your phone and your computer',
+     'How your phone finds your computer, why nothing passes through our server, how the password is checked without being sent, and what the server can and can’t see.',
+     '/how-it-works', f'''
+<h1>How it works</h1>
+<p class="lead">Your phone and your computer, talking directly. Here is how they find each other, and who can see what.</p>
+<div class="tale">
+<div class="scene" aria-hidden="true"></div>
+<button type="button" id="pause" aria-pressed="false">Pause</button>
+<ol>{steps}</ol>
+</div>
+<section id="knows">
+<h2>Who can see what</h2>
+{KNOWS}
+<a class="go" href="/#download">Set it up</a>
+</section>
+''', cls='how')
+
+# ---- the same list for the docs and the app ----
+md = ['# What Hostpocket does', '', f'{count} features. Generated from [`features.json`](features.json) by `web/scripts/pages.py`;',
+      'the same list is on <https://hostpocket.vercel.app/features> and in the app.', '']
+for g in FEATURES:
+    md += [f'## {g["name"]}', '', '| Feature | What it does | Try it | Works on |', '|---|---|---|---|']
+    for f in g['items']:
+        t = f'`{f["try"]}`' if f.get('code') else f['try']
+        what = f['what'] + (f' {f["note"]}' if f.get('note') else '')
+        md.append(f'| **{f["name"]}** | {what} | {t} | {", ".join(OS[o] for o in f["on"])} |')
+    md += ['', g['note'], ''] if g.get('note') else ['']
+open(os.path.join(ROOT, 'docs', 'FEATURES.md'), 'w').write('\n'.join(md))
+json.dump({'groups': FEATURES}, open(os.path.join(ROOT, 'app', 'assets', 'features.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
 
 PICK = named([
     ('You work from a phone', '<p>Tap, drag, pinch and scroll land on the computer as real input. Your apps and open windows sit in a dock, and the terminal has the keys a phone keyboard lacks.</p>'),
@@ -210,3 +326,7 @@ page('changelog.html', 'What’s new in Hostpocket',
 <p style="margin-top:2rem"><a href="https://github.com/ggaryaman12/tether-releases/releases">Files for every release</a></p>
 </section>
 ''')
+
+open('public/sitemap.xml', 'w').write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+     + ''.join(f'  <url><loc>https://hostpocket.vercel.app{u}</loc></url>\n' for u in PAGES) + '</urlset>\n')
+open('public/robots.txt', 'w').write('User-agent: *\nAllow: /\nSitemap: https://hostpocket.vercel.app/sitemap.xml\n')

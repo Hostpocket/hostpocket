@@ -2,7 +2,6 @@
 //   PORT=8971 tether-signaling &
 //   flutter test integration_test/auth_test.dart -d macos \
 //     --dart-define=TETHER_SIGNALING=ws://127.0.0.1:8971
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

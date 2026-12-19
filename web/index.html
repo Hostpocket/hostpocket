@@ -22,19 +22,36 @@
     <a class="skip" href="#main">Skip to content</a>
     <main id="main">
 
-<div class="hero" id="top">
-  <header><a class="name" href="/">Hostpocket</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source</a></header>
-  <div class="hero-in">
-    <div>
-      <h1>Your computer, on your phone.</h1>
-      <p class="lead">Touch its screen, open its apps, run a terminal, and answer your coding agents from wherever you are. Free, open source, no account.</p>
-      <p class="acts"><a class="go" id="primary" href="#download">Set it up</a><a class="plain" href="#watch">Watch the film</a></p>
+<div class="story" id="top">
+  <div class="scene" aria-hidden="true"></div>
+  <div class="act hero">
+    <header><a class="name" href="/">Hostpocket</a><nav aria-label="Site"><a href="/features">Features</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a></nav></header>
+    <div class="hero-in">
+      <div>
+        <h1>Your computer, on your phone.</h1>
+        <p class="lead">Touch its screen, open its apps, run a terminal, and answer your coding agents from wherever you are. Free, open source, no account.</p>
+        <p class="acts"><a class="go" id="primary" href="#download">Set it up</a><a class="plain" href="#watch">Watch the film</a></p>
+      </div>
+      <figure class="phone">
+        <video id="demo" src="/media/app-answer.mp4" poster="/media/app-answer.webp" width="590" height="1230" muted loop playsinline preload="none" aria-label="The Hostpocket app: a coding agent asks for permission, a tap on Answer opens it, a tap on Approve and it carries on."></video>
+      </figure>
     </div>
-    <figure class="phone">
-      <video id="demo" src="/media/app-answer.mp4" poster="/media/app-answer.webp" width="590" height="1230" autoplay muted loop playsinline aria-label="The Hostpocket app: a coding agent asks for permission, a tap on Answer opens it, a tap on Approve and it carries on."></video>
-      <button type="button" id="pause" aria-pressed="false">Pause</button>
-    </figure>
   </div>
+  <div class="act" id="touch">
+    <div class="act-in">
+      <h2>Touch here. It happens there.</h2>
+      <p>Hold the phone sideways and it is your computer’s screen. Drag, tap, pinch and scroll land on the real thing.</p>
+      <p class="try">Try it: drag the yellow note on the phone.</p>
+    </div>
+  </div>
+  <div class="act" id="away">
+    <div class="act-in">
+      <h2>Close the laptop. Keep going.</h2>
+      <p>Keep awake holds the Mac at work with the lid shut. When a coding agent has a question, your phone asks you. Tap Approve and it carries on.</p>
+      <p><a class="plain" href="/features">See everything it does</a></p>
+    </div>
+  </div>
+  <button type="button" id="pause" aria-pressed="false">Pause</button>
 </div>
 
 <section id="watch">
@@ -70,14 +87,15 @@
   <div>
     <h2>Look after it from afar</h2>
     <p>Free up memory when the Mac slows down. Lock it, change the volume, or keep it awake with the lid closed so work carries on.</p>
-    <p>Choose what you want to hear about: CPU, memory, battery or heat. The checks use readings the computer already sends, so they add no load.</p>
+    <p>Choose what you want to hear about: CPU, memory, battery or heat.</p>
+    <p><a href="/features">All features, with something to try for each</a></p>
   </div>
 </section>
 
 <section id="privacy">
   <h2>Nobody in the middle</h2>
   <ul class="rows">
-  <li><div><h3>Straight between your devices</h3></div><div><p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two and then has nothing to see.</p></div></li>
+  <li><div><h3>Straight between your devices</h3></div><div><p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two and then has nothing to see. <a href="/how-it-works">How it works</a></p></div></li>
   <li><div><h3>You approve every device</h3></div><div><p>A new phone needs your password and a yes on the computer. The password is checked between the two devices and is never sent to a server.</p></div></li>
   <li><div><h3>You can check</h3></div><div><p>All of it is <a href="https://github.com/ggaryaman12/tether">open source</a>, and you can run the server yourself. We count anonymous use, such as which features get opened. You can turn that off.</p></div></li>
 </ul>
@@ -102,6 +120,6 @@
 </section>
 
     </main>
-    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
+    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="/features">Features</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
   </body>
 </html>
