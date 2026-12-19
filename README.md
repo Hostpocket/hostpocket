@@ -66,14 +66,14 @@ open an issue.
 
 ## What it does
 
-| | |
-|---|---|
-| **Touch screen** | See your Mac/PC live and use it like a touchscreen: tap, drag, scroll, pinch-zoom, 3-finger Spaces swipe, full keyboard. Borderless full-screen, multi-monitor. |
-| **Dock** | Stand your phone next to your desk: every app one tap away, plus live previews of every open window. Tap one and that exact window comes forward. |
-| **Agent board** | Your Claude Code sessions with their real names and live state (thinking / running a tool / needs you). Shared sessions: start on the laptop, continue on the phone, type from either. |
-| **Terminal** | A real terminal on your computer, from your phone. |
-| **Relief** | Mac drowning in memory? A warning orb appears on your phone; free memory and clean caches in one tap. |
-| **Servers** | SSH fleet manager with one-command Termius migration, deploys, logs, processes. |
+- **Touch the screen.** Tap, drag, scroll and pinch land on the computer as real input. Several monitors, shared clipboard, full keyboard.
+- **Answer coding agents.** Claude Code and Codex sessions with their state. Your phone tells you when one needs a yes.
+- **Use a real terminal** with Esc, Ctrl, arrows and Tab, and send it a photo or a file.
+- **Open any app** with the phone as a dock, down to the exact window.
+- **Look after the computer.** Alerts for processor, memory, heat and battery, and from your own scripts: `hostpocket notify "build done"`.
+- **Manage servers** over SSH, and bring your hosts from Termius.
+
+**[All features, with something to try for each](docs/FEATURES.md)** · [How it works](https://hostpocket.vercel.app/how-it-works) · [How it compares](https://hostpocket.vercel.app/compare)
 
 ## Install
 
@@ -145,7 +145,8 @@ phone (browser/PWA) ──── WebRTC, DTLS-SRTP, peer-to-peer ────►
   devices and never sees content.
 - Pairing: device ID + master password (verified with Argon2id + HMAC;
   the password never crosses the wire) + approval of every new device on
-  the computer. Repeated wrong passwords lock pairing for 10 minutes.
+  the computer. The proof covers both ends' encryption certificates, so a
+  server in the middle is caught, and the computer proves itself as well. Repeated wrong passwords lock pairing for 10 minutes.
 - Self-host the signaling server: see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ## Privacy
