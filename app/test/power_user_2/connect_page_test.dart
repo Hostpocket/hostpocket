@@ -326,6 +326,26 @@ void main() {
       });
     });
 
+    testWidgets('other saved computers keep their own server afterwards',
+        (t) async {
+      SharedPreferences.setMockInitialValues({
+        'tether.recent_hosts': jsonEncode([
+          {'id': 'THR-CCCC-3333', 'name': 'Office', 'saved': true},
+        ]),
+      });
+      FlutterSecureStorage.setMockInitialValues(
+          {'tether.pw.THR-CCCC-3333': 'c-pw'});
+      await run(t, () async {
+        await scan(t, custom);
+        await t.tap(find.text('Use relay.invalid'));
+        await settle(t);
+        await t.tap(find.text('Office')); // paired on the built-in server
+        await settle(t);
+        expect('${RemoteEngine.active.value!.signalingUrl}',
+            kDefaultSignalingUrl);
+      });
+    }, skip: true); // Known: the server is one app-wide setting, not per computer.
+
     testWidgets('a broken server address in the code is refused', (t) async {
       await run(t, () async {
         await scan(t, custom.replaceFirst('wss', 'https'));

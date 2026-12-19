@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tether/core/protocol.dart';
 import 'package:tether/remote/remote_engine.dart';
 import 'package:tether/remote/terminal/terminal_page.dart';
 
@@ -43,4 +44,12 @@ void main() {
     expect(t.widget<TerminalPage>(find.byType(TerminalPage)).attachTo, '11');
     await close(t);
   });
+
+  testWidgets('going back does not silently kill what runs in the shell',
+      (t) async {
+    final e = await open(t, attachTo: null);
+    await type(t, 'npm run deploy\n');
+    await close(t); // Back
+    expect(e.fake!.on_(Channels.terminal, 'kill'), isEmpty);
+  }, skip: true); // Known: by design today, with no warning.
 }
