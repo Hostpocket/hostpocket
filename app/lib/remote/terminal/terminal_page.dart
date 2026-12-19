@@ -413,6 +413,7 @@ class _TerminalPageState extends State<TerminalPage> {
             Expanded(
               child: TerminalView(
                 terminal,
+                key: _view,
                 focusNode: _termFocus,
                 autofocus: true,
                 // Soft keyboards don't send a delete key event when the hidden
@@ -496,14 +497,22 @@ class _TerminalPageState extends State<TerminalPage> {
     if (f != null) _startFile(f);
   }
 
-  bool _keyboardOpen = true;
+  final _view = GlobalKey<TerminalViewState>();
+
+  /// Asked from the system, not remembered: the keyboard also opens from a tap
+  /// on the terminal, closes by swiping it away, and on iPhone never opens by
+  /// itself with the page.
+  bool get _keyboardOpen => MediaQuery.viewInsetsOf(context).bottom > 0;
 
   void _toggleKeyboard() {
-    setState(() => _keyboardOpen = !_keyboardOpen);
     if (_keyboardOpen) {
-      _termFocus.requestFocus();
-    } else {
       _termFocus.unfocus();
+    } else {
+      // The terminal may still have focus with no keyboard. A fresh input
+      // connection, inside the tap, is what makes the phone raise it again.
+      _view.currentState
+        ?..closeKeyboard()
+        ..requestKeyboard();
     }
   }
 
