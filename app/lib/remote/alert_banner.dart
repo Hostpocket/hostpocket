@@ -134,6 +134,25 @@ class _AlertBannerState extends State<AlertBanner> {
 
   Widget _card(HostAlert a) {
     final action = alertAction(a.kind);
+    // With large text the button goes below; beside it there is no room left
+    // for the message. A screen reader can't flick the card away, so it also
+    // gets a button for that.
+    final big = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final close = action == null ||
+        big ||
+        MediaQuery.accessibleNavigationOf(context);
+    final lines = big ? 5 : 3;
+    final go = action == null
+        ? null
+        : TextButton(
+            style: TextButton.styleFrom(
+                foregroundColor: T.signal,
+                minimumSize: const Size(44, 44),
+                textStyle: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700)),
+            onPressed: () => _open(action.page),
+            child: Text(action.label),
+          );
     return Dismissible(
       key: ObjectKey(a),
       direction: DismissDirection.up,
@@ -148,7 +167,8 @@ class _AlertBannerState extends State<AlertBanner> {
               borderRadius: T.br, side: const BorderSide(color: T.line)),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            child: Row(children: [
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
               Icon(
                   switch (a.kind) {
                     'agent' => Icons.chat_bubble_outline_rounded,
@@ -170,7 +190,7 @@ class _AlertBannerState extends State<AlertBanner> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(a.title,
-                            maxLines: 3,
+                            maxLines: lines,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 color: T.ink,
@@ -179,7 +199,7 @@ class _AlertBannerState extends State<AlertBanner> {
                                 fontWeight: FontWeight.w600)),
                         const SizedBox(height: 2),
                         Text(a.body,
-                            maxLines: 3,
+                            maxLines: lines,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 color: Color(0xFFA9A9B2),
@@ -191,23 +211,17 @@ class _AlertBannerState extends State<AlertBanner> {
                 ),
               ),
               const SizedBox(width: 8),
-              if (action != null)
-                TextButton(
-                  style: TextButton.styleFrom(
-                      foregroundColor: T.signal,
-                      minimumSize: const Size(44, 44),
-                      textStyle: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w700)),
-                  onPressed: () => _open(action.page),
-                  child: Text(action.label),
-                )
-              else
+              if (go != null && !big) go,
+              if (close)
                 IconButton(
                   // No Tooltip: this sits above the Navigator's Overlay.
                   icon: const Icon(Icons.close_rounded,
                       semanticLabel: 'Dismiss', size: 20, color: T.inkDim),
                   onPressed: _dismiss,
                 ),
+              ]),
+              if (go != null && big)
+                Align(alignment: Alignment.centerRight, child: go),
             ]),
           ),
         ),
