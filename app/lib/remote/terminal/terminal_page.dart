@@ -131,9 +131,10 @@ class _TerminalPageState extends State<TerminalPage> {
 
     await peer.ready(Channels.terminal);
     if (!identical(peer, _wired)) return;
-    if (widget.attachTo != null || reconnect) {
+    if (widget.attachTo != null || spawned) {
       // Existing PTY (agent, or our own shell after a reconnect): attach;
-      // the host repaints the screen from its tail.
+      // the host repaints the screen from its tail. A shell whose first
+      // connection died before it was started still has to be started.
       peer.send(Channels.terminal, TerminalMsg.attach(sessionId));
       widget.engine.subscribeTail(sessionId);
       if (reconnect) {
