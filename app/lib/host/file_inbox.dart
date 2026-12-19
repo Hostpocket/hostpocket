@@ -115,7 +115,11 @@ class FileReceiver {
     for (var i = 1;; i++) {
       final p =
           '${dir.path}${Platform.pathSeparator}$stem${i == 1 ? '' : '-$i'}$ext';
-      if (!await File(p).exists() && !await File('$p.part').exists()) return p;
+      // Anything at all with that name, a folder too.
+      if (await FileSystemEntity.type(p) == FileSystemEntityType.notFound &&
+          !await File('$p.part').exists()) {
+        return p;
+      }
     }
   }
 
