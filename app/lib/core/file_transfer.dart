@@ -37,15 +37,23 @@ class PickedFile {
 /// no shell or Windows special characters, no reserved device names.
 String safeFileName(String raw) {
   var n = raw.split(RegExp(r'[/\\]')).last;
-  n = n.replaceAll(RegExp(r'[^\p{L}\p{N}._-]+', unicode: true), '-');
-  n = n.replaceAll(RegExp(r'-{2,}'), '-').replaceAll(RegExp(r'^[.-]+|[.-]+$'), '');
+  // \p{M}: the vowel signs and accents many scripts are written with.
+  n = n.replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}._-]+', unicode: true), '-');
+  n = n.replaceAll(RegExp(r'-{2,}'), '-').replaceAll(RegExp(r'^\.+|[.-]+$'), '');
   final dot = n.lastIndexOf('.');
-  var stem = dot > 0 ? n.substring(0, dot) : n;
-  var ext = dot > 0 ? n.substring(dot) : '';
-  if (ext.length > 12) ext = '';
-  if (stem.length > 80) stem = stem.substring(0, 80);
+  // A dot far from the end is punctuation ("Invoice No. 42 from …"), not the
+  // start of an extension: keep those words.
+  final hasExt = dot > 0 && n.length - dot <= 16;
+  var stem = hasExt ? n.substring(0, dot) : n;
+  final ext = hasExt ? n.substring(dot) : '';
+  if (stem.length > 80) {
+    // Never end on half of a two-unit character.
+    final half = (stem.codeUnitAt(79) & 0xFC00) == 0xD800;
+    stem = stem.substring(0, half ? 79 : 80);
+  }
+  stem = stem.replaceAll(RegExp(r'^[.-]+'), '');
   if (stem.isEmpty) stem = 'file';
-  if (RegExp(r'^(con|prn|aux|nul|com\d|lpt\d)$', caseSensitive: false)
+  if (RegExp(r'^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', caseSensitive: false)
       .hasMatch(stem)) {
     stem = '$stem-file';
   }
