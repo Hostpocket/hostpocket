@@ -1,0 +1,7 @@
+{
+  "name": "hostpocket-agent",
+  "private": true,
+  "type": "module",
+  "description": "Command line and MCP server for AI agents invited to a computer running Hostpocket",
+  "devDependencies": { "esbuild": "0.28.2", "werift": "0.29.4" }
+}

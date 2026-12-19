@@ -24,3 +24,4 @@ web/dist/
 *.log
 .env
 video/
+agent/node_modules/
