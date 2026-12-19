@@ -174,7 +174,9 @@ export function startTracking() {
         track('section_view', { section: id.slice(0, 24), at_s: Math.round((Date.now() - t0) / 1000) })
       }
     },
-    { threshold: 0.4 },
+    // Counts once its top is well on screen. A share of the section itself
+    // would never be reached by one taller than the phone.
+    { rootMargin: '0px 0px -35% 0px' },
   )
   const watch = () => document.querySelectorAll('section[id], [data-section]').forEach((n) => io.observe(n))
   watch()
