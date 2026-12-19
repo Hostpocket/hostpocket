@@ -891,13 +891,13 @@ class RemoteEngine extends ChangeNotifier {
 
   void sendInput(Map<String, dynamic> msg) {
     lastInteraction = DateTime.now();
-    if (msg['t'] == 'mv') {
+    if (msg['t'] == 'ptr') {
       _pendingMove = msg;
       _moveFlush ??= Timer(const Duration(milliseconds: 11), () {
         _moveFlush = null;
         final m = _pendingMove;
         _pendingMove = null;
-        if (m != null) _peer?.send(Channels.input, m);
+        if (m != null) peer?.send(Channels.input, m);
       });
       return;
     }
@@ -907,9 +907,16 @@ class RemoteEngine extends ChangeNotifier {
       _pendingMove = null;
       _moveFlush?.cancel();
       _moveFlush = null;
-      _peer?.send(Channels.input, m);
+      peer?.send(Channels.input, m);
     }
-    _peer?.send(Channels.input, msg);
+    // Moves and scrolls may get lost on a bad network: the next one makes up
+    // for it. A lost letter or click does not come back, so those take the
+    // reliable channel (clicks carry their own position).
+    if (msg['t'] != 'scr' && hostInfo?['in'] == true) {
+      peer?.send(Channels.control, {'t': 'in', 'e': msg});
+    } else {
+      peer?.send(Channels.input, msg);
+    }
   }
 
   void selectDisplay(String id) {

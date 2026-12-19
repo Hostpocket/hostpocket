@@ -200,6 +200,7 @@ abstract final class ControlMsg {
         'os': os,
         'displays': displays,
         'files': true, // accepts files on Channels.files
+        'in': true, // accepts input events on Channels.control too
         if (vitals != null) 'vitals': vitals,
       };
 
