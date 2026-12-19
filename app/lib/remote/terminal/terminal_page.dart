@@ -459,8 +459,9 @@ class _TerminalPageState extends State<TerminalPage> {
                     builder: (context, box) => Listener(
                           onPointerDown: (e) {
                             final low = e.localPosition.dy > box.maxHeight / 2;
-                            if (low != _touchedLow)
+                            if (low != _touchedLow) {
                               setState(() => _touchedLow = low);
+                            }
                           },
                           child: Stack(children: [
                             Positioned.fill(
@@ -665,8 +666,9 @@ class _TerminalPageState extends State<TerminalPage> {
   }
 
   void _onFile(FileSend s) {
-    if (!mounted || !identical(s, _file) || s.state == SendState.sending)
+    if (!mounted || !identical(s, _file) || s.state == SendState.sending) {
       return;
+    }
     if (s.state == SendState.failed) {
       HapticFeedback.heavyImpact();
       return;
