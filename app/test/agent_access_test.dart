@@ -1,0 +1,267 @@
+@TestOn('mac-os')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tether/bridge/input_shim.dart';
+import 'package:tether/core/agent_access.dart';
+import 'package:tether/core/auth.dart';
+import 'package:tether/core/channel_binding.dart';
+import 'package:tether/core/protocol.dart';
+import 'package:tether/host/agent_access_service.dart';
+import 'package:tether/host/claude_sessions.dart';
+
+import 'power_user_2/fakes.dart';
+
+class Shim implements InputShim {
+  final did = <String>[];
+  @override
+  dynamic noSuchMethod(Invocation i) {
+    did.add('${'${i.memberName}'.split('"')[1]} ${i.positionalArguments.where((a) => a is! DisplayRect).join(' ')}');
+    return Future<void>.value();
+  }
+}
+
+class Conn extends FakePeer {
+  Conn([this.view = const ChannelBinding(host: 'sha-256 AA', remote: 'sha-256 BB')]);
+  final ChannelBinding view;
+  @override
+  Future<ChannelBinding?> binding() async => view;
+  @override
+  Future<int> queued(String channel) async => 0;
+}
+
+void main() {
+  late Directory dir;
+  late Shim shim;
+  late AgentAccess access;
+  final told = <String>[];
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    dir = Directory(Directory.systemTemp.createTempSync('hp-agent').resolveSymbolicLinksSync());
+    shim = Shim();
+    told.clear();
+    access = AgentAccess(
+        server: Uri.parse('ws://127.0.0.1:9/ws'),
+        askFor: const Duration(seconds: 5),
+        logDir: Directory('${dir.path}/log'),
+        reach: AgentReach(
+            shim: shim,
+            display: () async => const DisplayRect(0, 0, 1440, 900),
+            sessions: ClaudeSessions(),
+            notify: (t) {
+              told.add(t);
+              return true;
+            },
+            about: () async => {'name': 'Studio', 'os': 'macos'}));
+  });
+  tearDown(() async {
+    await access.shutdown();
+    dir.deleteSync(recursive: true);
+  });
+
+  Future<(String, String)> invite(AgentLevel level) async {
+    final link = await access.create(name: 'Muse', level: level, lasts: const Duration(hours: 1));
+    final [id, secret, ...] = Uri.parse(link).fragment.split('.');
+    return (id, secret);
+  }
+
+  Future<Map<String, dynamic>> run(String id, String cmd, {num wait = 10}) =>
+      access.use(id, 'run', {'command': cmd, 'cwd': dir.path, 'wait': wait});
+  Future<AgentAsk> asked() async {
+    for (var i = 0; i < 100 && access.state.asks.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    return access.state.asks.single;
+  }
+
+  test('a harmless command runs at once, with output, exit code and folder', () async {
+    final (id, _) = await invite(AgentLevel.ask);
+    final r = await run(id, 'pwd; ls nothing-here');
+    expect(r['state'], 'done');
+    expect(r['output'], contains(dir.path));
+    expect(r['output'], contains('No such file'));
+    expect(r['exit'], isNot(0));
+    expect(access.state.asks, isEmpty);
+  });
+
+  test('a changing command waits for the owner, then runs', () async {
+    final (id, _) = await invite(AgentLevel.ask);
+    final r = await run(id, 'echo hi > made.txt', wait: 0);
+    expect(r['state'], 'waiting for approval');
+    final a = await asked();
+    expect((a.agent, a.detail, a.where, a.always), ('Muse', 'echo hi > made.txt', dir.path, null));
+    expect(File('${dir.path}/made.txt').existsSync(), isFalse);
+    access.answer(a.id, yes: true);
+    final done = await access.use(id, 'job', {'id': r['job'], 'wait': 10});
+    expect(done['state'], 'done');
+    expect(File('${dir.path}/made.txt').readAsStringSync(), 'hi\n');
+    expect(access.state.did.first.outcome, 'ran with your yes');
+  });
+
+  test('no means no, and no answer means no', () async {
+    final (id, _) = await invite(AgentLevel.ask);
+    var r = await run(id, 'touch a', wait: 0);
+    access.answer((await asked()).id, yes: false);
+    r = await access.use(id, 'job', {'id': r['job'], 'wait': 5});
+    expect(r['state'], 'denied');
+    r = await run(id, 'touch a', wait: 8); // nobody answers for 5 s
+    expect(r['state'], 'denied');
+    expect(File('${dir.path}/a').existsSync(), isFalse);
+  });
+
+  test('"yes to all" covers that kind only', () async {
+    final (id, _) = await invite(AgentLevel.ask);
+    final first = run(id, 'mkdir one');
+    final a = await asked();
+    expect(a.always, 'mkdir');
+    access.answer(a.id, yes: true, always: true);
+    expect((await first)['state'], 'done');
+    expect((await run(id, 'mkdir two'))['state'], 'done');
+    expect((await run(id, 'touch x', wait: 0))['state'], 'waiting for approval');
+    expect((await run(id, 'mkdir three && rm -r one', wait: 0))['state'], 'waiting for approval');
+  });
+
+  test('working freely runs, but risky and private things still ask', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    expect((await run(id, 'touch free && echo ok'))['output'], 'ok\n');
+    expect((await run(id, 'rm -rf free', wait: 0))['state'], 'waiting for approval');
+    File('${dir.path}/.env').writeAsStringSync('KEY=1');
+    final read = access.use(id, 'read', {'path': '${dir.path}/.env'});
+    final priv = access.state.asks.isEmpty ? null : access.state.asks;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final ask = access.state.asks.firstWhere((a) => a.title == 'Read a private file');
+    access.answer(ask.id, yes: false);
+    await expectLater(read, throwsA(isA<AgentSays>()));
+    expect(priv, anything);
+  });
+
+  test('a link to a private file does not hide it', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    File('${dir.path}/.env').writeAsStringSync('KEY=1');
+    Link('${dir.path}/notes.txt').createSync('${dir.path}/.env');
+    final read = access.use(id, 'read', {'path': '${dir.path}/notes.txt'});
+    final a = await asked();
+    expect(a.detail, endsWith('/.env'));
+    access.answer(a.id, yes: false);
+    await expectLater(read, throwsA(isA<AgentSays>()));
+  });
+
+  test('stopping ends everything the command started', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    final r = await run(id, '(sleep 300 & echo \$! > child; sleep 300)', wait: 1.5);
+    expect(r['state'], 'running');
+    final child = File('${dir.path}/child').readAsStringSync().trim();
+    bool alive() => Process.runSync('/bin/kill', ['-0', child]).exitCode == 0;
+    expect(alive(), isTrue);
+    access.stop(id);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(alive(), isFalse);
+    expect(access.state.passes, isEmpty);
+    expect(access.state.did.first.what, 'Stopped by you');
+  });
+
+  test('long output comes in pages and keeps the end', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    final r = await run(id, 'for i in {1..30000}; do echo "line \$i"; done');
+    expect(r['state'], 'done');
+    expect(r['output'], endsWith('line 30000\n'));
+    expect(r['note'], isNotNull);
+    final start = await access.use(id, 'job', {'id': r['job'], 'since': 0});
+    expect(start['output'], startsWith('line 1\n'));
+    expect(start['more'], isTrue);
+  });
+
+  test('the mouse: positions scale, Hostpocket ignores it, and it stops for the owner', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    await expectLater(access.use(id, 'act', {'steps': [{'click': [1, 1]}]}), throwsA(isA<AgentSays>()));
+    access.debugShot(id, 1000, 500);
+    final acting = access.use(id, 'act', {'look': false, 'steps': [{'click': [500, 250]}, {'type': 'hi'}, {'key': 'cmd+shift+g'}]});
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(AgentAccess.acting.value, 1);
+    await acting;
+    expect(shim.did, ['pointerMove 0.5 0.5', 'tap 0.5 0.5 0', 'text hi', 'key g [meta, shift]', 'key g [meta, shift]']);
+    await expectLater(access.use(id, 'act', {'steps': [{'click': [5000, 1]}]}), throwsA(isA<AgentSays>()));
+    unawaited(run(id, 'sudo ls', wait: 0));
+    await asked();
+    await expectLater(access.use(id, 'act', {'steps': [{'click': [1, 1]}]}), throwsA(isA<AgentSays>()));
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    expect(AgentAccess.acting.value, 0);
+  });
+
+  Future<List<int>> key(String secret) async => (await Sha256().hash(utf8.encode('hostpocket-agent|$secret'))).bytes;
+
+  Future<(bool, Conn)> knock(String id, String secret, {ChannelBinding? agentSees}) async {
+    final c = Conn();
+    final ok = access.admit(id, c);
+    Map<String, dynamic>? ch;
+    for (var i = 0; i < 50 && ch == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      ch = c.on_(Channels.control, 'auth-challenge').firstOrNull;
+    }
+    if (ch == null) return (await ok, c);
+    final proof = await MasterPassword.proof(await key(secret),
+        (agentSees ?? c.view).message('remote', base64Decode(ch['nonce'] as String)));
+    c.receive(Channels.control, {'t': 'auth-proof', 'proof': base64Encode(proof)});
+    return (await ok, c);
+  }
+
+  test('only the right secret over the right connection gets in', () async {
+    final (id, secret) = await invite(AgentLevel.ask);
+    expect((await knock(id, secret)).$1, isTrue);
+    expect(access.state.passes.single.online, isTrue);
+    expect((await knock(id, '${secret}x')).$1, isFalse);
+    expect(access.state.passes.single.online, isTrue, reason: 'a failed try does not end the good one');
+    expect((await knock(id, secret, agentSees: const ChannelBinding(host: 'sha-256 EVIL', remote: 'sha-256 BB'))).$1, isFalse);
+    expect((await knock('nope', secret)).$1, isFalse);
+    access.stop(id);
+    expect((await knock(id, secret)).$1, isFalse);
+  });
+
+  test('calls go over the connection in pieces, and survive nonsense', () async {
+    final (id, secret) = await invite(AgentLevel.full);
+    final (_, c) = await knock(id, secret);
+    Future<Map<String, dynamic>> call(String n, Object? args) async {
+      final no = '${c.sent.length}';
+      c.receive(Channels.agents, {'t': 'call', 'id': no, 'name': n, if (args != null) 'args': args});
+      for (var i = 0; i < 300; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final got = c.on_(Channels.agents, 'result').where((m) => m['id'] == no).toList();
+        if (got.isNotEmpty && got.length == got.first['of']) {
+          return (jsonDecode(got.map((m) => m['s']).join()) as Map).cast<String, dynamic>();
+        }
+      }
+      throw 'no answer to $n';
+    }
+
+    expect((await call('status', null))['name'], 'Studio');
+    File('${dir.path}/big.txt').writeAsStringSync('é' * 70000);
+    final big = await call('read', {'path': '${dir.path}/big.txt'});
+    expect(big['next'], 60000);
+    expect((await call('nope', {}))['error'], contains('no tool'));
+    expect((await call('run', {'command': 7}))['job'], isNotNull);
+    expect((await call('act', {'steps': 'x'}))['error'], isNotNull);
+    expect((await call('notify', {'text': 'built'}))['sent'], isTrue);
+    expect(told, ['Muse: built']);
+    // Written down for the owner, secrets hidden.
+    await call('run', {'command': 'echo ghp_${'a' * 36}', 'wait': 5});
+    expect(File('${dir.path}/log/agent-log.jsonl').readAsStringSync(), isNot(contains('ghp_')));
+  });
+
+  test('invitations survive a restart; ended ones do not', () async {
+    final (a, _) = await invite(AgentLevel.ask);
+    final (b, _) = await invite(AgentLevel.look);
+    access.stop(a);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final again = AgentAccess(server: access.server, reach: access.reach);
+    await again.start();
+    expect([for (final p in again.state.passes) (p.id, p.level)], [(b, AgentLevel.look)]);
+    await again.shutdown();
+  });
+}

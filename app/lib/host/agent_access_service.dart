@@ -1,0 +1,903 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../bridge/input_shim.dart';
+import '../core/agent_access.dart';
+import '../core/auth.dart';
+import '../core/protocol.dart';
+import '../session/peer_session.dart';
+import '../signaling/signaling_client.dart';
+import 'agent_job.dart';
+import 'agent_rules.dart';
+import 'claude_sessions.dart';
+
+/// What agents can reach on this computer, so tests can stand in for it.
+class AgentReach {
+  AgentReach(
+      {required this.shim,
+      required this.display,
+      required this.sessions,
+      required this.notify,
+      required this.about});
+  final InputShim shim;
+  final Future<DisplayRect> Function() display;
+  final ClaudeSessions sessions;
+
+  /// A message for the owner's phone; false when none is connected.
+  final bool Function(String text) notify;
+
+  /// Name, system, battery.
+  final Future<Map<String, dynamic>> Function() about;
+}
+
+class _Pass {
+  _Pass(this.id, this.name, this.level, this.key, this.expires);
+  final String id, name;
+  final AgentLevel level;
+  final List<int> key;
+  final DateTime expires;
+  DateTime? lastSeen;
+  SignalingClient? signal;
+  PeerSession? peer;
+  bool gone = false;
+  final yesTo = <String>{};
+  final jobs = <String, AgentJob>{};
+  final calls = <DateTime>[];
+  int lastJob = 0;
+  (int, int)? shot; // size of the last screenshot it saw
+
+  bool get live => !gone && DateTime.now().isBefore(expires);
+}
+
+/// Lets agents the owner invited use this computer, within what the owner
+/// allowed. Each invitation has its own room on the signaling server and its
+/// own connection, so an agent never disturbs the phone.
+class AgentAccess extends ChangeNotifier implements AgentOwner {
+  AgentAccess(
+      {required this.server,
+      required this.reach,
+      this.logDir,
+      this.askFor = const Duration(minutes: 10)});
+  final Uri server;
+  final AgentReach reach;
+  final Directory? logDir;
+
+  /// How long a request waits for the owner.
+  final Duration askFor;
+
+  static const _key = 'tether.agent_passes.v1',
+      site = 'https://hostpocket-app.vercel.app/agent/';
+  final _passes = <String, _Pass>{};
+  final _asks = <String, (AgentAsk, Completer<(bool, bool)>)>{};
+  final _did = <AgentDid>[];
+  Timer? _clock;
+  bool _running = false;
+
+  /// Above zero while an agent moves the mouse or types.
+  static final acting = ValueNotifier<int>(0);
+
+  AgentState get state => AgentState(
+        passes: [
+          for (final p in _passes.values)
+            AgentPass(
+                id: p.id,
+                name: p.name,
+                level: p.level,
+                expires: p.expires,
+                lastSeen: p.lastSeen,
+                online: p.peer != null)
+        ],
+        asks: [for (final a in _asks.values) a.$1],
+        did: List.of(_did),
+      );
+
+  // --- owner --------------------------------------------------------------------
+
+  Future<void> start() async {
+    _running = true;
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      for (final j in (jsonDecode(prefs.getString(_key) ?? '[]') as List)
+          .cast<Map<String, dynamic>>()) {
+        final p = _Pass(
+            j['id'] as String,
+            j['name'] as String,
+            AgentLevel.parse(j['level']),
+            base64Decode(j['key'] as String),
+            DateTime.parse(j['until'] as String));
+        if (p.live) _open(p);
+      }
+    } catch (_) {/* damaged: nobody gets in, the owner makes a new link */}
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
+      for (final p in _passes.values.where((p) => !p.live).toList()) {
+        _close(p, 'Time is up');
+      }
+    });
+    notifyListeners();
+  }
+
+  Future<void> shutdown() async {
+    _running = false;
+    _clock?.cancel();
+    for (final p in _passes.values.toList()) {
+      _close(p, null, forget: false);
+    }
+  }
+
+  @override
+  Future<String> create(
+      {required String name,
+      required AgentLevel level,
+      required Duration lasts}) async {
+    final clean = name.replaceAll(RegExp(r'[\x00-\x1f]'), ' ').trim();
+    if (lasts > const Duration(days: 7)) lasts = const Duration(days: 7);
+    final id = _random(15), secret = _random(40);
+    final p = _Pass(
+        id,
+        clean.isEmpty ? 'Agent' : clean.substring(0, min(40, clean.length)),
+        level,
+        await _keyOf(secret),
+        DateTime.now().add(lasts));
+    _open(p);
+    _log(p.name, 'Invited (${level.label.toLowerCase()})', 'ok');
+    await _save();
+    notifyListeners();
+    final custom = server.toString() != kDefaultSignalingUrl
+        ? '.${base64Url.encode(utf8.encode('$server')).replaceAll('=', '')}'
+        : '';
+    return '$site#$id.$secret$custom';
+  }
+
+  @override
+  void stop(String passId) {
+    final p = _passes[passId];
+    if (p != null) _close(p, 'Stopped by you');
+  }
+
+  @override
+  void answer(String askId, {required bool yes, bool always = false}) {
+    final a = _asks.remove(askId);
+    if (a == null) return;
+    a.$2.complete((yes, always));
+    notifyListeners();
+  }
+
+  void _open(_Pass p) {
+    _passes[p.id] = p;
+    if (_running) unawaited(_listen(p));
+  }
+
+  void _close(_Pass p, String? why, {bool forget = true}) {
+    p.gone = true;
+    for (final j in p.jobs.values) {
+      j.stop();
+    }
+    for (final a in _asks.values.where((a) => a.$1.agent == p.name).toList()) {
+      _asks.remove(a.$1.id);
+      a.$2.complete((false, false));
+    }
+    unawaited(p.peer?.close());
+    unawaited(p.signal?.close().catchError((_) {}));
+    p.peer = null;
+    if (!forget) return;
+    _passes.remove(p.id);
+    if (why != null) _log(p.name, why, 'ended');
+    unawaited(_save());
+    notifyListeners();
+  }
+
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        _key,
+        jsonEncode([
+          for (final p in _passes.values)
+            {
+              'id': p.id,
+              'name': p.name,
+              'level': p.level.name,
+              'key': base64Encode(p.key),
+              'until': p.expires.toIso8601String()
+            },
+        ]));
+  }
+
+  static String _random(int n) {
+    const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+    final r = Random.secure();
+    return List.generate(n, (_) => abc[r.nextInt(abc.length)]).join();
+  }
+
+  static Future<List<int>> _keyOf(String secret) async =>
+      (await Sha256().hash(utf8.encode('hostpocket-agent|$secret'))).bytes;
+
+  void _log(String agent, String what, String outcome) {
+    final d =
+        AgentDid(DateTime.now(), agent, AgentRules.hideSecrets(what), outcome);
+    _did.insert(0, d);
+    if (_did.length > 200) _did.removeLast();
+    final dir = logDir;
+    if (dir == null) return;
+    try {
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+        if (!Platform.isWindows) {
+          Process.runSync('/bin/chmod', ['700', dir.path]);
+        }
+      }
+      final f = File('${dir.path}/agent-log.jsonl');
+      if (f.existsSync() && f.lengthSync() > 2000000) {
+        f.renameSync('${f.path}.1');
+      }
+      f.writeAsStringSync('${jsonEncode(d.toJson())}\n', mode: FileMode.append);
+    } catch (_) {}
+  }
+
+  // --- connection ------------------------------------------------------------------
+
+  Future<void> _listen(_Pass p) async {
+    while (_running && p.live) {
+      try {
+        final s = p.signal =
+            await SignalingClient.connect(server, 'HP-AGENT-${p.id}', 'host');
+        await for (final m in s.messages) {
+          if (!p.live) break;
+          if (m['type'] == 'peer-joined') {
+            unawaited(_meet(p, s).catchError((_) {}));
+          }
+        }
+      } catch (_) {}
+      if (_running && p.live) {
+        await Future<void>.delayed(const Duration(seconds: 4));
+      }
+    }
+  }
+
+  Future<void> _meet(_Pass p, SignalingClient s) async {
+    final early = <Map<String, dynamic>>[];
+    final sub = s.signals.listen(early.add);
+    // The one before keeps working until the newcomer has proved itself, but
+    // must not react to the newcomer's connection set-up.
+    p.peer?.stopSignaling();
+    final peer = await PeerSession.asHost(s, replay: early);
+    await sub.cancel();
+    await admit(p.id, peer);
+  }
+
+  /// Check who it is, then serve it. [peer] is a fresh connection.
+  @visibleForTesting
+  Future<bool> admit(String passId, PeerSession peer) async {
+    final p = _passes[passId];
+    if (p == null || !p.live) {
+      await peer.close();
+      return false;
+    }
+    try {
+      await peer.ready(Channels.control).timeout(const Duration(seconds: 30));
+      final nonce = MasterPassword.randomBytes(32),
+          binding = await peer.binding();
+      if (binding == null) throw StateError('no binding');
+      final reply = peer
+          .on(Channels.control)
+          .firstWhere((m) => m['t'] == 'auth-proof')
+          .timeout(const Duration(seconds: 30));
+      peer.send(Channels.control, {
+        't': 'auth-challenge',
+        'b': 2,
+        'agent': true,
+        'nonce': base64Encode(nonce)
+      });
+      final proof = base64Decode('${(await reply)['proof']}');
+      if (!MasterPassword.constantTimeEquals(
+          proof,
+          await MasterPassword.proof(
+              p.key, binding.message('remote', nonce)))) {
+        throw StateError('wrong secret');
+      }
+      if (!p.live) throw StateError('ended');
+      final old = p.peer;
+      p.peer = peer;
+      p.lastSeen = DateTime.now();
+      unawaited(old?.close());
+      peer.on(Channels.agents).listen((m) => _call(p, peer, m));
+      peer.send(Channels.control, {
+        't': 'auth-result',
+        'ok': true,
+        'hp': base64Encode(
+            await MasterPassword.proof(p.key, binding.message('host', nonce))),
+        'name': p.name,
+        'level': p.level.name,
+        'levelText': '${p.level.label}. ${p.level.what}',
+        'until': p.expires.toIso8601String(),
+        ...await reach.about(),
+      });
+      _log(p.name, 'Connected', 'ok');
+      notifyListeners();
+      unawaited(peer.done.then((_) {
+        if (identical(p.peer, peer)) {
+          p.peer = null;
+          notifyListeners();
+        }
+      }));
+      return true;
+    } catch (_) {
+      try {
+        peer.send(Channels.control, {
+          't': 'auth-result',
+          'ok': false,
+          'reason': 'This link is not valid any more.'
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      } catch (_) {}
+      await peer.close();
+      return false;
+    }
+  }
+
+  Future<void> _call(_Pass p, PeerSession peer, Map<String, dynamic> m) async {
+    if (m['t'] != 'call') return;
+    Map<String, dynamic> out;
+    final now = DateTime.now();
+    p.calls.removeWhere((t) => now.difference(t).inSeconds >= 60);
+    p.lastSeen = now;
+    if (!p.live) {
+      out = {'error': 'This access has ended.'};
+    } else if (p.calls.length >= 240) {
+      out = {
+        'error':
+            'Too many calls. Wait a minute, and use `wait` instead of asking again and again.'
+      };
+    } else {
+      p.calls.add(now);
+      try {
+        out = await use(p.id, '${m['name']}',
+            (m['args'] as Map? ?? const {}).cast<String, dynamic>());
+      } on AgentSays catch (e) {
+        out = {'error': e.text};
+      } catch (e) {
+        out = {'error': '$e'.split('\n').first};
+      }
+    }
+    // In pieces: one data channel message has a size limit.
+    final s = jsonEncode(out);
+    const piece = 48000;
+    final n = (s.length / piece).ceil();
+    for (var i = 0; i < n; i++) {
+      peer.send(Channels.agents, {
+        't': 'result',
+        'id': m['id'],
+        'part': i,
+        'of': n,
+        's': s.substring(i * piece, min(s.length, (i + 1) * piece)),
+      });
+      if (i % 16 == 15) {
+        while (await peer.queued(Channels.agents) > 1 << 20) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
+    }
+  }
+
+  // --- asking the owner --------------------------------------------------------------
+
+  int _askNo = 0;
+
+  Future<bool> _ok(_Pass p,
+      {required String title,
+      required String detail,
+      String? where,
+      String? always,
+      String? grant}) async {
+    final key = grant ?? always;
+    if (key != null && p.yesTo.contains(key)) return true;
+    if (_asks.values.where((a) => a.$1.agent == p.name).length >= 5) {
+      throw const AgentSays(
+          'Five requests are already waiting for the owner. Wait for those first.');
+    }
+    final a = AgentAsk(
+        id: 'q${++_askNo}',
+        agent: p.name,
+        title: title,
+        detail: detail,
+        where: where,
+        always: always);
+    final c = Completer<(bool, bool)>();
+    _asks[a.id] = (a, c);
+    notifyListeners();
+    final (yes, all) = await c.future.timeout(askFor, onTimeout: () {
+      _asks.remove(a.id);
+      notifyListeners();
+      return (false, false);
+    });
+    if (yes && all && key != null) p.yesTo.add(key);
+    return yes && p.live;
+  }
+
+  // --- what an agent can do -------------------------------------------------------------
+
+  static String _home() =>
+      Platform.environment['HOME'] ??
+      Platform.environment['USERPROFILE'] ??
+      '.';
+  static String _path(Object? v, [String? base]) {
+    var s = '${v ?? ''}'.trim();
+    if (s.isEmpty) return base ?? _home();
+    if (s == '~' || s.startsWith('~/')) s = _home() + s.substring(1);
+    return s.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(s)
+        ? s
+        : '${base ?? _home()}/$s';
+  }
+
+  static Duration _wait(Object? v, int normal) => Duration(
+      milliseconds:
+          ((v is num ? v.toDouble() : normal).clamp(0, 55) * 1000).round());
+
+  Map<String, dynamic> _report(AgentJob j, [int? since]) {
+    final o = j.output(since),
+        text = AgentRules.hideSecrets(AgentJob.plain(o.text));
+    return {
+      'job': j.id,
+      'state': j.state,
+      if (j.exit != null) 'exit': j.exit,
+      'seconds': j.seconds,
+      'output': text,
+      if (o.from > 0 && since == null)
+        'note': 'Only the end is shown. Use job with since=0 for the start.',
+      'next': o.next,
+      if (o.next < j.length) 'more': true,
+      if (j.state == 'waiting for approval')
+        'hint':
+            'The owner was asked. Call job with id ${j.id} and wait=50 until it changes.',
+      if (j.state == 'running')
+        'hint':
+            'Still running. Call job with id ${j.id}, wait=50 and since=${o.next}.',
+      if (j.state == 'denied')
+        'hint':
+            'The owner said no or did not answer. Do not try to get around it. Ask them what they would prefer.',
+    };
+  }
+
+  @visibleForTesting
+  void debugShot(String passId, int w, int h) => _passes[passId]!.shot = (w, h);
+
+  @visibleForTesting
+  Future<Map<String, dynamic>> use(
+      String passId, String tool, Map<String, dynamic> a) async {
+    final p = _passes[passId]!;
+    AgentJob job() =>
+        p.jobs['${a['id'] ?? a['job']}'] ??
+        (throw const AgentSays('No such job. Call status for the list.'));
+    switch (tool) {
+      case 'status':
+        return {
+          ...await reach.about(),
+          'access': '${p.level.label}. ${p.level.what}',
+          'until': p.expires.toIso8601String(),
+          'home': _home(),
+          'jobs': [
+            for (final j in p.jobs.values)
+              {
+                'id': j.id,
+                'command': j.command,
+                'state': j.state,
+                'seconds': j.seconds
+              }
+          ],
+        };
+
+      case 'run':
+        final cmd = '${a['command'] ?? ''}'.trim();
+        if (cmd.isEmpty) throw const AgentSays('Give a command.');
+        if (cmd.length > 8000) {
+          throw const AgentSays(
+              'That command is too long. Write a script file first, then run it.');
+        }
+        final cwd = _path(a['cwd']);
+        if (!await Directory(cwd).exists()) {
+          throw AgentSays('There is no folder $cwd.');
+        }
+        if (p.jobs.values.where((j) => !j.over).length >= 6) {
+          throw const AgentSays(
+              'Six jobs are already going. Stop or finish one first.');
+        }
+        final j = AgentJob('j${++p.lastJob}', cmd, cwd);
+        p.jobs[j.id] = j;
+        while (p.jobs.length > 40) {
+          p.jobs.remove(
+              p.jobs.values.firstWhere((x) => x.over, orElse: () => j).id);
+        }
+        // The folder counts too: `cat id_rsa` inside ~/.ssh.
+        final why = Platform.isWindows
+            ? 'It can change things.'
+            : AgentRules.run(cmd, p.level) ??
+                (AgentRules.touchesPrivate(cwd)
+                    ? 'It touches keys or passwords.'
+                    : null);
+        unawaited(() async {
+          if (why != null &&
+              !await _ok(p,
+                  title: 'Run a command',
+                  detail: cmd,
+                  where: cwd,
+                  always: AgentRules.kind(cmd))) {
+            if (!j.over) j.end('denied');
+            _log(p.name, cmd, 'not allowed');
+            return;
+          }
+          if (j.over) return;
+          _log(p.name, cmd, why == null ? 'ran' : 'ran with your yes');
+          await j.start();
+        }());
+        await j.settled(_wait(a['wait'], 25));
+        return _report(j);
+
+      case 'job':
+        final j = job();
+        final since = a['since'] is num ? (a['since'] as num).toInt() : null;
+        if (since == null || j.output(since).text.isEmpty) {
+          await j.settled(_wait(a['wait'], 0));
+        }
+        return _report(j, since);
+
+      case 'stop':
+        final j = job()..stop();
+        _log(p.name, 'Stopped: ${j.command}', 'ok');
+        return _report(j);
+
+      case 'read':
+        final path = _path(a['path']);
+        if (await FileSystemEntity.isDirectory(path)) {
+          final l = [
+            for (final e in await Directory(path).list().take(500).toList())
+              e.path.split('/').last + (e is Directory ? '/' : '')
+          ]..sort();
+          return {'path': path, 'folder': l};
+        }
+        final f = File(path);
+        if (!await f.exists()) throw AgentSays('There is no file $path.');
+        // Where it really is, so a link can't hide it.
+        final real = await f.resolveSymbolicLinks();
+        if ((AgentRules.touchesPrivate(path) ||
+                AgentRules.touchesPrivate(real)) &&
+            !await _ok(p, title: 'Read a private file', detail: real)) {
+          throw const AgentSays('The owner said no.');
+        }
+        _log(p.name, 'Read $path', 'ok');
+        final size = await f.length(),
+            from = (a['from'] is num ? (a['from'] as num).toInt() : 0)
+                .clamp(0, size);
+        final bytes = await f
+            .openRead(from, min(size, from + 60000))
+            .fold(<int>[], (List<int> x, b) => x..addAll(b));
+        if (bytes.take(2000).contains(0)) {
+          throw AgentSays('$path is not a text file ($size bytes).');
+        }
+        final end = from + bytes.length;
+        return {
+          'path': path,
+          'size': size,
+          'text':
+              AgentRules.hideSecrets(utf8.decode(bytes, allowMalformed: true)),
+          if (end < size) 'next': end
+        };
+
+      case 'write':
+        final path = _path(a['path']), text = '${a['text'] ?? ''}';
+        if (text.length > 2000000) {
+          throw const AgentSays('That file is too big.');
+        }
+        final exists = await File(path).exists();
+        final private = AgentRules.touchesPrivate(path) ||
+            RegExp(r'/(\.[^/]+|Library/LaunchAgents/[^/]+)$').hasMatch(path) ||
+            !path.startsWith('${_home()}/');
+        if ((p.level != AgentLevel.full || private) &&
+            !await _ok(p,
+                title: exists ? 'Change a file' : 'Create a file',
+                detail:
+                    '$path\n\n${text.length > 3000 ? '${text.substring(0, 3000)}\n… ${text.length} characters in all' : text}',
+                always: private
+                    ? null
+                    : 'write files in ${path.substring(0, path.lastIndexOf('/'))}')) {
+          _log(p.name, 'Write $path', 'not allowed');
+          throw const AgentSays('The owner said no.');
+        }
+        await File(path).parent.create(recursive: true);
+        await File(path).writeAsString(text);
+        _log(p.name, 'Wrote $path', 'ok');
+        return {'path': path, 'written': text.length};
+
+      case 'screenshot':
+        if (p.level != AgentLevel.full &&
+            !await _ok(p,
+                title: 'See the screen',
+                detail: 'Take screenshots of this computer.',
+                always: 'screenshots')) {
+          throw const AgentSays('The owner said no.');
+        }
+        _log(p.name, 'Took a screenshot', 'ok');
+        return _screenshot(p);
+
+      case 'open':
+        final what = '${a['what'] ?? ''}'.trim();
+        final uri = Uri.tryParse(what),
+            web =
+                uri != null && (uri.scheme == 'https' || uri.scheme == 'http');
+        if (what.isEmpty ||
+            what.startsWith('-') ||
+            (!web && what.contains(RegExp(r'[/:]')))) {
+          throw const AgentSays(
+              'Give an app name like "Google Chrome", or a web address.');
+        }
+        if (p.level != AgentLevel.full &&
+            !await _ok(p,
+                title: web ? 'Open a web page' : 'Open an app',
+                detail: what,
+                always: web ? 'pages on ${uri.host}' : 'opening $what')) {
+          throw const AgentSays('The owner said no.');
+        }
+        final r = await (Platform.isWindows
+            ? Process.run('powershell', [
+                '-NoProfile',
+                '-Command',
+                'Start-Process -FilePath \$args[0]',
+                what
+              ])
+            : Process.run(
+                '/usr/bin/open', web ? [uri.toString()] : ['-a', what]));
+        if (r.exitCode != 0) throw AgentSays('${r.stderr}'.trim());
+        _log(p.name, 'Opened $what', 'ok');
+        return {'opened': what};
+
+      case 'act':
+        final steps = (a['steps'] as List? ?? const [])
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .take(30)
+            .toList();
+        if (steps.isEmpty) {
+          throw const AgentSays(
+              'Give steps, for example [{"click":[400,300]},{"type":"hello"},{"key":"enter"}].');
+        }
+        if (_asks.values.any((x) => x.$1.agent == p.name)) {
+          throw const AgentSays(
+              'Something is waiting for the owner. Wait for that first.');
+        }
+        if (p.shot == null) {
+          throw const AgentSays(
+              'Take a screenshot first. Positions are pixels in it.');
+        }
+        if (p.level != AgentLevel.full &&
+            !await _ok(p,
+                title: 'Use the mouse and keyboard',
+                detail: steps.map(_say).join('\n'),
+                always: 'mouse and keyboard')) {
+          throw const AgentSays('The owner said no.');
+        }
+        _log(p.name, 'Mouse and keyboard: ${steps.map(_say).join(', ')}', 'ok');
+        // Hostpocket's own window ignores clicks and keys meanwhile, so an
+        // agent can't press Allow for itself or invite another one.
+        acting.value++;
+        try {
+          await _act(p, steps);
+        } finally {
+          Timer(const Duration(seconds: 1), () => acting.value--);
+        }
+        if (a['look'] == false) return {'done': steps.length};
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        return {'done': steps.length, ...await _screenshot(p)};
+
+      case 'ask':
+        final q = '${a['question'] ?? ''}'.trim();
+        if (q.isEmpty) {
+          throw const AgentSays(
+              'Give a question that can be answered with yes or no.');
+        }
+        final yes = await _ok(p, title: 'Has a question', detail: q);
+        _log(p.name, 'Asked: $q', yes ? 'yes' : 'no');
+        return {'answer': yes ? 'yes' : 'no, or no answer'};
+
+      case 'notify':
+        final t =
+            '${a['text'] ?? ''}'.replaceAll(RegExp(r'[\x00-\x1f]'), ' ').trim();
+        if (t.isEmpty) throw const AgentSays('Give a text.');
+        return {
+          'sent': reach.notify(
+              '${p.name}: ${t.length > 240 ? '${t.substring(0, 239)}…' : t}')
+        };
+
+      case 'sessions':
+        return {
+          'sessions': [
+            for (final s in await reach.sessions.list())
+              {
+                'title': s['title'],
+                'state': s['state'],
+                'folder': s['cwd'],
+                'last': AgentRules.hideSecrets('${s['last'] ?? ''}')
+              }
+          ]
+        };
+
+      case 'tell':
+        final title = '${a['session'] ?? ''}'.trim(),
+            text = '${a['text'] ?? ''}'.trim();
+        if (title.isEmpty || text.isEmpty) {
+          throw const AgentSays(
+              'Give the session title (see sessions) and a text.');
+        }
+        if (p.level != AgentLevel.full &&
+            !await _ok(p,
+                title: 'Write to Claude Code',
+                detail: text,
+                where: title,
+                always: 'messages to “$title”')) {
+          throw const AgentSays('The owner said no.');
+        }
+        await reach.sessions.sendToTerminal(title, text: text);
+        _log(p.name, 'Told “$title”: $text', 'ok');
+        return {'sent': true, 'hint': 'Call sessions to see its state.'};
+    }
+    throw AgentSays(
+        'There is no tool called $tool. Call status, run, job, stop, read, write, screenshot, open, act, ask, notify, sessions or tell.');
+  }
+
+  static String _say(Map<String, dynamic> s) => s.entries
+      .map((e) =>
+          '${e.key} ${e.value is List ? (e.value as List).join(', ') : e.value}')
+      .join(' ');
+
+  Future<Map<String, dynamic>> _screenshot(_Pass p) async {
+    if (!Platform.isMacOS) {
+      throw const AgentSays('Screenshots work on a Mac only for now.');
+    }
+    final dir = await Directory.systemTemp.createTemp('hp-shot');
+    try {
+      final f = '${dir.path}/s.jpg';
+      final r = await Process.run(
+          '/usr/sbin/screencapture', ['-x', '-m', '-C', '-t', 'jpg', f]);
+      if (r.exitCode != 0 || !File(f).existsSync()) {
+        throw const AgentSays(
+            'Could not take a screenshot. The owner may need to allow Screen Recording for Hostpocket.');
+      }
+      await Process.run(
+          '/usr/bin/sips', ['-Z', '1440', '-s', 'formatOptions', '55', f]);
+      final info = '${(await Process.run('/usr/bin/sips', [
+            '-g',
+            'pixelWidth',
+            '-g',
+            'pixelHeight',
+            f
+          ])).stdout}';
+      int dim(String k) =>
+          int.parse(RegExp('$k: (\\d+)').firstMatch(info)!.group(1)!);
+      p.shot = (dim('pixelWidth'), dim('pixelHeight'));
+      String front = '';
+      try {
+        final asn =
+            '${(await Process.run('/usr/bin/lsappinfo', ['front'])).stdout}'
+                .trim();
+        front = RegExp(r'="([^"]+)"')
+                .firstMatch('${(await Process.run('/usr/bin/lsappinfo', [
+                      'info',
+                      '-only',
+                      'name',
+                      asn
+                    ])).stdout}')
+                ?.group(1) ??
+            '';
+      } catch (_) {}
+      return {
+        'width': p.shot!.$1,
+        'height': p.shot!.$2,
+        'front': front,
+        'jpeg': base64Encode(await File(f).readAsBytes())
+      };
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  Future<void> _act(_Pass p, List<Map<String, dynamic>> steps) async {
+    final d = await reach.display(), s = reach.shim;
+    final (w, h) = p.shot!;
+    (double, double) at(Object? v) {
+      if (v is List && v.length >= 2 && v[0] is num && v[1] is num) {
+        final x = (v[0] as num) / w, y = (v[1] as num) / h;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+          return (x.toDouble(), y.toDouble());
+        }
+      }
+      throw AgentSays(
+          'Positions are [x, y] inside the last screenshot, $w by $h.');
+    }
+
+    Future<void> gap(int ms) =>
+        Future<void>.delayed(Duration(milliseconds: ms));
+    for (final step in steps) {
+      if (!p.live) return;
+      if (_asks.isNotEmpty) {
+        throw const AgentSays('Stopped: something is waiting for the owner.');
+      }
+      for (final MapEntry(:key, :value) in step.entries) {
+        switch (key) {
+          case 'click' || 'double' || 'right':
+            final (x, y) = at(value);
+            await s.pointerMove(x, y, d);
+            await gap(40);
+            for (var i = 0; i < (key == 'double' ? 2 : 1); i++) {
+              await s.tap(x, y, d, key == 'right' ? 2 : 0);
+              await gap(60);
+            }
+          case 'move':
+            final (x, y) = at(value);
+            await s.pointerMove(x, y, d);
+          case 'drag':
+            if (value is! List || value.length != 4) at(null);
+            final l = value as List;
+            final (x, y) = at(l.sublist(0, 2));
+            final (x2, y2) = at(l.sublist(2));
+            await s.pointerButton(x, y, d, 0, down: true);
+            for (var i = 1; i <= 12; i++) {
+              await s.pointerMove(
+                  x + (x2 - x) * i / 12, y + (y2 - y) * i / 12, d);
+              await gap(16);
+            }
+            await s.pointerButton(x2, y2, d, 0, down: false);
+          case 'type':
+            await s.text('$value');
+          case 'key':
+            // "cmd+shift+g", "enter"
+            final parts = '$value'.toLowerCase().split('+');
+            const mods = {
+              'cmd': 'meta',
+              'command': 'meta',
+              'meta': 'meta',
+              'ctrl': 'ctrl',
+              'control': 'ctrl',
+              'alt': 'alt',
+              'option': 'alt',
+              'opt': 'alt',
+              'shift': 'shift'
+            };
+            final m = [
+              for (final x in parts.take(parts.length - 1))
+                mods[x] ?? (throw AgentSays('I don\'t know the key "$x".'))
+            ];
+            const names = {
+              'return': 'enter',
+              'esc': 'escape',
+              'del': 'backspace',
+              'delete': 'backspace'
+            };
+            final k = names[parts.last] ?? parts.last;
+            await s.key(k, m, down: true);
+            await s.key(k, m, down: false);
+          case 'scroll':
+            final l = value is List ? value : [0, value];
+            await s.scroll((l[0] as num).toDouble().clamp(-50, 50),
+                (l[1] as num).toDouble().clamp(-50, 50));
+          case 'wait':
+            await gap(((value as num) * 1000).round().clamp(0, 10000));
+          default:
+            throw AgentSays(
+                'I don\'t know the step "$key". Use click, double, right, move, drag, type, key, scroll or wait.');
+        }
+      }
+      await gap(90);
+    }
+  }
+}
+
+/// A plain sentence for the agent about what went wrong.
+class AgentSays implements Exception {
+  const AgentSays(this.text);
+  final String text;
+  @override
+  String toString() => text;
+}

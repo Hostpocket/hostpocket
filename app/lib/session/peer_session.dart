@@ -461,6 +461,10 @@ class PeerSession {
     return dc.getBufferedAmount();
   }
 
+  /// Stop reacting to the signaling room while the connection itself goes on.
+  /// For when someone else is being set up in the same room.
+  void stopSignaling() => unawaited(_signalSub?.cancel());
+
   final _closed = Completer<void>();
 
   /// Completes when this session is closed — services hang their per-peer
