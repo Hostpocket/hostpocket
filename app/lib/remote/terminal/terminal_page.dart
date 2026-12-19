@@ -112,6 +112,13 @@ class _TerminalPageState extends State<TerminalPage> {
       // Ctrl armed on the key bar applies to the next typed letter.
       final code = _ctrl ? controlCode(data) : null;
       if (code != null && mounted) setState(() => _ctrl = false);
+      // A phone keyboard's return key arrives as a line feed (Ctrl J), which
+      // agents read as "new line", not "send".
+      if (_touch &&
+          data == '\n' &&
+          !HardwareKeyboard.instance.isControlPressed) {
+        data = '\r';
+      }
       send(TerminalMsg.data(
           sessionId, base64Encode(code ?? utf8.encode(data))));
     };
