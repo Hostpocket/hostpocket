@@ -61,20 +61,49 @@ Future<bool> shareText(String title, String text, String url) async {
   }
 }
 
-/// Web Notification when the tab/PWA is in the background and the user
-/// granted permission (asked when they turn alerts on). Silent otherwise.
+/// A system notification while this tab or installed app is in the background,
+/// if the user allowed it. In the foreground the in-app banner is enough.
 void showSystemNotification(String title, String body) {
+  if (web.document.visibilityState == 'visible') return;
+  unawaited(() async {
+    try {
+      if (web.Notification.permission != 'granted') return;
+      final reg = await _notifyWorker();
+      await reg
+          .showNotification(title,
+              web.NotificationOptions(body: body, tag: 'hostpocket', icon: 'icons/Icon-192.png'))
+          .toDart;
+    } catch (_) {}
+  }());
+}
+
+Future<web.ServiceWorkerRegistration> _notifyWorker() async {
+  final sw = web.window.navigator.serviceWorker;
+  // Own scope: it never controls (or caches) the app's pages.
+  final reg = await sw
+      .register('notify-sw.js'.toJS, web.RegistrationOptions(scope: 'notify/'))
+      .toDart;
+  for (var i = 0; reg.active == null && i < 20; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  return reg;
+}
+
+/// 'granted', 'denied', 'default' (not asked yet) or 'unsupported'.
+String notificationPermission() {
   try {
-    if (web.Notification.permission != 'granted') return;
-    if (web.document.visibilityState == 'visible') return; // banner shows
-    web.Notification(title, web.NotificationOptions(body: body, tag: 'hp-alert'));
-  } catch (_) {}
+    return web.Notification.permission;
+  } catch (_) {
+    return 'unsupported'; // iPhone Safari before Add to Home Screen
+  }
 }
 
 Future<bool> requestNotificationPermission() async {
   try {
     final r = await web.Notification.requestPermission().toDart;
-    return r.toDart == 'granted';
+    if (r.toDart != 'granted') return false;
+    await _notifyWorker();
+    return true;
   } catch (_) {
     return false;
   }

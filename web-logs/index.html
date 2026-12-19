@@ -151,6 +151,7 @@ function loadStats(){
     const introSteps=[{label:'Saw intro',users:intro.started},{label:'Finished it',users:intro.completed}];
     const teamNote=`<div class="sub2" style="cursor:pointer;text-decoration:underline" onclick="toggleTeam()">${d.team.included?'including team devices — tap to exclude':`${d.team.excluded} team devices excluded — tap to include`}</div>`;
     document.getElementById('cards').innerHTML=
+      (d.truncated?card('INCOMPLETE DATA','<div class="sub">More events than this page can read. The oldest days in this window are missing.</div>',true):'')+
       card('REAL PEOPLE · 14 DAYS',`<div class="big">${L.visitors}</div><div class="sub2">landing visitors · ${T.unique_people} downloaders · ${d.unique_devices} app devices</div>${teamNote}`)+
       card('ACTIVE TODAY',`<div class="big">${dauToday}</div><div class="sub2">app devices · ${d.sessions.count} sessions, median ${d.sessions.median_min} min</div>`)+
       card('RETURN RATE',`<div class="big">${ret.rate_pct}%</div><div class="sub2">${ret.returned}/${ret.cohort} came back after day 1</div>`)+

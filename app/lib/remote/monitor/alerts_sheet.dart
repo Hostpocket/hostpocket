@@ -1,111 +1,191 @@
 import 'package:flutter/material.dart';
 
-import '../../core/platform_bits.dart' show requestNotificationPermission;
+import '../../core/platform_bits.dart'
+    show notificationPermission, requestNotificationPermission;
 import '../../core/telemetry.dart';
 import '../../ui/tether_style.dart';
 import '../alerts.dart';
 
-/// Alert thresholds: CPU / RAM / low battery / running hot.
+/// What to be told about, and when.
 Future<void> showAlertsSheet(BuildContext context) {
   Telemetry.featureAction('alerts', 'open');
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: true,
     backgroundColor: T.surface,
-    shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => const _AlertsSheet(),
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (_) => const AlertsSheet(),
   );
 }
 
-class _AlertsSheet extends StatelessWidget {
-  const _AlertsSheet();
+class AlertsSheet extends StatefulWidget {
+  const AlertsSheet({super.key});
+
+  @override
+  State<AlertsSheet> createState() => _AlertsSheetState();
+}
+
+class _AlertsSheetState extends State<AlertsSheet> {
+  String _permission = notificationPermission();
+
+  Future<void> _allow() async {
+    await requestNotificationPermission();
+    if (mounted) setState(() => _permission = notificationPermission());
+  }
 
   @override
   Widget build(BuildContext context) {
     final alerts = HostAlerts.instance;
     return ValueListenableBuilder<AlertSettings>(
       valueListenable: alerts.settings,
-      builder: (context, s, _) {
-        Widget slider(String label, int value, int min, int max,
-                AlertSettings Function(int) apply, {String suffix = '%'}) =>
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Row(children: [
-                SizedBox(
-                    width: 112,
-                    child: Text(label, style: T.bodyInk.copyWith(fontSize: 13))),
-                Expanded(
-                  child: Slider(
-                    value: value.toDouble().clamp(min.toDouble(), max.toDouble()),
-                    min: min.toDouble(),
-                    max: max.toDouble(),
-                    divisions: max - min,
-                    onChanged:
-                        s.enabled ? (v) => alerts.save(apply(v.round())) : null,
-                  ),
-                ),
-                SizedBox(
-                    width: 44,
-                    child: Text('$value$suffix',
-                        textAlign: TextAlign.right, style: T.bodyInk)),
-              ]),
-            );
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-              24, 20, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
+      builder: (context, s, _) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 12, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
-                const Expanded(child: Text('ALERTS', style: T.label)),
-                Switch(
-                  value: s.enabled,
-                  onChanged: (v) async {
-                    await alerts.save(s.copyWith(enabled: v));
-                    Telemetry.featureAction('alerts', v ? 'on' : 'off');
-                    if (v) await requestNotificationPermission();
-                  },
+              _toggle('Alerts', s.enabled, (v) {
+                alerts.save(s.copyWith(enabled: v));
+                Telemetry.featureAction('alerts', v ? 'on' : 'off');
+                if (v && _permission == 'default') _allow();
+              }, title: true),
+              const Padding(
+                padding: EdgeInsets.only(right: 8, bottom: 12),
+                child: Text(
+                    'Shown while this app is connected. They use readings '
+                    'your computer already sends, so they cost it nothing.',
+                    style: TextStyle(
+                        color: Color(0xFFA9A9B2), fontSize: 14, height: 1.45)),
+              ),
+              // Stay visible when off, so it's clear what turning on gives you.
+              AnimatedOpacity(
+                opacity: s.enabled ? 1 : 0.4,
+                duration: const Duration(milliseconds: 150),
+                child: IgnorePointer(
+                  ignoring: !s.enabled,
+                  child: ExcludeFocus(
+                    excluding: !s.enabled,
+                    child: Column(children: [
+                      _toggle('An agent needs my answer', s.agents,
+                          (v) => alerts.save(s.copyWith(agents: v))),
+                      _toggle('The computer is overheating', s.hot,
+                          (v) => alerts.save(s.copyWith(hot: v))),
+                      const SizedBox(height: 8),
+                      _Level('CPU stays above', s.cpu, 50, 100,
+                          (v) => s.copyWith(cpu: v)),
+                      _Level('Memory goes above', s.ram, 50, 100,
+                          (v) => s.copyWith(ram: v)),
+                      _Level('Battery drops to', s.battery, 5, 50,
+                          (v) => s.copyWith(battery: v)),
+                      if (_permission == 'default')
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, right: 8),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                                onPressed: _allow,
+                                child: const Text(
+                                    'Also notify me when I switch apps')),
+                          ),
+                        ),
+                      if (_permission == 'denied')
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8, right: 8),
+                          child: Text(
+                              'Notifications are blocked for this site. Allow '
+                              'them in your browser settings to be told when '
+                              'you switch apps.',
+                              style: TextStyle(
+                                  color: Color(0xFFA9A9B2), fontSize: 13)),
+                        ),
+                    ]),
+                  ),
                 ),
-              ]),
-              Text(
-                  'Get a heads-up while this app is open and connected. '
-                  'Checked from the readings your computer already sends — '
-                  'no extra load on it.',
-                  style: T.body.copyWith(fontSize: 13)),
-              slider('CPU above', s.cpu, 50, 100,
-                  (v) => s.copyWith(cpu: v)),
-              slider('Memory above', s.ram, 50, 100,
-                  (v) => s.copyWith(ram: v)),
-              slider('Battery below', s.battery, 5, 50,
-                  (v) => s.copyWith(battery: v)),
-              Row(children: [
-                Expanded(
-                    child: Text('An agent needs me',
-                        style: T.bodyInk.copyWith(fontSize: 13))),
-                Switch(
-                  value: s.agents,
-                  onChanged: s.enabled
-                      ? (v) => alerts.save(s.copyWith(agents: v))
-                      : null,
-                ),
-              ]),
-              Row(children: [
-                Expanded(
-                    child: Text('Running hot',
-                        style: T.bodyInk.copyWith(fontSize: 13))),
-                Switch(
-                  value: s.hot,
-                  onChanged: s.enabled
-                      ? (v) => alerts.save(s.copyWith(hot: v))
-                      : null,
-                ),
-              ]),
+              ),
             ],
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  Widget _toggle(String text, bool on, ValueChanged<bool> set,
+          {bool title = false}) =>
+      MergeSemantics(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => set(!on), // the whole row, not just the switch
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(children: [
+              Expanded(
+                child: Text(text,
+                    style: TextStyle(
+                        color: T.ink,
+                        fontSize: title ? 22 : 15,
+                        fontWeight: title ? FontWeight.w700 : FontWeight.w400)),
+              ),
+              Switch(
+                  value: on,
+                  activeThumbColor: T.bg,
+                  activeTrackColor: T.signal,
+                  onChanged: set),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// A threshold. Dragging updates the number; it's stored once, on release.
+class _Level extends StatelessWidget {
+  const _Level(this.text, this.value, this.min, this.max, this.apply);
+  final String text;
+  final int value, min, max;
+  final AlertSettings Function(int) apply;
+
+  @override
+  Widget build(BuildContext context) {
+    final alerts = HostAlerts.instance;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, right: 8),
+      child: Column(children: [
+        Row(children: [
+          Expanded(
+              child: Text(text,
+                  style: const TextStyle(color: T.ink, fontSize: 15))),
+          Text('$value%',
+              style: const TextStyle(
+                  color: T.ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()])),
+        ]),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 4,
+            activeTrackColor: T.ink,
+            inactiveTrackColor: const Color(0xFF2C2C34),
+            thumbColor: T.ink,
+            overlayColor: const Color(0x1FF4F2EE),
+            padding: EdgeInsets.zero,
+            tickMarkShape: SliderTickMarkShape.noTickMark,
+          ),
+          child: SizedBox(
+            height: 44,
+            child: Slider(
+              value: value.clamp(min, max).toDouble(),
+              min: min.toDouble(),
+              max: max.toDouble(),
+              divisions: (max - min) ~/ 5,
+              semanticFormatterCallback: (v) => '$text ${v.round()} percent',
+              onChanged: (v) => alerts.settings.value = apply(v.round()),
+              onChangeEnd: (v) => alerts.save(apply(v.round())),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }

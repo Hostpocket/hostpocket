@@ -50,6 +50,9 @@ class PeerSession {
   final _pendingIce = <RTCIceCandidate>[];
   bool _remoteDescSet = false;
 
+  /// The other side answered, so it is online and signaling works.
+  bool get answered => _remoteDescSet;
+
   /// Serializes signal handling. Stream.listen does NOT await an async
   /// handler, so without this an ICE candidate is processed concurrently
   /// with the offer it belongs to ("remote description was null").

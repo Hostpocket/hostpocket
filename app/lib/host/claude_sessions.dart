@@ -293,6 +293,12 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
     final age = DateTime.now().millisecondsSinceEpoch - mtime;
     // A tool call with no result for a while = waiting on a permission prompt.
     if (state == 'tool' && age > 8000) state = 'approval';
+    // These finish in a blink unless something is blocking them. Shell
+    // commands, sub-agents and web calls can simply take long, so for those
+    // "waiting" is only a guess: shown on the board, never alerted.
+    final sure = state == 'approval' &&
+        const {'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'ExitPlanMode',
+          'AskUserQuestion'}.contains(tool);
     if ((state == 'working' || state == 'tool') && age > 120000) state = 'idle';
     final firstLine = (lastText ?? '').trim().split('\n').first;
     return {
@@ -301,6 +307,7 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
       'title': title ?? (cwd ?? '').split('/').last,
       'cwd': cwd ?? '',
       'state': state,
+      'sure': sure,
       'tool': tool,
       'last': firstLine.length > 160 ? '${firstLine.substring(0, 160)}…' : firstLine,
       'mtime': mtime,

@@ -8,16 +8,17 @@ void main() {
     {'id': 'THR-AAAA-1111', 'name': 'Office Mac'},
   ]);
 
-  test('valid import merges, newest first, keeps ours', () {
-    final out = jsonDecode(DomainMove.debugMergeRecents(
-        mine, jsonEncode([{'id': 'THR-BBBB-2222', 'name': 'Home'}]))!) as List;
-    expect(out.map((e) => e['id']), ['THR-BBBB-2222', 'THR-AAAA-1111']);
+  test('an import fills an empty browser and leaves a used one alone', () {
+    final theirs = jsonEncode([{'id': 'THR-BBBB-2222', 'name': 'Home'}]);
+    expect(jsonDecode(DomainMove.debugMergeRecents(null, theirs)!),
+        [{'id': 'THR-BBBB-2222', 'name': 'Home'}]);
+    expect(DomainMove.debugMergeRecents(mine, theirs), isNull);
   });
 
   test('malformed import never overwrites healthy local data', () {
     for (final bad in ['{', '"x"', '[1,2]', '[{"name":"no id"}]',
       '[{"id":"<script>"}]', '[{"id":"a b"}]']) {
-      expect(DomainMove.debugMergeRecents(mine, bad), isNull, reason: bad);
+      expect(DomainMove.debugMergeRecents(null, bad), isNull, reason: bad);
     }
   });
 

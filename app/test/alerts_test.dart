@@ -9,9 +9,11 @@ void main() {
   }
 
   Map<String, dynamic> v({int cpu = 10, int ramUsed = 4000, int ramTotal = 16000,
-          int battery = 80, bool charging = true, String thermal = 'ok'}) =>
+          int battery = 80, bool charging = true, String thermal = 'ok',
+          String pressure = 'warn'}) =>
       {'cpu': cpu, 'ramUsed': ramUsed, 'ramTotal': ramTotal,
-       'battery': battery, 'charging': charging, 'thermal': thermal};
+       'battery': battery, 'charging': charging, 'thermal': thermal,
+       'pressure': pressure};
 
   test('a single CPU spike does not alert; two samples in a row do', () {
     final a = fresh();
@@ -53,23 +55,47 @@ void main() {
 
   test('agent needs-you: silent first snapshot, then once per new waiter', () {
     final a = fresh();
-    expect(a.checkAgents({'cc:1': 'Fix login'}), isNull); // already visible
-    expect(a.checkAgents({'cc:1': 'Fix login'}), isNull); // unchanged
-    final hit = a.checkAgents({'cc:1': 'Fix login', 'pty:2': 'codex'});
+    expect(a.checkAgents('pty', {'cc:1': 'Fix login'}), isNull); // already visible
+    expect(a.checkAgents('pty', {'cc:1': 'Fix login'}), isNull); // unchanged
+    final hit = a.checkAgents('pty', {'cc:1': 'Fix login', 'pty:2': 'codex'});
     expect(hit?.kind, 'agent');
     expect(hit?.body, contains('codex'));
-    expect(a.checkAgents({'cc:1': 'Fix login', 'pty:2': 'codex'}), isNull);
-    expect(a.checkAgents({'cc:1': 'Fix login'}), isNull); // codex answered
-    expect(a.checkAgents({'cc:1': 'Fix login', 'pty:2': 'codex'})?.kind, 'agent');
+    expect(a.checkAgents('pty', {'cc:1': 'Fix login', 'pty:2': 'codex'}), isNull);
+    expect(a.checkAgents('pty', {'cc:1': 'Fix login'}), isNull); // codex answered
+    expect(a.checkAgents('pty', {'cc:1': 'Fix login', 'pty:2': 'codex'})?.kind, 'agent');
   });
 
   test('agent alerts respect the toggle and reset per computer', () {
     final a = fresh();
-    a.checkAgents({});
+    a.checkAgents('pty', {});
     a.settings.value = const AlertSettings(agents: false);
-    expect(a.checkAgents({'x': 'y'}), isNull);
-    a.reset();
+    expect(a.checkAgents('pty', {'x': 'y'}), isNull);
+    a.useHost('another');
     a.settings.value = const AlertSettings();
-    expect(a.checkAgents({'x': 'y'}), isNull); // first snapshot after reset
+    expect(a.checkAgents('pty', {'x': 'y'}), isNull); // first snapshot after reset
+  });
+
+  test('review 2: throttling counts as hot; a full but healthy Mac is fine', () {
+    final a = fresh();
+    expect(a.check(v(thermal: 'throttling'))?.kind, 'hot');
+    expect(a.check(v(ramUsed: 15000, pressure: 'normal')), isNull);
+    a.settings.value = const AlertSettings(ram: 60); // chosen on purpose
+    expect(a.check(v(ramUsed: 11000, pressure: 'normal'))?.kind, 'ram');
+  });
+
+  test('review 2: reconnecting to the same computer keeps the cooldown', () {
+    final a = fresh()..useHost('THR-1');
+    expect(a.check(v(ramUsed: 15000))?.kind, 'ram');
+    a.useHost('THR-1');
+    expect(a.check(v(ramUsed: 15000)), isNull);
+    a.useHost('THR-2');
+    expect(a.check(v(ramUsed: 15000))?.kind, 'ram');
+  });
+
+  test('review 2: each source gets its own silent first look', () {
+    final a = fresh();
+    expect(a.checkAgents('pty', {}), isNull);
+    expect(a.checkAgents('cc', {'x': 'already waiting'}), isNull);
+    expect(a.checkAgents('cc', {'x': 'already waiting', 'y': 'new'})?.kind, 'agent');
   });
 }

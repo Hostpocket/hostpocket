@@ -72,13 +72,19 @@ class Autostart {
         _linuxDesktop.writeAsStringSync('''[Desktop Entry]
 Type=Application
 Name=Hostpocket
-Exec="${Platform.resolvedExecutable}"
+Exec=${desktopExec(Platform.resolvedExecutable)}
 X-GNOME-Autostart-enabled=true
 ''');
         return true;
       }
     } catch (_) {}
     return false;
+  }
+
+  /// Desktop Entry spec: quote, then escape what stays special inside quotes.
+  static String desktopExec(String path) {
+    final q = path.replaceAllMapped(RegExp(r'[\\"`$]'), (m) => '\\${m[0]}');
+    return '"${q.replaceAll(r'\', r'\\').replaceAll('%', '%%')}"';
   }
 
   static String _xml(String s) => s

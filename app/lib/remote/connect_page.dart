@@ -327,11 +327,23 @@ class _ConnectPageState extends State<ConnectPage> {
         context, MaterialPageRoute(builder: (_) => const QrScanPage()));
     if (payload == null || !mounted) return;
     final id = payload.hostId;
+    // A code can point at a self-hosted relay. That is whose server both
+    // devices meet on, so it changes only if the user says so, and never
+    // together with an automatic password.
+    var relay = _server.text.trim();
+    if (payload.saysRelay) relay = payload.signalingUrl?.trim() ?? '';
+    final newRelay = relay.isNotEmpty && relay != _server.text.trim();
+    if (newRelay) {
+      if (parseRelay(relay) == null) {
+        setState(() => _error = "That code has a server address that isn't valid.");
+        return;
+      }
+      if (!await _confirmRelay(parseRelay(relay)!.host) || !mounted) return;
+    }
     _pairedViaQr = true;
     setState(() {
       _hostId.text = id;
-      final s = payload.signalingUrl;
-      if (s != null && s.isNotEmpty) _server.text = s;
+      _server.text = relay;
       _error = null;
     });
     _probeServer();
@@ -340,11 +352,11 @@ class _ConnectPageState extends State<ConnectPage> {
     final messenger = ScaffoldMessenger.of(context);
     final pw = await _secure.read(key: _pwKey(id));
     if (!mounted) return;
-    if (pw != null && pw.isNotEmpty) {
+    if (!newRelay && pw != null && pw.isNotEmpty) {
       _password.text = pw;
       _rememberPassword = true;
       _connect();
-    } else if (_password.text.isNotEmpty) {
+    } else if (!newRelay && _password.text.isNotEmpty) {
       _connect();
     } else {
       _passwordFocus.requestFocus();
@@ -353,6 +365,27 @@ class _ConnectPageState extends State<ConnectPage> {
           content: Text('Scanned $id — enter your master password to connect')));
     }
   }
+
+  Future<bool> _confirmRelay(String host) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          backgroundColor: T.surfaceRaised,
+          title: const Text('Use a different server?'),
+          content: Text('This code connects through $host instead of the '
+              'built-in server. Continue only if you or someone you trust '
+              'runs it.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text('Use $host')),
+          ],
+        ),
+      ) ??
+      false;
 
   /// Effective signaling server: the editable field wins; persisted so
   /// distributed builds can point anywhere without a rebuild.
@@ -367,8 +400,10 @@ class _ConnectPageState extends State<ConnectPage> {
           : Uri.parse(kDefaultSignalingUrl);
     }
     if (raw == widget.signalingUrl.toString()) return widget.signalingUrl;
+    final uri = parseRelay(raw);
+    if (uri == null) throw const FormatException('relay'); // don't save it
     await prefs.setString('tether.signaling_url', raw);
-    return Uri.parse(raw);
+    return uri;
   }
 
   Future<void> _connect() async {
@@ -385,8 +420,21 @@ class _ConnectPageState extends State<ConnectPage> {
     // Real device identity ("Safari on iPhone", "Aryaman's iPhone") instead
     // of the old "Web browser"/"localhost" placeholders.
     final (label, meta) = await deviceLabel();
+    final Uri server;
+    try {
+      server = await _effectiveServer();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Check the server address. It should look like '
+              'wss://example.com/ws.';
+        });
+      }
+      return;
+    }
     final engine = RemoteEngine(
-      signalingUrl: await _effectiveServer(),
+      signalingUrl: server,
       hostDeviceId: _hostId.text.trim().toUpperCase(),
       deviceName: label,
       deviceMeta: meta,
@@ -431,7 +479,6 @@ class _ConnectPageState extends State<ConnectPage> {
             _error = engine.offlineReason ??
                 "Couldn't reach the computer. Is it awake and online?";
           });
-          Telemetry.error('host_offline');
           unawaited(engine.disconnect());
         case RemotePhase.pendingApproval:
           setState(() {}); // show the "check your computer" hint
@@ -793,4 +840,12 @@ class _MovedBannerState extends State<_MovedBanner> {
       ),
     );
   }
+}
+
+/// A relay address, or null if it isn't a usable WebSocket URL.
+Uri? parseRelay(String raw) {
+  final u = Uri.tryParse(raw.trim());
+  return u != null && (u.scheme == 'wss' || u.scheme == 'ws') && u.host.isNotEmpty
+      ? u
+      : null;
 }

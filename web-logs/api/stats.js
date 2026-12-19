@@ -51,18 +51,29 @@ export default async function handler(req, res) {
   const includeTeam = req.query.team === '1';
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
-  const { data: raw, error } = await supabase
-    .from('events')
-    .select('ts, aid, event, platform, app_version, props')
-    .gte('ts', since)
-    .order('ts', { ascending: false })   // newest first: a cap drops the oldest
-    .limit(50000);
+  // PostgREST caps rows per response (1,000 by default), so read pages until
+  // one comes back empty. Newest first: if the cap is hit, the oldest go.
+  const MAX_ROWS = 50000;
+  const raw = [];
+  let error = null;
+  while (raw.length < MAX_ROWS) {
+    const r = await supabase
+      .from('events')
+      .select('ts, aid, event, platform, app_version, props')
+      .gte('ts', since)
+      .order('ts', { ascending: false })
+      .range(raw.length, raw.length + 999);
+    if (r.error) { error = r.error; break; }
+    if (!r.data.length) break;
+    raw.push(...r.data);
+    if (r.data.length < 100) break; // clearly the last page, whatever the cap
+  }
   if (error) {
     // Most common cause on the free tier: the Supabase project auto-paused.
     return res.status(500).json({ ok: false, reason: 'database', detail: error.message });
   }
 
-  const truncated = raw.length >= 50000;   // review #12: say so, never silently
+  const truncated = raw.length >= MAX_ROWS;   // review #12: say so, never silently
   raw.reverse();                            // aggregation below expects oldest → newest
 
   // ---- team exclusion: any device that EVER sent a team-tagged event ----
@@ -88,8 +99,8 @@ export default async function handler(req, res) {
     session_start: new Set(), engaged1: new Set(), engaged5: new Set(),
   };
   const intro = { started: new Set(), completed: new Set(), skipped: new Set(), skipAt: {}, tapBegin: new Set() };
-  const introVar = {};  // variant (short|full) -> { started, completed, skipped } Sets
-  const sessions = {};          // sid -> { aid, min, ended }
+  const introVar = Object.create(null);  // variant (short|full) -> { started, completed, skipped } Sets
+  const sessions = Object.create(null);          // sid -> { aid, min, ended }
   const legacyDurations = {};   // old clients: session_end buckets without sid
   const firstSeen = {}, seenDays = {};
   const move = { shown: new Set(), tap: new Set() };
@@ -98,10 +109,12 @@ export default async function handler(req, res) {
   const feedback = [];                 // newest last (data is ascending)
   const moods = {};
   const lastVer = {};                  // aid -> { platform, v } (latest seen)
-  const errByVer = {};                 // version -> { code -> n }
+  const errByVer = Object.create(null);                 // version -> { code -> n }
   const crashes = {};                  // "type @ frame (vX)" -> n
 
+  let badRows = 0;
   for (const e of data) {
+    try {
     const p = e.props;
     const day = e.ts.slice(0, 10);
 
@@ -127,7 +140,7 @@ export default async function handler(req, res) {
 
     if (e.event === 'install') {
       const s = p.step;
-      if (inst[s] instanceof Set) inst[s].add(e.aid);
+      if (own(inst, s) && inst[s] instanceof Set) inst[s].add(e.aid);
       if (s === 'start') { add(inst.byOs, e.platform, e.aid); if (p.arch) inc(inst.arch, `${e.platform} ${p.arch}`); }
       if (s === 'ok') add(inst.okByOs, e.platform, e.aid);
       if (s === 'fail') inc(inst.failAt, `${e.platform}: ${p.at || '?'}`);
@@ -205,7 +218,7 @@ export default async function handler(req, res) {
         if (p.feature) { add(featUsers, p.feature, e.aid); inc(featHits, p.feature); }
         break;
       case 'feature_action':
-        if (p.feature === 'move') { if (move[p.action]) move[p.action].add(e.aid); break; }
+        if (p.feature === 'move') { if (own(move, p.action)) move[p.action].add(e.aid); break; }
         if (p.feature === 'intro' && p.action === 'tap_begin') { intro.tapBegin.add(e.aid); break; }
         if (p.feature && p.action) inc(actions, `${p.feature}.${p.action}`);
         break;
@@ -229,6 +242,7 @@ export default async function handler(req, res) {
       }
       case 'conn_drop': conn.drops++; inc(conn.dropReasons, p.reason); break;
     }
+    } catch (_) { badRows++; }
   }
 
   // ---- sessions: length from the last heartbeat (or end) per sid ----
@@ -369,7 +383,7 @@ export default async function handler(req, res) {
 
   return res.status(200).json({
     ok: true,
-    days, since: since.slice(0, 10), truncated,
+    days, since: since.slice(0, 10), truncated, bad_rows: badRows,
     team: { excluded: includeTeam ? 0 : teamAids.size, included: includeTeam },
     downloads,
     tracked: {

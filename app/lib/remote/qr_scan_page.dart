@@ -5,10 +5,15 @@ import '../ui/tether_style.dart';
 
 /// A parsed `tether://pair` QR payload.
 class PairPayload {
-  const PairPayload({required this.hostId, this.signalingUrl});
+  const PairPayload(
+      {required this.hostId, this.signalingUrl, this.saysRelay = true});
 
   final String hostId;
   final String? signalingUrl;
+
+  /// The code came from a computer, so no relay in it means the built-in one.
+  /// False for a bare typed-style ID, which says nothing either way.
+  final bool saysRelay;
 
   /// Accepts `tether://pair?v=1&id=THR-XXXX-XXXX&s=<url-encoded ws url>`.
   /// Also accepts the web link form the host shows since 0.24.9,
@@ -33,7 +38,7 @@ class PairPayload {
       }
       // Bare ID fallback: looks like THR-XXXX-XXXX.
       final id = _id(text);
-      return id == null ? null : PairPayload(hostId: id);
+      return id == null ? null : PairPayload(hostId: id, saysRelay: false);
     } catch (_) {
       return null; // damaged QR / bad percent-encoding: never throw
     }

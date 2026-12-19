@@ -36,3 +36,5 @@ Future<bool> requestNotificationPermission() async => false;
 /// Native builds have no file picker yet (it would add a plugin).
 const bool canPickFiles = false;
 Future<PickedFile?> pickFile() async => null;
+
+String notificationPermission() => 'unsupported';

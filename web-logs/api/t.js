@@ -45,13 +45,21 @@ export default async function handler(req, res) {
     if (props && typeof props === 'object' && !Array.isArray(props)) {
       for (const [k, v] of Object.entries(props).slice(0, 16)) {
         if (!/^[a-z][a-z0-9_]{0,23}$/.test(k)) continue;
-        if (typeof v === 'string') p[k] = v.slice(0, 48);
+        if (typeof v === 'string') {
+          // A crash frame is useful from its END (file:line).
+          if (k === 'frame') { p[k] = v.slice(-80); continue; }
+          if (k === 'variant' && !/^(short|full)$/.test(v)) continue;
+          if (k === 'sid' && !/^[a-z0-9]{6,16}$/.test(v)) continue;
+          p[k] = v.slice(0, 48);
+        }
         else if (typeof v === 'boolean') p[k] = v;
         else if (typeof v === 'number' && Number.isFinite(v)) p[k] = Math.max(-1e9, Math.min(1e9, v));
       }
     }
     if (WITH_COUNTRY.has(event) && country) p.country = country;
     if (JSON.stringify(p).length > MAX_PROPS_BYTES) continue;
+    if (!/^[0-9A-Za-z.+_-]{0,16}$/.test(String(v ?? ''))) continue;
+    if (!/^[0-9A-Za-z_-]{0,16}$/.test(String(platform ?? ''))) continue;
     rows.push({
       aid,
       event,

@@ -16,11 +16,12 @@ class AlertSettings {
   const AlertSettings({
     this.enabled = true,
     this.cpu = 90,
-    this.ram = 90,
+    this.ram = defaultRam,
     this.battery = 15,
     this.hot = true,
     this.agents = true,
   });
+  static const defaultRam = 90;
   final bool enabled;
   final int cpu, ram, battery;
   final bool hot;
@@ -100,35 +101,35 @@ class HostAlerts {
     } catch (_) {}
   }
 
-  /// New session: forget streaks and cooldowns from another computer.
-  void reset() {
+  String? _host;
+
+  /// Called on every host-info (each reconnect and display switch). Only a
+  /// DIFFERENT computer clears streaks and cooldowns.
+  void useHost(String id) {
+    if (id == _host) return;
+    _host = id;
     _cpuHigh = 0;
     _lastFired.clear();
     _needing.clear();
-    _agentsPrimed = false;
   }
 
   /// Sent on purpose by a script (`hostpocket notify "…"`): no cooldown.
   HostAlert? script(String text, {required String host}) =>
       settings.value.enabled ? HostAlert('script', text, 'From $host') : null;
 
-  /// Agents currently waiting for the user (id -> title).
-  final _needing = <String, String>{};
-  bool _agentsPrimed = false;
+  /// Per source (terminals, Claude Code files): ids waiting for the user.
+  /// No entry yet = nothing seen from that source since connecting.
+  final _needing = <String, Set<String>>{};
 
   /// Feed the full set of agents that need the user right now. Alerts once
   /// for each agent that NEWLY entered that state (not again until it leaves
   /// and comes back). The first snapshot after connecting is silent — you
   /// can already see those on the board.
-  HostAlert? checkAgents(Map<String, String> needing) {
-    final fresh = needing.keys.where((id) => !_needing.containsKey(id)).toList();
-    _needing
-      ..clear()
-      ..addAll(needing);
-    if (!_agentsPrimed) {
-      _agentsPrimed = true;
-      return null;
-    }
+  HostAlert? checkAgents(String source, Map<String, String> needing) {
+    final before = _needing[source];
+    _needing[source] = needing.keys.toSet();
+    if (before == null) return null;
+    final fresh = needing.keys.where((id) => !before.contains(id)).toList();
     final s = settings.value;
     if (!s.enabled || !s.agents || fresh.isEmpty) return null;
     final title = needing[fresh.first]!;
@@ -151,7 +152,11 @@ class HostAlerts {
         : null;
     final bat = n(v['battery'])?.round();
     final unplugged = v['charging'] != true;
-    final hot = v['thermal'] == 'hot' || v['thermal'] == 'critical';
+    final hot =
+        const {'hot', 'critical', 'throttling'}.contains(v['thermal']);
+    // macOS fills RAM on purpose, so at the default level only its own
+    // pressure reading means trouble. A level the user chose is taken as is.
+    final ramOk = v['pressure'] == 'normal' && s.ram == AlertSettings.defaultRam;
 
     _cpuHigh = (cpu != null && cpu >= s.cpu) ? _cpuHigh + 1 : 0;
 
@@ -159,7 +164,7 @@ class HostAlerts {
       if (_cpuHigh >= 2)
         HostAlert('cpu', 'CPU at $cpu%',
             '$host has been above ${s.cpu}% CPU for a minute.'),
-      if (ram != null && ram >= s.ram)
+      if (ram != null && ram >= s.ram && !ramOk)
         HostAlert('ram', 'Memory at $ram%',
             '$host is above ${s.ram}% RAM. Relief can free some up.'),
       if (bat != null && unplugged && bat <= s.battery)

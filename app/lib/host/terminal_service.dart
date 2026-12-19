@@ -45,7 +45,16 @@ class PtySession {
 
   /// Self-reported program status (OSC 7501 — Herdr's open protocol). When
   /// set it beats the screen-scraping heuristics in AgentService.
-  ProgramStatus? reported;
+  ///
+  /// A program that is waiting is quiet. If it keeps printing well after it
+  /// said "blocked", that report is stale (e.g. a nested tool died).
+  ProgramStatus? get reported =>
+      _reported?.state == ProgramState.blocked &&
+              lastOutputAt.difference(_reportedAt) > const Duration(seconds: 3)
+          ? null
+          : _reported;
+  ProgramStatus? _reported;
+  DateTime _reportedAt = DateTime(0), _repliedAt = DateTime(0);
   final _osc = Osc7501();
 
   void recordOutput(Uint8List data) {
@@ -53,11 +62,18 @@ class PtySession {
     final text = utf8.decode(data, allowMalformed: true);
     final r = _osc.feed(text);
     if (r != null) {
-      if (r.hasReport) reported = r.status;
-      // "Do you speak 7501?" — answer so tools turn their reporting on.
-      for (final reply in r.replies) {
+      if (r.hasReport) {
+        _reported = r.status;
+        _reportedAt = lastOutputAt;
+      }
+      // "Do you speak 7501?" — answer so tools turn their reporting on. At
+      // most once a second: pty.write blocks when a program floods queries
+      // without reading, and that would stall the whole app.
+      if (r.replies.isNotEmpty &&
+          lastOutputAt.difference(_repliedAt) > const Duration(seconds: 1)) {
+        _repliedAt = lastOutputAt;
         try {
-          pty.write(Uint8List.fromList(utf8.encode(reply)));
+          pty.write(Uint8List.fromList(utf8.encode(r.replies.last)));
         } catch (_) {}
       }
     }

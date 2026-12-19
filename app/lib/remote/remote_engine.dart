@@ -305,6 +305,7 @@ class RemoteEngine extends ChangeNotifier {
     // Transport is up once control opens — disarm the first-connect
     // watchdog so it can't kill a healthy session during auth.
     unawaited(peer.ready(Channels.control).then((_) {
+      _transportUp = true;
       if (_peer == peer) _connectWatchdog?.cancel();
     }, onError: (_) {}));
 
@@ -331,6 +332,7 @@ class RemoteEngine extends ChangeNotifier {
     _listen(peer);
     _connectWatchdog?.cancel();
     _setPhase(RemotePhase.connected);
+    unawaited(_reportPath(peer));
     _startPing(peer);
     _replayOpenViews(peer);
     // Capture stays live from connect (so the screen shows the instant you
@@ -351,7 +353,10 @@ class RemoteEngine extends ChangeNotifier {
   /// Why we're offline, for the overlay (null = plain connection loss).
   String? offlineReason;
 
-  void _scheduleReconnect() {
+  /// [dropped]: why a LIVE session ended (null for retries and first
+  /// connects). The one place drops are counted, so each counts once and a
+  /// deliberate takeover by another device doesn't count at all.
+  void _scheduleReconnect([String? dropped]) {
     if (_disposed || _reconnecting) return;
     if (_replaced) {
       _replaced = false;
@@ -362,6 +367,9 @@ class RemoteEngine extends ChangeNotifier {
       unawaited(_teardownTransport());
       _setPhase(RemotePhase.offline);
       return;
+    }
+    if (dropped != null && phase == RemotePhase.connected) {
+      Telemetry.connDrop(dropped);
     }
     offlineReason = null;
     _reconnecting = true;
@@ -397,7 +405,7 @@ class RemoteEngine extends ChangeNotifier {
         if (!_disposed && _peer == peer && phase == RemotePhase.connected &&
             _outstandingPing != null && _outstandingPing == probe) {
           RemoteLog.emit('conn', 'resume probe unanswered — reconnecting');
-          _scheduleReconnect();
+          _scheduleReconnect('resume');
         }
       });
     }
@@ -406,7 +414,21 @@ class RemoteEngine extends ChangeNotifier {
     }
   }
 
+  bool _transportUp = false, _hostAnswered = false, _failReported = false;
+
+  /// First connection gave up. If the computer answered but the direct link
+  /// never opened, the network between them blocks P2P: the case a relay
+  /// would fix. No answer at all means the computer is off or asleep.
+  void _reportFirstFailure() {
+    if (everConnected || _failReported) return;
+    _failReported = true;
+    Telemetry.error(_hostAnswered && !_transportUp
+        ? 'ice_failed'
+        : 'host_offline');
+  }
+
   Future<void> _teardownTransport() async {
+    if (_peer?.answered ?? false) _hostAnswered = true;
     try {
       await _peer?.close();
     } catch (_) {}
@@ -502,7 +524,7 @@ class RemoteEngine extends ChangeNotifier {
               (e as Map).cast<String, dynamic>(),
           ];
       }
-      _checkAgentAlerts();
+      _checkAgentAlerts(msg['t']);
       notifyListeners();
     });
 
@@ -510,7 +532,7 @@ class RemoteEngine extends ChangeNotifier {
       switch (msg['t']) {
         case 'host-info':
           hostInfo = msg;
-          HostAlerts.instance.reset();
+          HostAlerts.instance.useHost(hostDeviceId);
           if (msg['vitals'] is Map) {
             vitals = (msg['vitals'] as Map).cast<String, dynamic>();
           }
@@ -524,6 +546,10 @@ class RemoteEngine extends ChangeNotifier {
         case 'vitals':
           vitals = (msg['v'] as Map).cast<String, dynamic>();
           _checkAlerts(vitals!);
+          // Claude Code sessions are otherwise only read while the board is
+          // open. One small request per vitals tick, only if wanted.
+          final al = HostAlerts.instance.settings.value;
+          if (al.enabled && al.agents) requestBoard();
           notifyListeners();
         case 'cc-sysmon-frame':
           sysmon = (msg['f'] as Map).cast<String, dynamic>();
@@ -610,26 +636,21 @@ class RemoteEngine extends ChangeNotifier {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
           _discTimer?.cancel();
           _discTimer = null;
-          unawaited(_reportPath(peer));
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
           // Often transient (network flip, brief radio dropout). Let ICE try
           // to recover before rebuilding the whole session.
           _discTimer ??= Timer(const Duration(seconds: 6), () {
             _discTimer = null;
             RemoteLog.emit('conn', 'ICE disconnected 6s — reconnecting');
-            if (everConnected) Telemetry.connDrop('ice_disconnected');
-            _scheduleReconnect();
+            _scheduleReconnect('ice_disconnected');
           });
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
         case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
           RemoteLog.emit('conn', 'peer connection $st — reconnecting');
-          if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-            // Never connected = P2P couldn't get through (what a relay fixes).
-            everConnected
-                ? Telemetry.connDrop('ice_failed')
-                : Telemetry.error('ice_failed');
-          }
-          _scheduleReconnect();
+          _scheduleReconnect(
+              st == RTCPeerConnectionState.RTCPeerConnectionStateFailed
+                  ? 'ice_failed'
+                  : 'closed');
         default:
           break;
       }
@@ -756,7 +777,7 @@ class RemoteEngine extends ChangeNotifier {
       // down healthy sessions over and over.
       if (phase == RemotePhase.connected && _pingDead()) {
         RemoteLog.emit('conn', 'no pong for 15s after ping — reconnecting');
-        _scheduleReconnect();
+        _scheduleReconnect('no_pong');
         return;
       }
       _sendPing(peer);
@@ -1262,6 +1283,7 @@ class RemoteEngine extends ChangeNotifier {
       _beatTimer?.cancel();
       _beatTimer = null;
       if (p == RemotePhase.failed) _flushSessionLog(clean: false);
+      if (p == RemotePhase.offline) _reportFirstFailure();
     }
     phase = p;
     notifyListeners();
@@ -1286,15 +1308,22 @@ class RemoteEngine extends ChangeNotifier {
 
   /// "An agent needs you": PTY agents waiting for approval (incl. OSC 7501
   /// `blocked`) + Claude Code sessions the board marks as waiting.
-  void _checkAgentAlerts() {
-    final needing = <String, String>{
-      for (final a in agentSessions.values)
-        if (a.status == AgentStatus.waitingForApproval) 'pty:${a.id}': a.title,
-      for (final b in boardSessions)
-        if (b['state'] == 'approval' || b['state'] == 'waiting')
-          'cc:${b['session'] ?? b['file']}': (b['title'] as String?) ?? '',
+  void _checkAgentAlerts(Object? source) {
+    final raise = switch (source) {
+      'list' || 'status' => HostAlerts.instance.checkAgents('pty', {
+          for (final a in agentSessions.values)
+            if (a.status == AgentStatus.waitingForApproval) a.id: a.title,
+        }),
+      // Only waits the computer is sure about: a build that has been running
+      // for a while looks the same as a permission prompt in the transcript.
+      'board' => HostAlerts.instance.checkAgents('cc', {
+          for (final b in boardSessions)
+            if (b['state'] == 'approval' && b['sure'] == true)
+              '${b['session'] ?? b['file']}': (b['title'] as String?) ?? '',
+        }),
+      _ => null,
     };
-    _raise(HostAlerts.instance.checkAgents(needing));
+    _raise(raise);
   }
 
   /// Anonymous per-session id (telemetry only) tying start/beats/end.

@@ -180,7 +180,8 @@ class AgentService {
           // take "y". Send the most compatible sequence for the detected prompt.
           final s = terminals.sessions[sid];
           if (s == null) break;
-          final prompt = pendingPromptOf(s) ?? '';
+          final prompt = pendingPromptOf(s);
+          if (prompt == null) break; // never type into a screen we can't read
           if (prompt.contains('❯') || RegExp(r'\b1\.\s*Yes').hasMatch(prompt)) {
             terminals.write(sid!, utf8.encode('\r')); // menu: Enter = selected Yes
           } else {
@@ -189,7 +190,8 @@ class AgentService {
         case 'deny':
           final s = terminals.sessions[sid];
           if (s == null) break;
-          final prompt = pendingPromptOf(s) ?? '';
+          final prompt = pendingPromptOf(s);
+          if (prompt == null) break;
           if (prompt.contains('❯')) {
             terminals.write(sid!, utf8.encode('\x1b')); // menu: Esc backs out
           } else {

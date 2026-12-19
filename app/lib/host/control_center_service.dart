@@ -316,8 +316,8 @@ class ControlCenterService {
         final r = await Process.run('pmset', ['-g', 'batt']);
         final out = r.stdout as String;
         pct = int.tryParse(RegExp(r'(\d+)%').firstMatch(out)?.group(1) ?? '');
-        charging = out.contains('charging') || out.contains('charged') ||
-            out.contains('AC Power');
+        // "discharging" contains "charging": go by the power source.
+        charging = out.contains("'AC Power'");
         onBattery = out.contains("'Battery Power'");
       } catch (_) {}
 

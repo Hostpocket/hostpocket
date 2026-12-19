@@ -203,6 +203,9 @@ class RemoteAuth {
   final DeviceIdentity identity;
   final String deviceName;
 
+  static bool acceptableKdf(int m, int i, int p) =>
+      m >= 65536 && m <= 262144 && i >= 3 && i <= 10 && p >= 1 && p <= 4;
+
   /// Structured device info ({os, model}) shown in the host's trust list.
   final Map<String, String>? meta;
 
@@ -219,12 +222,21 @@ class RemoteAuth {
 
     final salt = base64Decode(challenge['salt'] as String);
     final nonce = base64Decode(challenge['nonce'] as String);
+    final m = challenge['m'] as int? ?? 65536;
+    final i = challenge['i'] as int? ?? 3;
+    final par = challenge['p'] as int? ?? 1;
+    // Every Hostpocket host has always used 64 MiB × 3. A weaker challenge
+    // means something is impersonating the computer to get a proof it can
+    // brute-force; a huge one would just hang the phone. Answer neither.
+    if (!acceptableKdf(m, i, par) || salt.length < 16 || nonce.length < 16) {
+      throw StateError('unsafe password challenge');
+    }
     final key = await MasterPassword.deriveKey(
       password,
       salt,
-      memoryKib: challenge['m'] as int? ?? 65536,
-      iterations: challenge['i'] as int? ?? 3,
-      parallelism: challenge['p'] as int? ?? 1,
+      memoryKib: m,
+      iterations: i,
+      parallelism: par,
     );
     final proof = await MasterPassword.proof(key, nonce);
     final sig = await identity.sign(nonce);

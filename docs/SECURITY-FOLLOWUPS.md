@@ -1,7 +1,8 @@
 # Security follow-ups (from the 2026-12-19 pre-launch review)
 
-Full review: `docs/REVIEW-2026-12-19.md`. Everything else in it is fixed (commit
-cdf7634). These three were deferred on purpose: each touches connection or
+Full review: `docs/REVIEW-2026-12-19.md`. The P1s are fixed except those below;
+some P2/nit items (#15, #17, #21, #22, #23) are still open too.
+These three were deferred on purpose: each touches connection or
 storage behaviour that must be tested on real devices first, and the user's
 top priority is "no connection drops".
 

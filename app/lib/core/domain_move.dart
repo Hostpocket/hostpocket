@@ -77,7 +77,9 @@ class DomainMove {
         final data = (jsonDecode(raw) as Map).cast<String, dynamic>();
         final p = await SharedPreferences.getInstance()
             .timeout(const Duration(seconds: 3));
+        final fresh = p.getString('tether.recent_hosts') == null;
         for (final k in _keys) {
+          if (!fresh) break;
           final v = data[k];
           if (v is! String || v.isEmpty || v.length > 4000) continue;
           if (k == 'tether.recent_hosts') {
@@ -132,11 +134,14 @@ class DomainMove {
         return [];
       }
     }
+    // A move lands in an empty browser. If computers are already saved here,
+    // a link must not add to, reorder or replace them (review 2).
+    if (clean(mine).isNotEmpty) return null;
     final b = clean(theirs);
     if (b.isEmpty) return null;
     final seen = <String>{};
     final out = <Map<String, dynamic>>[];
-    for (final e in [...b, ...clean(mine)]) {
+    for (final e in b) {
       if (seen.add(e['id'] as String)) out.add(e);
     }
     return jsonEncode(out.take(8).toList());

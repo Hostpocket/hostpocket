@@ -43,17 +43,22 @@ case "$OS" in
     /usr/bin/ditto -x -k "$tmp/tether.zip" "$tmp/out" || die "unzip failed"
     app="$(/usr/bin/find "$tmp/out" -maxdepth 2 -name 'tether.app' -print -quit)"
     [ -n "$app" ] || die "tether.app not found in archive"
-    # Replace any existing copy (quit it first).
+    /usr/bin/codesign --verify --deep "$app" 2>/dev/null || die "the download is damaged, please try again"
+    # Clear the quarantine flag so Gatekeeper opens the self-installed app.
+    /usr/bin/xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
+    # Copy next to the old app first and swap only once that worked, so a full
+    # disk or an interrupted copy never leaves you without a working app.
+    new="/Applications/.tether-new.app"; old="/Applications/.tether-old.app"
+    rm -rf "$new" "$old"
+    /bin/cp -R "$app" "$new" || { rm -rf "$new"; die "could not copy to /Applications (is the disk full?)"; }
     /usr/bin/osascript -e 'tell application "tether" to quit' >/dev/null 2>&1 || true
     sleep 1
-    rm -rf "/Applications/tether.app"
-    /bin/cp -R "$app" /Applications/
-    # Clear the quarantine flag so Gatekeeper opens the self-installed app.
-    /usr/bin/xattr -dr com.apple.quarantine "/Applications/tether.app" 2>/dev/null || true
-    rm -rf "$tmp"
+    if [ -d /Applications/tether.app ]; then mv /Applications/tether.app "$old" || { rm -rf "$new"; die "could not replace the old app"; }; fi
+    mv "$new" /Applications/tether.app || { [ ! -d "$old" ] || mv "$old" /Applications/tether.app; die "could not install the new app"; }
+    rm -rf "$old" "$tmp"
     # `hostpocket` command so it can be reopened from any terminal.
     cmd_dir=/usr/local/bin
-    [ -w "$cmd_dir" ] || { cmd_dir="$HOME/.local/bin"; mkdir -p "$cmd_dir"; }
+    [ -w "$cmd_dir" ] || { cmd_dir="$HOME/.local/bin"; mkdir -p "$cmd_dir" 2>/dev/null || true; }
     cat > "$cmd_dir/hostpocket" <<'CMD' 2>/dev/null && chmod +x "$cmd_dir/hostpocket" || true
 #!/bin/sh
 # hostpocket                     open the app
@@ -85,13 +90,19 @@ CMD
   Linux)
     say "Downloading Tether for Linux…"
     dest="$HOME/.local/share/tether"
-    mkdir -p "$dest" "$HOME/.local/bin"
+    mkdir -p "$HOME/.local/share" "$HOME/.local/bin"
+    new="$dest.new"; rm -rf "$new"; mkdir -p "$new"
     STAGE=download
-    curl -fsSL "$(asset linux.tar.gz)" | tar -C "$dest" -xz || die "download/extract failed"
+    curl -fsSL "$(asset linux.tar.gz)" | tar -C "$new" -xz || { rm -rf "$new"; die "download/extract failed"; }
     ping downloaded
     STAGE=install
+    [ -n "$(find "$new" -maxdepth 2 -type f -name tether -print -quit)" ] || { rm -rf "$new"; die "tether binary not found"; }
+    # Swap only after the new copy is complete.
+    rm -rf "$dest.old"
+    if [ -d "$dest" ]; then mv "$dest" "$dest.old"; fi
+    mv "$new" "$dest" || { [ ! -d "$dest.old" ] || mv "$dest.old" "$dest"; die "could not install the new copy"; }
+    rm -rf "$dest.old"
     bin="$(find "$dest" -maxdepth 2 -type f -name tether -print -quit)"
-    [ -n "$bin" ] || die "tether binary not found"
     chmod +x "$bin"
     ln -sf "$bin" "$HOME/.local/bin/tether"
     ln -sf "$bin" "$HOME/.local/bin/hostpocket"
@@ -103,7 +114,7 @@ CMD
 Type=Application
 Name=Hostpocket
 Comment=Control your computers from anywhere
-Exec=$bin
+Exec="$bin"
 Icon=${icon:-utilities-terminal}
 Categories=Network;RemoteAccess;
 Terminal=false

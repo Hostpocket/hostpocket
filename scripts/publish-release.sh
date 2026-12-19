@@ -25,8 +25,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SPARKLE_SIGN="$ROOT/app/macos/Pods/Sparkle/bin/sign_update"
 KEYDIR="$HOME/.hostpocket-keys"
 BT="$(ls -d "$HOME/Library/Android/sdk/build-tools/"* | sort -V | tail -1)"
-W="$HOME/hp-build-$VER"
+W="$HOME/hp-build-$VER-$RUN"   # per run: a retry never reuses old files
 say() { printf '\033[1;32m›\033[0m %s\n' "$*"; }
+
+[ -z "$(git -C "$ROOT" status --porcelain web-logs)" ] || {
+  echo "web-logs/ has uncommitted changes; this script deploys it. Commit first." >&2; exit 1; }
+"$ROOT/web-logs/check.sh"
+# The run must have built exactly the version being published.
+sha=$(gh run view "$RUN" -R "$CI_REPO" --json headSha --jq .headSha)
+git -C "$ROOT" show "$sha:app/pubspec.yaml" | grep -q "^version: $VER+" || {
+  echo "Run $RUN did not build $VER." >&2; exit 1; }
 
 say "Checking run $RUN"
 gh run view "$RUN" -R "$CI_REPO" --json jobs \
@@ -122,6 +130,7 @@ put versions.json out/versions.json "versions: $VER on every platform (web $WEB)
 
 say "Download tracker: fallback versions → $VER"
 sed -i '' -E "s/^const FALLBACK = \{.*\};/const FALLBACK = { macos: '$VER', windows: '$VER', android: '$VER', linux: '$VER' };/" "$ROOT/web-logs/api/dl.js"
+git -C "$ROOT" commit -q -m "dl: fallback versions $VER" web-logs/api/dl.js || true
 (cd "$ROOT/web-logs" && vercel deploy --prod --yes >/dev/null)
 
 say "Cleaning up $W (disk is tight)"

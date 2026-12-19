@@ -375,6 +375,9 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                       if (needs) ...[
                         const SizedBox(height: 14),
                         Row(children: [
+                          // Only when the question is readable here; otherwise
+                          // the answer belongs in the terminal.
+                          if (s.pendingPrompt != null) ...[
                           Expanded(
                             child: _btn('APPROVE', T.signal, () {
                               HapticFeedback.mediumImpact();
@@ -389,6 +392,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                             }),
                           ),
                           const SizedBox(width: 8),
+                          ],
                           Expanded(
                             child: _btn('OPEN', T.inkDim, () {
                               Navigator.push(
