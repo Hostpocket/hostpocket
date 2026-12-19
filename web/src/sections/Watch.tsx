@@ -1,5 +1,6 @@
 import { useReveal } from '../lib/useReveal'
 import { Eyebrow } from '../components/ui'
+import { track } from '../lib/track'
 
 /** The 90-second launch film, right under the hero. Plays only on tap
  *  (it has a voice-over), poster first so the page stays light. */
@@ -21,6 +22,8 @@ export function Watch({ reducedMotion }: { reducedMotion: boolean }) {
               controls
               playsInline
               preload="none"
+              onPlay={(e) => track('cta_click', { cta: 'film_play', at_s: Math.round(e.currentTarget.currentTime) })}
+              onEnded={() => track('cta_click', { cta: 'film_finished' })}
             />
           </div>
           <p className="microcopy" data-reveal style={{ marginTop: '0.9rem' }}>

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tether macOS installer — one line, no Gatekeeper dialogs:
-#   curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | sh
+#   curl -fsSL https://hostpocket.vercel.app/install.sh | sh
 #
 # Why this exists: Tether is signed but not notarized (no $99 Apple program),
 # so browser downloads get quarantined and macOS shows "cannot be opened".

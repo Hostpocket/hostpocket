@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -203,7 +204,7 @@ class RemoteEngine extends ChangeNotifier {
     final prev = active.value;
     if (prev != null && !identical(prev, this)) unawaited(prev.disconnect());
     active.value = this;
-    _lifecycle ??= _ResumeObserver(_onResume);
+    _lifecycle ??= _ResumeObserver(_onResume, onBackground: _onBackground);
     WidgetsBinding.instance.addObserver(_lifecycle!);
     if (kIsWeb) unawaited(RemoteLog.start(signalingUrl, hostDeviceId));
     await renderer.initialize();
@@ -1197,23 +1198,55 @@ class RemoteEngine extends ChangeNotifier {
       everConnected = true;
       if (_sessionStart == null) {
         _sessionStart = DateTime.now();
-        Telemetry.sessionStart('p2p');
+        _sid = _newSid();
+        Telemetry.sessionStart('p2p', _sid!);
       }
-    } else if (p == RemotePhase.failed) {
-      _flushSessionLog(clean: false);
+      // Beat only while actually connected (not during reconnects).
+      _beatTimer ??=
+          Timer.periodic(const Duration(minutes: 1), (_) => _beat());
+    } else {
+      _beatTimer?.cancel();
+      _beatTimer = null;
+      if (p == RemotePhase.failed) _flushSessionLog(clean: false);
     }
     phase = p;
     notifyListeners();
   }
 
+  /// Anonymous per-session id (telemetry only) tying start/beats/end.
+  String? _sid;
+  Timer? _beatTimer;
+
+  static String _newSid() {
+    final r = Random();
+    return List.generate(10, (_) => r.nextInt(36).toRadixString(36)).join();
+  }
+
+  /// Minute heartbeat while connected. Also fired when the app is hidden:
+  /// closing a tab / swiping the PWA away sends nothing else, so the last
+  /// beat is the session's length.
+  void _beat() {
+    final start = _sessionStart, sid = _sid;
+    if (start == null || sid == null || phase != RemotePhase.connected) return;
+    Telemetry.sessionBeat(sid, DateTime.now().difference(start));
+  }
+
+  void _onBackground() {
+    Telemetry.appBackground();
+    _beat();
+  }
+
   void _flushSessionLog({bool clean = true}) {
     final start = _sessionStart;
     _sessionStart = null;
+    _beatTimer?.cancel();
+    _beatTimer = null;
     if (start != null) {
       final dur = DateTime.now().difference(start);
       unawaited(SessionLog.record(hostDeviceId, start, DateTime.now()));
-      Telemetry.sessionEnd(dur, clean: clean);
+      Telemetry.sessionEnd(dur, clean: clean, sid: _sid);
     }
+    _sid = null;
   }
 
   Future<void> disconnect() async {
@@ -1227,6 +1260,7 @@ class RemoteEngine extends ChangeNotifier {
       _lifecycle = null;
     }
     _connectWatchdog?.cancel();
+    _beatTimer?.cancel();
     _pingTimer?.cancel();
     _remoteStatsTimer?.cancel();
     _discTimer?.cancel();
@@ -1237,11 +1271,13 @@ class RemoteEngine extends ChangeNotifier {
 }
 
 class _ResumeObserver with WidgetsBindingObserver {
-  _ResumeObserver(this.onResume);
+  _ResumeObserver(this.onResume, {this.onBackground});
   final VoidCallback onResume;
+  final VoidCallback? onBackground;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) onResume();
+    if (state == AppLifecycleState.hidden) onBackground?.call();
   }
 }

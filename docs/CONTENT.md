@@ -5,8 +5,8 @@ written. Tagline: **"Every machine you run, in your pocket."**
 
 Links to use everywhere:
 - Repo: https://github.com/ggaryaman12/tether (rename to `hostpocket` before launch; GitHub redirects the old URL)
-- Phone app (PWA): https://web-gold-three-59.vercel.app
-- Install: `curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | bash`
+- Phone app (PWA): https://hostpocket-app.vercel.app
+- Install: `curl -fsSL https://hostpocket.vercel.app/install.sh | bash`
 
 ## Recording setup (all free)
 

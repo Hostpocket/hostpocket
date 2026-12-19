@@ -15,7 +15,7 @@ How a new version reaches everyone with (almost) no user action.
 
 ## Install (hand this to DevOps)
 ```
-curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | bash
+curl -fsSL https://hostpocket.vercel.app/install.sh | bash
 ```
 macOS → /Applications, Linux → ~/.local. Windows: download tether-windows.zip.
 One time only — after that the app self-updates.
@@ -93,7 +93,7 @@ The signed update feed lives at `tether-releases/appcast.xml` on `main` (that's 
 has a `main` branch — if it's empty, add a README once to create it.
 
 ### 4. Deploy the landing page (so the install one-liner works)
-`curl … tether-topaz-ten.vercel.app/install.sh` only works once the landing page is
+`curl … hostpocket.vercel.app/install.sh` only works once the landing page is
 deployed with the script in place. Vite copies `web/public/install.sh` + `install.ps1`
 into `dist/` at build time:
 ```
@@ -101,7 +101,7 @@ cd web
 npm run build          # produces dist/ including install.sh + install.ps1
 vercel deploy --prod   # or just `git push` if the Vercel project auto-deploys
 ```
-Verify: `curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | head -1`
+Verify: `curl -fsSL https://hostpocket.vercel.app/install.sh | head -1`
 should print `#!/usr/bin/env bash`, not a 404 page.
 
 ## CI notes (added 2026-10, as of v0.18.0)

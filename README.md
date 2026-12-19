@@ -8,14 +8,14 @@ peer-to-peer, end-to-end encrypted, no account, no App Store.
 > phone-as-dock app launcher and a server manager built in.
 
 <p align="center">
-  <a href="https://tether-topaz-ten.vercel.app/#watch"><img src="docs/media/hero.gif" alt="Hostpocket teaser" width="720"></a>
+  <a href="https://hostpocket.vercel.app/#watch"><img src="docs/media/hero.gif" alt="Hostpocket teaser" width="720"></a>
 </p>
 
 <p align="center">
-  <b>▶ <a href="https://tether-topaz-ten.vercel.app/#watch">Watch the 90-second launch film</a></b>
+  <b>▶ <a href="https://hostpocket.vercel.app/#watch">Watch the 90-second launch film</a></b>
   · <a href="https://github.com/ggaryaman12/tether/releases/download/media-launch/Hostpocket_launch_16x9.mp4">download MP4</a>
   · <a href="https://github.com/ggaryaman12/tether/releases/tag/media-launch">all cuts</a>
-  · <a href="https://tether-topaz-ten.vercel.app">website</a>
+  · <a href="https://hostpocket.vercel.app">website</a>
 </p>
 
 ## What it does
@@ -50,7 +50,7 @@ After that the app updates itself (Sparkle), so this is a one-time step.
 
 ### Mac (manual DMG)
 
-1. Download **[`tether-macos.dmg`](https://web-logs.vercel.app/dl/macos.dmg?src=github)**
+1. Download **[`tether-macos.dmg`](https://hostpocket-stats.vercel.app/dl/macos.dmg?src=github)**
    (or pick a file from [Releases](https://github.com/ggaryaman12/tether-releases/releases/latest)).
 2. Open it and drag **tether** into **Applications**.
 3. Hostpocket is free and not notarized (that needs a paid Apple account),
@@ -72,15 +72,15 @@ and control the screen, and both stay on your machine:
 
 ### Windows / Linux
 
-- **Windows:** download [`tether-windows-setup.exe`](https://web-logs.vercel.app/dl/windows-setup.exe?src=github).
+- **Windows:** download [`tether-windows-setup.exe`](https://hostpocket-stats.vercel.app/dl/windows-setup.exe?src=github).
   SmartScreen may say "unknown publisher": *More info → Run anyway*.
 - **Linux:** the same one-line installer above works on Linux.
 
 ### Phone / iPad
 
-Open **https://web-gold-three-59.vercel.app** in Safari or Chrome and
+Open **https://hostpocket-app.vercel.app** in Safari or Chrome and
 choose *Share → Add to Home Screen*. That's the whole install, no App
-Store. Android can also use the [APK](https://web-logs.vercel.app/dl/android.apk?src=github).
+Store. Android can also use the [APK](https://hostpocket-stats.vercel.app/dl/android.apk?src=github).
 
 Then on the computer, note the **device ID** shown in the app, enter it
 plus your master password on the phone, and approve the phone on the

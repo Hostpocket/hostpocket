@@ -2,7 +2,7 @@
 
 Companion to `docs/CONTENT.md` (scripts + calendar). Everything here is final
 copy: paste, attach the video, post. Replace `[repo]` with the repo link and
-`[app]` with https://web-gold-three-59.vercel.app.
+`[app]` with https://hostpocket-app.vercel.app.
 
 ---
 

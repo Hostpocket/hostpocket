@@ -23,7 +23,7 @@ export function Hero({ reducedMotion }: { reducedMotion: boolean }) {
             peer-to-peer, end-to-end encrypted. No account, no cloud in the middle.
           </p>
           <div className="hero__ctas" data-reveal>
-            <Button href="https://web-gold-three-59.vercel.app">Open the web app</Button>
+            <Button href="https://hostpocket-app.vercel.app">Open the web app</Button>
             <Button href="#download" variant="ghost">
               Get the apps
             </Button>

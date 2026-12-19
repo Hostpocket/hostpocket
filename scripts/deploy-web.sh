@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build + deploy the Tether web remote-control client — the PWA served at
-# https://web-gold-three-59.vercel.app (Vercel project "web").
+# https://hostpocket-app.vercel.app (Vercel project "web").
 #
 # CI does this automatically on every tagged release (.github/workflows/
 # release.yml, "web" job). Use this script for a manual / out-of-band deploy,
@@ -16,7 +16,7 @@ echo "› Building Flutter web (signaling: $SIGNALING) …"
 ( cd "$ROOT/app" && flutter build web --release \
     --dart-define=TETHER_SIGNALING="$SIGNALING" )
 
-echo "› Deploying to the 'web' Vercel project (→ web-gold-three-59.vercel.app) …"
+echo "› Deploying to the 'web' Vercel project (→ hostpocket-app.vercel.app) …"
 cd "$ROOT/app/build/web"
 mkdir -p .vercel
 cat > .vercel/project.json <<'JSON'
@@ -25,4 +25,4 @@ JSON
 vercel deploy --prod --yes
 
 echo "› Done. Verify version matches the host release:"
-echo "    curl -s https://web-gold-three-59.vercel.app/version.json"
+echo "    curl -s https://hostpocket-app.vercel.app/version.json"

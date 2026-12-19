@@ -7,7 +7,7 @@ normal SSH — no agent to install on the box, secrets stay in your Mac keychain
 ## 1. Install & open
 One line in the terminal (macOS/Linux):
 ```
-curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | bash
+curl -fsSL https://hostpocket.vercel.app/install.sh | bash
 ```
 (Windows: download `tether-windows.zip` from the releases page and unzip.)
 It installs and launches Tether, and the app **keeps itself up to date

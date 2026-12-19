@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/device_label_io.dart'
     if (dart.library.js_interop) '../core/device_label_web.dart';
 import '../core/live_update.dart';
+import '../core/domain_move.dart';
 import '../core/telemetry.dart';
 import '../core/hard_refresh.dart';
 import '../core/update_check.dart';
@@ -353,6 +354,12 @@ class _ConnectPageState extends State<ConnectPage> {
   }
 
   Future<void> _connect() async {
+    final id0 = _hostId.text.trim().toUpperCase();
+    Telemetry.connectAttempt(_pairedViaQr
+        ? 'qr'
+        : _recents.any((r) => r['id'] == id0)
+            ? 'saved'
+            : 'manual');
     setState(() {
       _busy = true;
       _error = null;
@@ -428,6 +435,10 @@ class _ConnectPageState extends State<ConnectPage> {
                             .copyWith(fontSize: 9, color: T.inkFaint)),
                   ]),
                 ),
+                if (DomainMove.onLegacyDomain) ...[
+                  const SizedBox(height: 14),
+                  _MovedBanner(),
+                ],
                 const SizedBox(height: 12),
                 Text('REACH YOUR\nMACHINE', style: T.display(context)),
                 const SizedBox(height: 8),
@@ -648,6 +659,64 @@ class _ConnectPageState extends State<ConnectPage> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Shown only on the old address (web-gold-three-59.vercel.app). The old
+/// address keeps working; the button opens the new one with this browser's
+/// saved computers carried over.
+class _MovedBanner extends StatefulWidget {
+  @override
+  State<_MovedBanner> createState() => _MovedBannerState();
+}
+
+class _MovedBannerState extends State<_MovedBanner> {
+  @override
+  void initState() {
+    super.initState();
+    Telemetry.featureAction('move', 'shown');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: T.signal.withValues(alpha: 0.10),
+      borderRadius: T.br,
+      child: InkWell(
+        borderRadius: T.br,
+        onTap: () {
+          Telemetry.featureAction('move', 'tap');
+          DomainMove.go();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(children: [
+            Icon(Icons.new_releases_rounded, color: T.signal, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Hostpocket has a new home',
+                      style: T.bodyInk.copyWith(
+                          fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 3),
+                  Text(
+                      'hostpocket-app.vercel.app — tap to open it with your '
+                      'saved computers, then Add to Home Screen. This address '
+                      'keeps working too.',
+                      style: T.bodyInk.copyWith(
+                          fontSize: 12, color: T.inkFaint, height: 1.35)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text('MOVE', style: T.label.copyWith(color: T.signal)),
+          ]),
         ),
       ),
     );

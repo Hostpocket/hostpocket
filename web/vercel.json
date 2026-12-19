@@ -1,3 +1,16 @@
 {
-  "cleanUrls": true
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/((?!install\\.sh$|install\\.ps1$).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "tether-topaz-ten.vercel.app"
+        }
+      ],
+      "destination": "https://hostpocket.vercel.app/$1",
+      "permanent": false
+    }
+  ]
 }

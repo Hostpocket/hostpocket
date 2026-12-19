@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tether installer — one-liner, terminal-only, self-hosted via Vercel.
 #
-#   curl -fsSL https://tether-topaz-ten.vercel.app/install.sh | bash
+#   curl -fsSL https://hostpocket.vercel.app/install.sh | bash
 #
 # Downloads the prebuilt app for this OS from GitHub Releases (built by CI),
 # installs it, and launches it. After install the app keeps itself up to date
@@ -9,17 +9,32 @@
 set -euo pipefail
 
 REL="https://github.com/ggaryaman12/tether-releases/releases/latest/download"
-DL="https://web-logs.vercel.app/dl"   # counts the install anonymously, then redirects to $REL
+DL="https://hostpocket-stats.vercel.app/dl"   # counts the install anonymously, then redirects to $REL
 OS="$(uname -s)"
+STAGE="start"
+
+# Anonymous install progress (start / downloaded / ok / fail + the failing
+# stage), so we can see where installs break. No IP stored, nothing about
+# you or this machine beyond OS, CPU arch and OS major version.
+# Opt out: DO_NOT_TRACK=1 or HOSTPOCKET_NO_TELEMETRY=1.
+ping() {
+  [ -n "${DO_NOT_TRACK:-}${HOSTPOCKET_NO_TELEMETRY:-}" ] && return 0
+  case "$OS" in Darwin) o=mac; v="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)";; Linux) o=linux; v="";; *) o=other; v="";; esac
+  curl -fsS -m 3 -o /dev/null "$DL/install-$1?via=sh&os=$o&arch=$(uname -m)&osv=$v&at=${2:-}" >/dev/null 2>&1 || true
+}
 
 say() { printf '\033[1;32m›\033[0m %s\n' "$*"; }
-die() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+die() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; ping fail "$STAGE"; exit 1; }
+ping start
 
 case "$OS" in
   Darwin)
     say "Downloading Tether for macOS…"
     tmp="$(mktemp -d)"
+    STAGE=download
     curl -fsSL "$DL/macos.zip?src=installer" -o "$tmp/tether.zip" || die "download failed"
+    ping downloaded
+    STAGE=install
     say "Installing to /Applications…"
     /usr/bin/ditto -x -k "$tmp/tether.zip" "$tmp/out" || die "unzip failed"
     app="$(/usr/bin/find "$tmp/out" -maxdepth 2 -name 'tether.app' -print -quit)"
@@ -32,22 +47,30 @@ case "$OS" in
     # Clear the quarantine flag so Gatekeeper opens the self-installed app.
     /usr/bin/xattr -dr com.apple.quarantine "/Applications/tether.app" 2>/dev/null || true
     rm -rf "$tmp"
-    say "Launching Tether…"
-    /usr/bin/open "/Applications/tether.app"
-    say "Done. Tether will update itself automatically from now on."
+    STAGE=launch
+    say "Launching Hostpocket…"
+    /usr/bin/open "/Applications/tether.app" || die "could not launch"
+    ping ok
+    say "Done. Hostpocket updates itself automatically from now on."
+    say "Reopen it anytime: Spotlight (⌘ Space) → type \"tether\", or run: open -a tether"
     ;;
   Linux)
     say "Downloading Tether for Linux…"
     dest="$HOME/.local/share/tether"
     mkdir -p "$dest" "$HOME/.local/bin"
+    STAGE=download
     curl -fsSL "$DL/linux.tar.gz?src=installer" | tar -C "$dest" -xz || die "download/extract failed"
+    ping downloaded
+    STAGE=install
     bin="$(find "$dest" -maxdepth 2 -type f -name tether -print -quit)"
     [ -n "$bin" ] || die "tether binary not found"
     chmod +x "$bin"
     ln -sf "$bin" "$HOME/.local/bin/tether"
+    ping ok
     say "Installed. Ensure ~/.local/bin is on your PATH, then run: tether"
     ;;
   *)
+    STAGE=unsupported_os
     die "Unsupported OS '$OS'. On Windows, download tether-windows.zip from $REL"
     ;;
 esac

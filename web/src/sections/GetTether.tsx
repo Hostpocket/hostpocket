@@ -6,9 +6,9 @@ import { InstallCommand } from '../components/InstallCommand'
 
 // Downloads go through our tracker (logs anonymous source/country, then
 // redirects to the GitHub Release file) so we can see real download numbers.
-const DL = 'https://web-logs.vercel.app/dl'
+const DL = 'https://hostpocket-stats.vercel.app/dl'
 
-const WEB_APP = 'https://web-gold-three-59.vercel.app'
+const WEB_APP = 'https://hostpocket-app.vercel.app'
 
 const PLATFORMS = [
   {

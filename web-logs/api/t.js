@@ -7,7 +7,12 @@ const ALLOWED_EVENTS = new Set([
   'app_open', 'host_online', 'session_start', 'session_end',
   'feature_open', 'feature_action', 'pairing_completed',
   'update_installed', 'error_surfaced', 'intro_completed', 'intro_skipped',
+  'intro_started', 'session_beat', 'connect_attempt', 'app_background',
+  // landing page (hostpocket.vercel.app)
+  'page_view', 'cta_click', 'section_view',
 ]);
+// Coarse country (from Vercel's edge header, never the IP) on entry events.
+const WITH_COUNTRY = new Set(['app_open', 'page_view']);
 const MAX_BATCH = 20;
 const MAX_PROPS_BYTES = 512;
 
@@ -19,6 +24,7 @@ export default async function handler(req, res) {
   const key = process.env.SUPABASE_SERVICE_KEY;
   if (!url || !key) return res.status(503).json({ ok: false, reason: 'not configured' });
 
+  const country = String(req.headers['x-vercel-ip-country'] ?? '').slice(0, 2) || null;
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
   if (!body) return res.status(400).json({ ok: false });
@@ -31,7 +37,8 @@ export default async function handler(req, res) {
     const { aid, event, platform, app_version: v, props } = e;
     if (!ALLOWED_EVENTS.has(event)) continue;           // schema is the contract
     if (typeof aid !== 'string' || !/^[0-9a-f-]{36}$/i.test(aid)) continue;
-    const p = props && typeof props === 'object' ? props : {};
+    const p = props && typeof props === 'object' && !Array.isArray(props) ? { ...props } : {};
+    if (WITH_COUNTRY.has(event) && country) p.country = country;
     if (JSON.stringify(p).length > MAX_PROPS_BYTES) continue;
     rows.push({
       aid,

@@ -1,0 +1,24 @@
+import 'dart:io';
+
+/// Native: no beacon API; the caller falls back to a normal POST.
+bool sendBeacon(String url, String body) => false;
+
+/// Native team-device marker: `touch ~/.hostpocket-team` on a dev machine and
+/// its events are tagged as team (excluded from the public numbers).
+bool teamMarkerPresent() {
+  try {
+    final home =
+        Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
+    if (home == null) return false;
+    return File('$home${Platform.pathSeparator}.hostpocket-team').existsSync();
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Launch context that only exists on the web.
+Map<String, Object> webContext() => const {};
+
+String currentHost() => '';
+void clearUrlFragmentAndQuery() {}
+void goTo(String url) {}

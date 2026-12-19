@@ -1,7 +1,33 @@
-// Tether analytics reader — GET /api/stats?pass=…&days=14
+// Hostpocket analytics reader — GET /api/stats?pass=…&days=14[&team=1][&from=YYYY-MM-DD]
 // Passcode-gated aggregates for the dashboard. Returns everything the
-// dashboard renders in ONE call (few users → cheap queries are fine).
+// dashboard renders in ONE call (volumes are small → aggregate in JS).
+//
+// Event families (all in the one `events` table):
+//   app:      app_open, intro_*, connect_attempt, pairing_completed,
+//             session_start/beat/end, feature_*, error_surfaced, …
+//   landing:  page_view, section_view, cta_click          (platform=landing)
+//   files:    download, link_click                        (/dl, /go tracker)
+//   install:  install {step: start|downloaded|ok|fail}     (install.sh/.ps1)
+//
+// Team devices (ours + friends testing — tagged props.team) are excluded
+// unless ?team=1, so the numbers are real users only.
 import { createClient } from '@supabase/supabase-js';
+
+const FILE_EVENTS = new Set(['download', 'link_click']);
+const LANDING_EVENTS = new Set(['page_view', 'section_view', 'cta_click']);
+const NOT_APP = new Set([...FILE_EVENTS, ...LANDING_EVENTS, 'install']);
+
+const inc = (o, k, n = 1) => { if (k == null || k === '') k = '(none)'; o[k] = (o[k] ?? 0) + n; };
+const add = (o, k, v) => (o[k] ??= new Set()).add(v);
+const sizes = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.size]));
+
+function bucket(min) {
+  if (min < 1) return '<1m';
+  if (min < 5) return '1-5m';
+  if (min < 30) return '5-30m';
+  if (min < 120) return '30m-2h';
+  return '>2h';
+}
 
 export default async function handler(req, res) {
   if ((req.query.pass ?? '') !== (process.env.DASH_PASS ?? '')) {
@@ -12,118 +38,189 @@ export default async function handler(req, res) {
   if (!url || !key) return res.status(503).json({ ok: false, reason: 'not configured' });
 
   const days = Math.min(parseInt(req.query.days ?? '14', 10) || 14, 90);
-  const since = new Date(Date.now() - days * 864e5).toISOString();
+  let since = new Date(Date.now() - days * 864e5).toISOString();
+  const from = String(req.query.from ?? '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(from) && from > since.slice(0, 10)) since = `${from}T00:00:00Z`;
+  const includeTeam = req.query.team === '1';
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
-  // Pull the window once, aggregate in the function (volumes are tiny at
-  // this stage; move to SQL views when they aren't).
-  const { data, error } = await supabase
+  const { data: raw, error } = await supabase
     .from('events')
     .select('ts, aid, event, platform, app_version, props')
     .gte('ts', since)
-    .order('ts', { ascending: false })
-    .limit(20000);
+    .order('ts', { ascending: true })
+    .limit(50000);
   if (error) {
-    // Most common cause on the free tier: the Supabase project auto-paused
-    // after a week idle. Say so instead of a bare 500.
+    // Most common cause on the free tier: the Supabase project auto-paused.
     return res.status(500).json({ ok: false, reason: 'database', detail: error.message });
   }
 
-  const byDay = {};        // day -> Set aid (DAU)
-  const featUsers = {};    // feature -> Set aid  (reach)
-  const featHits = {};     // feature -> count    (usage volume)
-  const platforms = {};    // platform -> Set aid
-  const versions = {};     // version -> Set aid
-  const durations = {};    // bucket -> count
-  const errors = {};       // code -> count
-  const actions = {};      // feature.action -> count (deepest usage)
-  // Onboarding + activation funnel, by UNIQUE devices reaching each step.
-  const step = {
-    app_open: new Set(), intro_completed: new Set(), pairing_completed: new Set(),
-    session_start: new Set(), session_end: new Set(),
-  };
-  const introSkips = new Set();
-  const firstSeen = {};    // aid -> earliest day  (for retention)
-  const seenDays = {};     // aid -> Set of active days
+  // ---- team exclusion: any device that EVER sent a team-tagged event ----
+  const teamAids = new Set();
+  for (const e of raw) if (e.props?.team) teamAids.add(e.aid);
+  const data = includeTeam ? raw : raw.filter((e) => !teamAids.has(e.aid));
+  for (const e of data) e.props ??= {};
 
-  // Downloads + link clicks tracked by /dl and /go (real people, by source).
-  const TRACK = new Set(['download', 'link_click']);
-  const dl = { files: {}, sources: {}, countries: {}, os: {}, byDay: {}, people: new Set(), bots: 0, clicks: {}, clickSources: {} };
+  // ================= downloads + link clicks (/dl, /go) =================
+  const dl = { files: {}, sources: {}, via: {}, countries: {}, os: {}, byDay: {}, people: new Set(), bots: 0, clicks: {}, clickSources: {} };
+  // ================= installer (install.sh / install.ps1) =================
+  const inst = { start: new Set(), downloaded: new Set(), ok: new Set(), fail: new Set(), failAt: {}, byOs: {}, okByOs: {}, arch: {} };
+  // ================= landing page =================
+  const land = { visitors: new Set(), viewers: new Set(), views: 0, src: {}, os: {}, ff: {}, countries: {}, legacy: new Set(), sections: {}, ctas: {}, ctaPeople: {}, byDay: {} };
+
+  // ================= app =================
+  const byDay = {}, featUsers = {}, featHits = {}, platforms = {}, versions = {};
+  const errors = {}, actions = {}, appSrc = {}, display = {}, formf = {}, appCountries = {};
+  const connectVia = {};
+  const legacyApp = new Set();
+  const step = {
+    app_open: new Set(), connect_attempt: new Set(), pairing_completed: new Set(),
+    session_start: new Set(), engaged1: new Set(), engaged5: new Set(),
+  };
+  const intro = { started: new Set(), completed: new Set(), skipped: new Set(), skipAt: {}, tapBegin: new Set() };
+  const sessions = {};          // sid -> { aid, min, ended }
+  const legacyDurations = {};   // old clients: session_end buckets without sid
+  const firstSeen = {}, seenDays = {};
+  const move = { shown: new Set(), tap: new Set() };
+  const updates = {};
+
   for (const e of data) {
-    if (!TRACK.has(e.event)) continue;
-    const p = e.props || {};
-    if (p.bot) { dl.bots++; continue; }
-    if (e.event === 'link_click') {
-      dl.clicks[p.file] = (dl.clicks[p.file] ?? 0) + 1;
-      dl.clickSources[p.src] = (dl.clickSources[p.src] ?? 0) + 1;
+    const p = e.props;
+    const day = e.ts.slice(0, 10);
+
+    if (FILE_EVENTS.has(e.event)) {
+      if (p.bot) { dl.bots++; continue; }
+      if (e.event === 'link_click') {
+        inc(dl.clicks, p.file); inc(dl.clickSources, p.src);
+        continue;
+      }
+      dl.people.add(e.aid);
+      inc(dl.files, p.file); inc(dl.sources, p.src); inc(dl.os, e.platform);
+      if (p.via) inc(dl.via, p.via);
+      if (p.country) inc(dl.countries, p.country);
+      inc(dl.byDay, day);
       continue;
     }
-    const day = e.ts.slice(0, 10);
-    dl.people.add(e.aid);
-    dl.files[p.file] = (dl.files[p.file] ?? 0) + 1;
-    dl.sources[p.src] = (dl.sources[p.src] ?? 0) + 1;
-    if (p.country) dl.countries[p.country] = (dl.countries[p.country] ?? 0) + 1;
-    dl.os[e.platform] = (dl.os[e.platform] ?? 0) + 1;
-    dl.byDay[day] = (dl.byDay[day] ?? 0) + 1;
-  }
-  const tracked = {
-    total: Object.values(dl.files).reduce((a, b) => a + b, 0),
-    unique_people: dl.people.size, bots_filtered: dl.bots,
-    files: dl.files, sources: dl.sources, countries: dl.countries, os: dl.os,
-    byDay: dl.byDay, clicks: dl.clicks, clickSources: dl.clickSources,
-  };
 
-  for (const e of data) {
-    if (TRACK.has(e.event) || e.platform === 'probe') continue; // app metrics only
-    const day = e.ts.slice(0, 10);
-    (byDay[day] ??= new Set()).add(e.aid);
-    (seenDays[e.aid] ??= new Set()).add(day);
+    if (e.event === 'install') {
+      const s = p.step;
+      if (inst[s] instanceof Set) inst[s].add(e.aid);
+      if (s === 'start') { add(inst.byOs, e.platform, e.aid); if (p.arch) inc(inst.arch, `${e.platform} ${p.arch}`); }
+      if (s === 'ok') add(inst.okByOs, e.platform, e.aid);
+      if (s === 'fail') inc(inst.failAt, `${e.platform}: ${p.at || '?'}`);
+      continue;
+    }
+
+    if (LANDING_EVENTS.has(e.event)) {
+      land.visitors.add(e.aid);
+      if (e.event === 'page_view') {
+        land.views++; land.viewers.add(e.aid);
+        add(land.src, p.src, e.aid); add(land.os, p.os, e.aid); add(land.ff, p.ff, e.aid);
+        if (p.country) add(land.countries, p.country, e.aid);
+        if (p.landing_domain === 'legacy') land.legacy.add(e.aid);
+        add(land.byDay, day, e.aid);
+      } else if (e.event === 'section_view') {
+        add(land.sections, p.section, e.aid);
+      } else {
+        inc(land.ctas, p.cta); add(land.ctaPeople, p.cta, e.aid);
+      }
+      continue;
+    }
+
+    if (NOT_APP.has(e.event) || e.platform === 'probe' || e.platform === 'landing') continue;
+
+    // ---------------- app events ----------------
+    add(byDay, day, e.aid);
+    add(seenDays, e.aid, day);
     if (!firstSeen[e.aid] || day < firstSeen[e.aid]) firstSeen[e.aid] = day;
-    if (e.platform) (platforms[e.platform] ??= new Set()).add(e.aid);
-    if (e.app_version) (versions[e.app_version] ??= new Set()).add(e.aid);
-    if (e.event === 'feature_open' && e.props.feature) {
-      (featUsers[e.props.feature] ??= new Set()).add(e.aid);
-      featHits[e.props.feature] = (featHits[e.props.feature] ?? 0) + 1;
+    if (e.platform) add(platforms, e.platform, e.aid);
+    if (e.app_version) add(versions, e.app_version, e.aid);
+
+    switch (e.event) {
+      case 'app_open':
+        step.app_open.add(e.aid);
+        if (p.src) add(appSrc, p.src, e.aid);
+        if (p.display) add(display, p.display, e.aid);
+        if (p.ff) add(formf, p.ff, e.aid);
+        if (p.country) add(appCountries, p.country, e.aid);
+        if (p.legacy_domain) legacyApp.add(e.aid);
+        break;
+      case 'intro_started': intro.started.add(e.aid); break;
+      case 'intro_completed': intro.completed.add(e.aid); intro.started.add(e.aid); break;
+      case 'intro_skipped':
+        intro.skipped.add(e.aid); intro.started.add(e.aid);
+        if (p.scene != null) inc(intro.skipAt, `scene ${Number(p.scene) + 1}/${p.of ?? '?'}`);
+        break;
+      case 'connect_attempt':
+        step.connect_attempt.add(e.aid); inc(connectVia, p.via);
+        break;
+      case 'pairing_completed': step.pairing_completed.add(e.aid); break;
+      case 'session_start':
+        step.session_start.add(e.aid);
+        // Older clients have no connect_attempt event: a connection implies one.
+        step.connect_attempt.add(e.aid);
+        if (p.sid) sessions[p.sid] ??= { aid: e.aid, min: 0, ended: false };
+        break;
+      case 'session_beat':
+        if (p.sid) {
+          const s = (sessions[p.sid] ??= { aid: e.aid, min: 0, ended: false });
+          s.min = Math.max(s.min, Number(p.min) || 0);
+        }
+        break;
+      case 'session_end':
+        if (p.sid && sessions[p.sid]) {
+          sessions[p.sid].ended = true;
+        } else if (p.duration_bucket) {
+          inc(legacyDurations, p.duration_bucket);
+        }
+        break;
+      case 'feature_open':
+        if (p.feature) { add(featUsers, p.feature, e.aid); inc(featHits, p.feature); }
+        break;
+      case 'feature_action':
+        if (p.feature === 'move') { if (move[p.action]) move[p.action].add(e.aid); break; }
+        if (p.feature === 'intro' && p.action === 'tap_begin') { intro.tapBegin.add(e.aid); break; }
+        if (p.feature && p.action) inc(actions, `${p.feature}.${p.action}`);
+        break;
+      case 'error_surfaced': if (p.code) inc(errors, p.code); break;
+      case 'update_installed': inc(updates, `${p.from_version} → ${p.to_version}`); break;
     }
-    if (e.event === 'feature_action' && e.props.feature && e.props.action) {
-      const k = `${e.props.feature}.${e.props.action}`;
-      actions[k] = (actions[k] ?? 0) + 1;
-    }
-    if (e.event === 'session_end' && e.props.duration_bucket) {
-      durations[e.props.duration_bucket] = (durations[e.props.duration_bucket] ?? 0) + 1;
-    }
-    if (e.event === 'error_surfaced' && e.props.code) {
-      errors[e.props.code] = (errors[e.props.code] ?? 0) + 1;
-    }
-    if (e.event === 'intro_skipped') introSkips.add(e.aid);
-    if (e.event in step) step[e.event].add(e.aid);
   }
 
-  const setCounts = (o) =>
-    Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.size]));
+  // ---- sessions: length from the last heartbeat (or end) per sid ----
+  const durations = { ...legacyDurations };
+  const mins = [];
+  for (const s of Object.values(sessions)) {
+    inc(durations, bucket(s.min));
+    mins.push(s.min);
+    if (s.min >= 1) step.engaged1.add(s.aid);
+    if (s.min >= 5) step.engaged5.add(s.aid);
+  }
+  // legacy session_end with a ≥1m bucket also counts as engaged
+  // (can't attribute to a device without sid — skip; new clients send sid).
+  mins.sort((a, b) => a - b);
+  const median = mins.length ? mins[Math.floor(mins.length / 2)] : 0;
 
-  // Funnel with per-step drop-off (where we lose people).
-  const order = ['app_open', 'intro_completed', 'pairing_completed', 'session_start', 'session_end'];
-  const labels = {
-    app_open: 'Opened app', intro_completed: 'Finished intro',
-    pairing_completed: 'Paired a device', session_start: 'First connection',
-    session_end: 'Completed a session',
-  };
+  // ---- activation funnel (unique devices) ----
+  const order = [
+    ['app_open', 'Opened app'],
+    ['connect_attempt', 'Tried to connect'],
+    ['session_start', 'Connected'],
+    ['engaged1', 'Stayed ≥ 1 min'],
+    ['engaged5', 'Stayed ≥ 5 min'],
+  ];
   const top = step.app_open.size || 1;
-  const funnel = order.map((k, i) => {
+  const funnel = order.map(([k, label], i) => {
     const n = step[k].size;
-    const prev = i === 0 ? n : step[order[i - 1]].size;
+    const prev = i === 0 ? n : step[order[i - 1][0]].size;
     return {
-      step: k, label: labels[k], users: n,
+      step: k, label, users: n,
       pct_of_top: Math.round((n / top) * 100),
-      dropoff_from_prev: prev > 0 ? Math.round((1 - n / prev) * 100) : 0,
+      dropoff_from_prev: prev > 0 ? Math.max(0, Math.round((1 - n / prev) * 100)) : 0,
     };
   });
-  const introReach = step.app_open.size || 1;
-  const introDrop = Math.round((introSkips.size / introReach) * 100);
 
-  // Simple retention: of devices first seen ≥2 days ago, how many returned
-  // on a later day (came-back rate).
+  // ---- retention: of devices first seen ≥2 days ago, how many came back ----
   let cohort = 0, returned = 0;
   const twoDaysAgo = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
   for (const aid in firstSeen) {
@@ -133,13 +230,44 @@ export default async function handler(req, res) {
     }
   }
 
-  // Feature ranking: reach (unique) is the honest "most used".
   const featureRank = Object.entries(featUsers)
     .map(([f, s]) => ({ feature: f, users: s.size, hits: featHits[f] ?? 0 }))
     .sort((a, b) => b.users - a.users);
 
-  // Downloads: GitHub release-asset counts (public API, no token needed).
-  // macos.zip includes Sparkle auto-update downloads.
+  // ---- landing funnel ----
+  const seenDl = land.sections.download?.size ?? 0;
+  const ctaPeople = sizes(land.ctaPeople);
+  const sumPeople = (pred) => {
+    const s = new Set();
+    for (const [k, v] of Object.entries(land.ctaPeople)) if (pred(k)) for (const a of v) s.add(a);
+    return s.size;
+  };
+  const landing = {
+    visitors: land.visitors.size,
+    views: land.views,
+    legacy_domain_visitors: land.legacy.size,
+    by_source: sizes(land.src), by_os: sizes(land.os), by_device: sizes(land.ff),
+    countries: sizes(land.countries), by_day: sizes(land.byDay),
+    sections: sizes(land.sections), ctas: land.ctas, cta_people: ctaPeople,
+    funnel: [
+      { label: 'Visited', users: land.viewers.size },
+      { label: 'Reached download section', users: seenDl },
+      { label: 'Clicked download / copied install', users: sumPeople((k) => k.startsWith('download:') || k.startsWith('copy_install')) },
+      { label: 'Opened web app', users: sumPeople((k) => k === 'open_webapp') },
+      { label: 'Played the film', users: sumPeople((k) => k === 'film_play') },
+    ],
+  };
+
+  // ---- installer funnel ----
+  const install = {
+    started: inst.start.size, downloaded: inst.downloaded.size,
+    succeeded: inst.ok.size, failed: inst.fail.size,
+    success_pct: inst.start.size ? Math.round((inst.ok.size / inst.start.size) * 100) : 0,
+    by_os: sizes(inst.byOs), ok_by_os: sizes(inst.okByOs),
+    fail_at: inst.failAt, arch: inst.arch,
+  };
+
+  // ---- GitHub release-asset counts (public API; includes bots + Sparkle) ----
   let downloads = null;
   try {
     const r = await fetch(
@@ -156,8 +284,7 @@ export default async function handler(req, res) {
           byAsset[k] = (byAsset[k] || 0) + a.download_count;
           v += a.download_count;
           total += a.download_count;
-          // Mirrors/scanners fetch every asset of every release exactly once;
-          // only downloads above that baseline are likely people (or updates).
+          // Mirrors/scanners fetch every asset of every release once.
           human += Math.max(0, a.download_count - 1);
         }
         byVersion[rel.tag_name] = v;
@@ -168,20 +295,42 @@ export default async function handler(req, res) {
 
   return res.status(200).json({
     ok: true,
+    days, since: since.slice(0, 10),
+    team: { excluded: includeTeam ? 0 : teamAids.size, included: includeTeam },
     downloads,
-    tracked,
-    days,
-    total_events: data.filter((e) => !TRACK.has(e.event) && e.platform !== 'probe').length,
+    tracked: {
+      total: Object.values(dl.files).reduce((a, b) => a + b, 0),
+      unique_people: dl.people.size, bots_filtered: dl.bots,
+      files: dl.files, sources: dl.sources, via: dl.via, countries: dl.countries, os: dl.os,
+      byDay: dl.byDay, clicks: dl.clicks, clickSources: dl.clickSources,
+    },
+    install,
+    landing,
+    total_events: data.filter((e) => !NOT_APP.has(e.event) && e.platform !== 'probe' && e.platform !== 'landing').length,
     unique_devices: Object.keys(firstSeen).length,
-    dau: setCounts(byDay),
+    dau: sizes(byDay),
+    acquisition: {
+      app_source: sizes(appSrc), display: sizes(display), device: sizes(formf),
+      countries: sizes(appCountries), legacy_domain_devices: legacyApp.size,
+      move_banner: { shown: move.shown.size, tapped: move.tap.size },
+    },
     featureRank,
     actions,
-    platforms: setCounts(platforms),
-    versions: setCounts(versions),
+    connect_via: connectVia,
+    platforms: sizes(platforms),
+    versions: sizes(versions),
+    updates,
     durations,
+    sessions: { count: mins.length, median_min: median },
     errors,
     funnel,
-    intro: { reached: introReach, skipped: introSkips.size, skip_pct: introDrop },
+    intro: {
+      started: intro.started.size, completed: intro.completed.size, skipped: intro.skipped.size,
+      tapped_begin: intro.tapBegin.size,
+      abandoned: Math.max(0, intro.started.size - intro.completed.size - intro.skipped.size),
+      skip_pct: intro.started.size ? Math.round((intro.skipped.size / intro.started.size) * 100) : 0,
+      skip_at: intro.skipAt,
+    },
     retention: { cohort, returned, rate_pct: cohort ? Math.round((returned / cohort) * 100) : 0 },
   });
 }

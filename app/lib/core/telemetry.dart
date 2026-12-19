@@ -6,6 +6,9 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'domain_move.dart';
+import 'platform_bits.dart';
+
 /// Anonymous, content-free usage analytics — the single choke-point every
 /// event flows through. See docs/ANALYTICS-PLAN.md.
 ///
@@ -16,7 +19,9 @@ import 'package:uuid/uuid.dart';
 ///  - a single consent flag gates everything; off = zero network calls;
 ///  - fully fire-and-forget: telemetry can never delay or break the app.
 class Telemetry {
-  static const _endpoint = 'https://web-logs.vercel.app/api/t';
+  static const _endpoint = 'https://hostpocket-stats.vercel.app/api/t';
+  static const _teamKey = 'tether.analytics.team.v1';
+  static bool _team = false;
   static const _aidKey = 'tether.analytics.aid.v1';
   static const _consentKey = 'tether.analytics.consent.v1';
   static const _noticeKey = 'tether.analytics.notice_shown.v1';
@@ -41,6 +46,13 @@ class Telemetry {
         _aid = const Uuid().v4();
         await p.setString(_aidKey, _aid!);
       }
+      // Team devices (ours + friends testing) are tagged so the dashboard can
+      // exclude them: web via ?team=1 (team=0 clears), native via the
+      // ~/.hostpocket-team marker file.
+      final q = DomainMove.launchTeam;
+      if (q == '1') await p.setString(_teamKey, '1');
+      if (q == '0') await p.remove(_teamKey);
+      _team = p.getString(_teamKey) == '1' || teamMarkerPresent();
       // Version change since last launch = an update was installed (Sparkle,
       // WinSparkle, APK, or a fresh PWA bundle). Queued; flushed below.
       final last = p.getString(_lastVersionKey);
@@ -92,6 +104,7 @@ class Telemetry {
     'app_open', 'host_online', 'session_start', 'session_end',
     'feature_open', 'feature_action', 'pairing_completed',
     'update_installed', 'error_surfaced', 'intro_completed', 'intro_skipped',
+    'intro_started', 'session_beat', 'connect_attempt', 'app_background',
   };
 
   static void track(String event, [Map<String, dynamic>? props]) {
@@ -115,17 +128,34 @@ class Telemetry {
   }
 
   // ---- convenience wrappers for the common events ----
-  static void appOpen() => track('app_open');
+  /// Launch context: where they came from (?src=), installed PWA vs tab,
+  /// phone/tablet/desktop, and whether they're still on the old address.
+  static void appOpen() => track('app_open', {
+        ...webContext(),
+        if (DomainMove.launchSrc != null) 'src': DomainMove.launchSrc!,
+        if (DomainMove.onLegacyDomain) 'legacy_domain': true,
+      });
+  static void appBackground() => track('app_background');
+  static void connectAttempt(String via) =>
+      track('connect_attempt', {'via': via});
   static void hostOnline(String os) => track('host_online', {'os': os});
   static void featureOpen(String feature) =>
       track('feature_open', {'feature': feature});
   static void featureAction(String feature, String action) =>
       track('feature_action', {'feature': feature, 'action': action});
-  static void sessionStart(String transport) =>
-      track('session_start', {'transport': transport});
-  static void sessionEnd(Duration d, {required bool clean}) =>
-      track('session_end',
-          {'duration_bucket': _bucket(d), 'clean_disconnect': clean});
+  static void sessionStart(String transport, String sid) =>
+      track('session_start', {'transport': transport, 'sid': sid});
+  /// Sent every minute while connected (and when the app is backgrounded):
+  /// how long a session lasted even when it never "ends" cleanly — closing
+  /// the tab or swiping the PWA away sends nothing else.
+  static void sessionBeat(String sid, Duration d) =>
+      track('session_beat', {'sid': sid, 'min': d.inMinutes});
+  static void sessionEnd(Duration d, {required bool clean, String? sid}) =>
+      track('session_end', {
+        'duration_bucket': _bucket(d),
+        'clean_disconnect': clean,
+        if (sid != null) 'sid': sid,
+      });
   static void pairingCompleted(String method) =>
       track('pairing_completed', {'method': method});
   static void updateInstalled(String from, String to) =>
@@ -151,8 +181,11 @@ class Telemetry {
                             : 'connect_failed';
     error(code);
   }
+  static void introStarted() => track('intro_started');
   static void introCompleted() => track('intro_completed');
-  static void introSkipped() => track('intro_skipped');
+  /// `scene` = how far they got before skipping (0-based).
+  static void introSkipped(int scene, int of) =>
+      track('intro_skipped', {'scene': scene, 'of': of});
 
   static String _bucket(Duration d) {
     final m = d.inMinutes;
@@ -164,12 +197,14 @@ class Telemetry {
   }
 
   static void _post(Map<String, dynamic> e) {
-    if (kIsWeb) {
-      // browser: fire-and-forget, don't await
-      unawaited(_send(e));
-    } else {
-      unawaited(_send(e));
-    }
+    // Events logged before init() finished were queued without an id/flag.
+    e['aid'] ??= _aid;
+    if (_team) e['props'] = {...?(e['props'] as Map<String, dynamic>?), 'team': true};
+    // Web: sendBeacon is delivered even if the tab is closing (a plain XHR
+    // is cancelled — that is why session_end never arrived). Falls back to a
+    // normal POST natively or if the browser refuses the beacon.
+    if (kIsWeb && sendBeacon(_endpoint, jsonEncode(e))) return;
+    unawaited(_send(e));
   }
 
   static Future<void> _send(Map<String, dynamic> e) async {

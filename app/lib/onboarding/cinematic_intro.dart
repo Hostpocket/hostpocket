@@ -94,6 +94,7 @@ class _CinematicIntroState extends State<CinematicIntro>
   @override
   void initState() {
     super.initState();
+    Telemetry.introStarted(); // shown — before any "tap to begin" gate
     if (_started) _begin();
   }
 
@@ -107,6 +108,7 @@ class _CinematicIntroState extends State<CinematicIntro>
   }
 
   void _tapToBegin() {
+    Telemetry.featureAction('intro', 'tap_begin');
     setState(() => _started = true);
     _begin();
   }
@@ -133,7 +135,7 @@ class _CinematicIntroState extends State<CinematicIntro>
 
   void _skip() {
     _advance?.cancel();
-    Telemetry.introSkipped();
+    Telemetry.introSkipped(_index, _scenes.length);
     unawaited(_music.stop().catchError((_) {}));
     widget.onDone();
   }

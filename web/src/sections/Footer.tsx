@@ -1,5 +1,5 @@
 const RELEASES = 'https://github.com/ggaryaman12/tether-releases'
-const WEB_APP = 'https://web-gold-three-59.vercel.app'
+const WEB_APP = 'https://hostpocket-app.vercel.app'
 
 export function Footer() {
   return (

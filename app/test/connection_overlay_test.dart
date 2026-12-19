@@ -48,6 +48,8 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('Reconnected'), findsNothing);
+    // End the session like the app does (stops the telemetry heartbeat).
+    e.debugSetPhase(RemotePhase.offline);
   });
 
   testWidgets('dock pages: 4x2 per page in landscape, swipes to page 2',

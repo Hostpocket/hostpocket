@@ -5,7 +5,7 @@ import { useState } from 'react'
  * prebuilt app from GitHub Releases, installs it, launches it — and the app
  * self-updates after that. Served from the landing page's own /install.sh.
  */
-const LANDING = 'https://tether-topaz-ten.vercel.app'
+const LANDING = 'https://hostpocket.vercel.app'
 
 interface Cmd {
   os: string
@@ -44,6 +44,7 @@ export function InstallCommand() {
               type="button"
               className="install-cmd__copy mono"
               onClick={() => copy(c.cmd)}
+              data-track={`copy_install:${c.os.startsWith('Windows') ? 'windows' : 'mac_linux'}`}
               aria-label={`Copy the ${c.os} install command`}
             >
               {copied === c.cmd ? 'COPIED' : 'COPY'}

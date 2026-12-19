@@ -1,7 +1,7 @@
 import { useReveal } from '../lib/useReveal'
 import { Eyebrow } from '../components/ui'
 
-const WEB_APP = 'https://web-gold-three-59.vercel.app'
+const WEB_APP = 'https://hostpocket-app.vercel.app'
 
 interface Guide {
   os: string

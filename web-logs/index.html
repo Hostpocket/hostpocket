@@ -114,53 +114,78 @@ function show(which){
 }
 
 function card(title,inner,wide){return `<div class="card${wide?' wide':''}"><h3>${title}</h3>${inner}</div>`}
+// Values come from public ingest — always escape before innerHTML.
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function rows(obj){
-  const es=Object.entries(obj).sort((a,b)=>b[1]-a[1]);
+  const es=Object.entries(obj||{}).sort((a,b)=>b[1]-a[1]);
   if(!es.length)return '<div class="sub">no data yet</div>';
-  return es.map(([k,v])=>`<div class="row"><span>${k}</span><b>${v}</b></div>`).join('');
+  return es.map(([k,v])=>`<div class="row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
 }
+function funnelBars(steps,green){
+  const top=steps[0]?.users||1;
+  return steps.map((s,i)=>{
+    const prev=i?steps[i-1].users:s.users;
+    const lost=i&&prev>0&&s.users<prev?Math.round((1-s.users/prev)*100):0;
+    const w=Math.round(s.users/top*100);
+    return `<div class="fstep"><div class="flabel">${esc(s.label)}${lost?`<span class="drop">▼ ${lost}% lost</span>`:''}</div>
+      <div class="ftrack"><div class="ffill${green?' green':''}" style="width:${Math.max(w,3)}%"></div><span class="fnum">${esc(s.users)}</span></div></div>`;
+  }).join('');
+}
+let TEAM=false;
+function toggleTeam(){TEAM=!TEAM;loadStats();}
 function loadStats(){
-  fetch('/api/stats?days=14&pass='+encodeURIComponent(PASS)).then(r=>r.json()).then(d=>{
-    if(!d.ok){document.getElementById('cards').innerHTML=card('NOT CONFIGURED','<div class="sub">set SUPABASE_URL / SUPABASE_SERVICE_KEY / DASH_PASS env vars and redeploy</div>');return;}
+  fetch('/api/stats?days=14'+(TEAM?'&team=1':'')+'&pass='+encodeURIComponent(PASS)).then(r=>r.json()).then(d=>{
+    if(!d.ok){document.getElementById('cards').innerHTML=card('NOT AVAILABLE','<div class="sub">'+esc(d.reason||'set SUPABASE_URL / SUPABASE_SERVICE_KEY / DASH_PASS')+' — if "database", the Supabase project is probably paused: restore it.</div>');return;}
     const days=[...Array(14)].map((_,i)=>new Date(Date.now()-(13-i)*864e5).toISOString().slice(0,10));
-    const dau=days.map(day=>d.dau[day]??0);
-    const max=Math.max(...dau,1);
-    const barsHtml='<div class="bars">'+dau.map((v,i)=>`<div class="bar" style="height:${Math.round(v/max*100)}%">${i%3==0?`<span>${days[i].slice(5)}</span>`:''}</div>`).join('')+'</div>';
-
-    // ---- funnel with drop-off ----
-    const ftop=d.funnel[0]?.users||1;
-    const funnelHtml=d.funnel.map((s,i)=>{
-      const w=Math.round(s.users/ftop*100);
-      const drop=i>0&&s.dropoff_from_prev>0?`<span class="drop">▼ ${s.dropoff_from_prev}% lost</span>`:'';
-      return `<div class="fstep">
-        <div class="flabel">${s.label}${drop}</div>
-        <div class="ftrack"><div class="ffill" style="width:${Math.max(w,3)}%"></div><span class="fnum">${s.users}</span></div>
-      </div>`;
-    }).join('');
-
-    // ---- feature ranking (reach) ----
+    const bars=(m)=>{const v=days.map(day=>m[day]??0),mx=Math.max(...v,1);
+      return '<div class="bars">'+v.map((x,i)=>`<div class="bar" style="height:${Math.round(x/mx*100)}%">${i%3==0?`<span>${days[i].slice(5)}</span>`:''}</div>`).join('')+'</div>';};
+    const dauToday=d.dau[days[13]]??0;
     const fmax=d.featureRank[0]?.users||1;
     const featHtml=d.featureRank.length?d.featureRank.map(f=>{
       const w=Math.round(f.users/fmax*100);
-      return `<div class="fstep"><div class="flabel">${f.feature} <span class="sub2">${f.hits} opens</span></div>
+      return `<div class="fstep"><div class="flabel">${esc(f.feature)} <span class="sub2">${f.hits} opens</span></div>
         <div class="ftrack"><div class="ffill green" style="width:${Math.max(w,3)}%"></div><span class="fnum">${f.users} devices</span></div></div>`;
     }).join(''):'<div class="sub">no data yet</div>';
-
-    const ret=d.retention, intro=d.intro;
+    const L=d.landing, I=d.install, ret=d.retention, intro=d.intro, A=d.acquisition, T=d.tracked;
+    const installSteps=[{label:'Ran install command',users:I.started},{label:'Downloaded',users:I.downloaded},{label:'Installed + launched',users:I.succeeded}];
+    const introSteps=[{label:'Saw intro',users:intro.started},{label:'Finished it',users:intro.completed}];
+    const teamNote=`<div class="sub2" style="cursor:pointer;text-decoration:underline" onclick="toggleTeam()">${d.team.included?'including team devices — tap to exclude':`${d.team.excluded} team devices excluded — tap to include`}</div>`;
     document.getElementById('cards').innerHTML=
-      (d.downloads ? card('DOWNLOADS · LIKELY PEOPLE',`<div class="big">${d.downloads.human}</div><div class="sub2">${d.downloads.total} raw (bots fetch each file once) · </div><div class="sub2">${Object.entries(d.downloads.byAsset).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+v).join(' · ')}</div>`) : '')+
-      (d.tracked ? card('REAL DOWNLOADS · TRACKED',`<div class="big">${d.tracked.unique_people}</div><div class="sub2">people · ${d.tracked.total} downloads · ${d.tracked.bots_filtered} bots filtered</div><div class="sub2">${Object.entries(d.tracked.files).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+v).join(' · ')||'no tracked downloads yet'}</div>`) : '')+
-      card('ACTIVE · TODAY',`<div class="big">${dau[dau.length-1]}</div><div class="sub2">${d.unique_devices} unique · 14d</div>`)+
+      card('REAL PEOPLE · 14 DAYS',`<div class="big">${L.visitors}</div><div class="sub2">landing visitors · ${T.unique_people} downloaders · ${d.unique_devices} app devices</div>${teamNote}`)+
+      card('ACTIVE TODAY',`<div class="big">${dauToday}</div><div class="sub2">app devices · ${d.sessions.count} sessions, median ${d.sessions.median_min} min</div>`)+
       card('RETURN RATE',`<div class="big">${ret.rate_pct}%</div><div class="sub2">${ret.returned}/${ret.cohort} came back after day 1</div>`)+
-      card('INTRO SKIP',`<div class="big">${intro.skip_pct}%</div><div class="sub2">${intro.skipped}/${intro.reached} skipped onboarding</div>`)+
-      card('DAILY ACTIVE · 14 DAYS',barsHtml)+
-      card('ACTIVATION FUNNEL — where we lose people',funnelHtml,true)+
+      card('INSTALL SUCCESS',`<div class="big">${I.success_pct}%</div><div class="sub2">${I.succeeded}/${I.started} terminal installs finished · ${I.failed} failed</div>`)+
+      card('ACTIVATION FUNNEL — app devices',funnelBars(d.funnel),true)+
+      card('LANDING FUNNEL — hostpocket.vercel.app',funnelBars(L.funnel,true),true)+
+      card('WHERE VISITORS COME FROM',rows(L.by_source))+
+      card('LANDING · DEVICE',rows({...Object.fromEntries(Object.entries(L.by_os).map(([k,v])=>[k,v])),...Object.fromEntries(Object.entries(L.by_device).map(([k,v])=>['('+k+')',v]))}))+
+      card('LANDING · CLICKS (people)',rows(L.cta_people))+
+      card('LANDING · SECTIONS REACHED',rows(L.sections))+
+      card('LANDING VISITORS · 14 DAYS',bars(L.by_day))+
+      card('LANDING · COUNTRY',rows(L.countries))+
+      card('TERMINAL INSTALL FUNNEL',funnelBars(installSteps),true)+
+      card('INSTALLS BY OS (started)',rows(I.by_os))+
+      card('INSTALL FAILURES (where)',rows(I.fail_at))+
+      card('REAL DOWNLOADS · TRACKED',`<div class="big">${T.unique_people}</div><div class="sub2">people · ${T.total} downloads · ${T.bots_filtered} bots filtered</div>`+rows(T.files))+
+      card('DOWNLOADS · ENTRY POINT',rows(T.sources))+
+      card('DOWNLOADS · ORIGINAL SOURCE',rows(T.via))+
+      card('DOWNLOADS · DEVICE',rows(T.os))+
+      card('DOWNLOADS · COUNTRY',rows(T.countries))+
+      card('LINK CLICKS (bio / posts)',rows(Object.fromEntries([...Object.entries(T.clickSources).map(([k,v])=>['from '+k,v]),...Object.entries(T.clicks).map(([k,v])=>['→ '+k,v])])))+
+      (d.downloads?card('GITHUB ASSET COUNTS (raw)',`<div class="big">${d.downloads.human}</div><div class="sub2">${d.downloads.total} raw · includes bots + auto-updates</div>`+rows(d.downloads.byAsset)):'')+
+      card('APP · OPENED FROM',rows(A.app_source))+
+      card('APP · INSTALLED VS TAB',rows({...A.display,...Object.fromEntries(Object.entries(A.device).map(([k,v])=>['('+k+')',v]))}))+
+      card('APP · COUNTRY',rows(A.countries))+
+      card('OLD ADDRESS → MOVE',`<div class="sub2">${A.legacy_domain_devices} devices still on old PWA address</div>`+rows({'banner shown':A.move_banner.shown,'tapped MOVE':A.move_banner.tapped}))+
+      card('INTRO',funnelBars(introSteps)+`<div class="sub2">${intro.skipped} skipped · ${intro.abandoned} closed mid-way · ${intro.tapped_begin} tapped begin (web)</div>`+rows(intro.skip_at))+
+      card('DAILY ACTIVE APP DEVICES',bars(d.dau))+
       card('MOST-USED FEATURES (by devices)',featHtml,true)+
       card('DEEPEST ACTIONS',rows(d.actions))+
       card('SESSION LENGTHS',rows(d.durations))+
-      (d.tracked ? card('DOWNLOADS BY SOURCE',rows(d.tracked.sources))+card('DOWNLOADS BY COUNTRY',rows(d.tracked.countries))+card('DOWNLOADS BY DEVICE',rows(d.tracked.os))+card('LINK CLICKS (bio / posts)',rows(Object.fromEntries([...Object.entries(d.tracked.clickSources).map(([k,v])=>['from '+k,v]),...Object.entries(d.tracked.clicks).map(([k,v])=>['→ '+k,v])]))) : '')+
+      card('CONNECT VIA',rows(d.connect_via))+
       card('PLATFORMS',rows(d.platforms))+
       card('VERSIONS',rows(d.versions))+
+      card('UPDATES INSTALLED',rows(d.updates))+
       card('ERRORS',rows(d.errors));
   }).catch(()=>{});
 }
