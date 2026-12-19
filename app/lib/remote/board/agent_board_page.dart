@@ -320,7 +320,6 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(width: 4, color: accent),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -461,7 +460,6 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(width: 4, color: blue),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(16),

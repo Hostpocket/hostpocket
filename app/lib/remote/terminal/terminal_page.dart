@@ -402,6 +402,8 @@ class _TerminalPageState extends State<TerminalPage> {
             Expanded(
               child: TerminalView(
                 terminal,
+                theme: _theme,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                 focusNode: _termFocus,
                 autofocus: true,
                 // Soft keyboards don't send a delete key event when the hidden
@@ -484,6 +486,33 @@ class _TerminalPageState extends State<TerminalPage> {
     final f = _file?.file;
     if (f != null) _startFile(f);
   }
+
+  /// The app's own ground, and every colour readable on it (≥ 4.5:1).
+  static const _theme = TerminalTheme(
+    cursor: T.signal,
+    selection: Color(0x5562E88B),
+    foreground: Color(0xFFE4E2DE),
+    background: T.bg,
+    black: Color(0xFF000000),
+    red: Color(0xFFF0716F),
+    green: Color(0xFF4FD47C),
+    yellow: T.amber,
+    blue: Color(0xFF6AA6F8),
+    magenta: Color(0xFFD58BE0),
+    cyan: Color(0xFF4CC9DC),
+    white: Color(0xFFE4E2DE),
+    brightBlack: Color(0xFF8E8E98),
+    brightRed: Color(0xFFFF8F8C),
+    brightGreen: T.signal,
+    brightYellow: Color(0xFFF6DC85),
+    brightBlue: Color(0xFF93C0FF),
+    brightMagenta: Color(0xFFE8AEF0),
+    brightCyan: Color(0xFF82E2F0),
+    brightWhite: Color(0xFFFFFFFF),
+    searchHitBackground: T.amber,
+    searchHitBackgroundCurrent: T.signal,
+    searchHitForeground: T.bg,
+  );
 
   bool _keyboardOpen = true;
 

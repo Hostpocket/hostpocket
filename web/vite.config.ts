@@ -11,6 +11,8 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         // Hidden explainer at /learn (served by Vercel cleanUrls).
         learn: resolve(__dirname, 'learn.html'),
+        compare: resolve(__dirname, 'compare.html'),
+        changelog: resolve(__dirname, 'changelog.html'),
       },
     },
   },

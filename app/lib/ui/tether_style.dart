@@ -13,8 +13,8 @@ abstract final class T {
   static const surfaceRaised = Color(0xFF17171D);
   static const line = Color(0x14FFFFFF); // hairline borders
   static const ink = Color(0xFFF4F2EE); // off-white type
-  static const inkDim = Color(0xFF8E8E96);
-  static const inkFaint = Color(0xFF54545C);
+  static const inkDim = Color(0xFFA6A6AF); // 8:1 on bg
+  static const inkFaint = Color(0xFF81818B); // 5:1: the faintest text gets
   static const signal = Color(0xFF62E88B); // live / connected / go
   static const amber = Color(0xFFE8C662); // waiting
   static const danger = Color(0xFFE86262); // sharing / destructive

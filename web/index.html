@@ -5,33 +5,103 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#070709" />
-    <meta
-      name="description"
-      content="Hostpocket — control any computer from anywhere. Live screen, touch control, terminal and SSH, in your pocket or any browser. Free, peer-to-peer, end-to-end encrypted. An AnyDesk, TeamViewer and Termius alternative for Mac, Windows, Linux, Android and web."
-    />
-    <title>Hostpocket — Control Any Computer From Anywhere (Free, Private)</title>
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="Hostpocket — Control Any Computer From Anywhere" />
-    <meta property="og:description" content="Live screen, touch control, terminal and SSH — in your pocket or any browser. Free, peer-to-peer, end-to-end encrypted. AnyDesk / TeamViewer / Termius alternative." />
+    <title>Hostpocket: your computer, on your phone</title>
+    <meta name="description" content="Touch your computer’s screen, open apps, run a terminal and answer your coding agents from your phone. Free, open source, encrypted, no account. For Mac and Windows." />
+    <link rel="canonical" href="https://hostpocket.vercel.app/" />
+    <meta property="og:title" content="Hostpocket: your computer, on your phone" />
+    <meta property="og:description" content="Touch your computer’s screen, open apps, run a terminal and answer your coding agents from your phone. Free, open source, encrypted, no account. For Mac and Windows." />
     <meta property="og:url" content="https://hostpocket.vercel.app/" />
     <meta property="og:image" content="https://hostpocket.vercel.app/og.jpg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Hostpocket hosts on macOS, Windows and Linux, controlled from iPhone, iPad, Android or any browser" />
-    <meta property="og:site_name" content="Hostpocket" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://hostpocket.vercel.app/og.jpg" />
-    <meta name="twitter:title" content="Hostpocket — Control Any Computer From Anywhere" />
-    <meta name="twitter:description" content="Remote desktop + SSH, free and private. Mac, Windows, Linux, Android, web." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+    <script type="module" src="/src/pages/page.ts"></script>
   </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+  <body class="home">
+    <a class="skip" href="#main">Skip to content</a>
+    <main id="main">
+
+<div class="hero" id="top">
+  <header><a class="name" href="/">Hostpocket</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source</a></header>
+  <div class="hero-in">
+    <div>
+      <h1>Your computer, on your phone.</h1>
+      <p class="lead">Touch its screen, open its apps, run a terminal, and answer your coding agents from wherever you are. Free, open source, no account.</p>
+      <p class="acts"><a class="go" id="primary" href="#download">Set it up</a><a class="plain" href="#watch">Watch the film</a></p>
+    </div>
+    <figure class="phone">
+      <video id="demo" src="/media/app-answer.mp4" poster="/media/app-answer.webp" width="590" height="1230" autoplay muted loop playsinline aria-label="The Hostpocket app: a coding agent asks for permission, a tap on Answer opens it, a tap on Approve and it carries on."></video>
+      <button type="button" id="pause" aria-pressed="false">Pause</button>
+    </figure>
+  </div>
+</div>
+
+<section id="watch">
+  <h2>A morning with it</h2>
+  <video class="film" src="/media/hostpocket-story.mp4" poster="/media/film-poster.webp" width="1280" height="720" controls playsinline preload="none" aria-label="Film: starting work on a laptop, then finishing it from a phone on the way to the office. 87 seconds, with sound."></video>
+  <p class="src">87 seconds, with sound. Music: “Dreams Become Real” and “Inspired” by Kevin MacLeod (incompetech.com), CC BY 4.0.</p>
+</section>
+
+<section id="agents" class="split">
+  <div>
+    <h2>Show your agent the bug</h2>
+    <p>Take a photo or pick a screenshot. It lands on the computer and its path is typed at the prompt, so Claude Code or Codex can look at it.</p>
+    <p>The terminal has the keys a phone keyboard leaves out: Esc, arrows, Tab, Ctrl. When an agent needs a yes, your phone tells you.</p>
+    <p>Your own scripts can do that too:</p>
+    <p><code class="line">hostpocket notify "build done"</code></p>
+  </div>
+  <figure class="phone small"><img src="/media/app-terminal.webp" width="590" height="1230" loading="lazy" alt="The terminal on a phone: an agent has read a photo, found the bug and asks whether to apply a one-line fix. Keys for Esc, arrows and Ctrl sit below." /></figure>
+</section>
+
+<section id="apps" class="wide">
+  <figure><img src="/media/app-dock.webp" width="1500" height="702" loading="lazy" alt="The dock on a phone held sideways, with large icons for the apps on the Mac." /></figure>
+  <div class="cols">
+    <h2>Every app, one tap</h2>
+    <p>Stand the phone beside the keyboard and it’s a dock: tap an app and it comes to the front on the computer. Away from the desk, the live screen takes your touch directly. Tap, drag, pinch, scroll.</p>
+  </div>
+</section>
+
+<section id="care" class="split flip">
+  <div class="pair">
+    <figure class="phone small"><img src="/media/app-relief.webp" width="590" height="1189" loading="lazy" alt="Relief on a phone: 44 percent of memory available, buttons to free memory and clean caches, and the biggest memory users." /></figure>
+    <figure class="phone small"><img src="/media/app-control.webp" width="590" height="1189" loading="lazy" alt="Controls on a phone: Wi-Fi, lock, screenshot, keep awake, volume, playback and brightness." /></figure>
+  </div>
+  <div>
+    <h2>Look after it from afar</h2>
+    <p>Free up memory when the Mac slows down. Lock it, change the volume, or keep it awake with the lid closed so work carries on.</p>
+    <p>Choose what you want to hear about: CPU, memory, battery or heat. The checks use readings the computer already sends, so they add no load.</p>
+  </div>
+</section>
+
+<section id="privacy">
+  <h2>Nobody in the middle</h2>
+  <ul class="rows">
+  <li><div><h3>Straight between your devices</h3></div><div><p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two and then has nothing to see.</p></div></li>
+  <li><div><h3>You approve every device</h3></div><div><p>A new phone needs your password and a yes on the computer. The password is checked between the two devices and is never sent to a server.</p></div></li>
+  <li><div><h3>You can check</h3></div><div><p>All of it is <a href="https://github.com/ggaryaman12/tether">open source</a>, and you can run the server yourself. We count anonymous use, such as which features get opened. You can turn that off.</p></div></li>
+</ul>
+</section>
+
+<section id="download">
+  <h2>Two minutes to set up</h2>
+  <ol class="steps">
+    <li><h3>On the computer, paste this into a terminal</h3>
+      <div class="cmd"><span>Mac</span><code tabindex="0">curl -fsSL https://hostpocket.vercel.app/install.sh | bash</code><button type="button" data-copy data-track="copy_install:mac_linux">Copy</button></div>
+      <div class="cmd"><span>Windows</span><code tabindex="0">irm https://hostpocket.vercel.app/install.ps1 | iex</code><button type="button" data-copy data-track="copy_install:windows">Copy</button></div>
+      <p class="src">Or download it: <a href="https://hostpocket-stats.vercel.app/dl/macos.dmg?src=landing">Mac</a>, <a href="https://hostpocket-stats.vercel.app/dl/windows-setup.exe?src=landing">Windows (beta)</a>. <a href="https://hostpocket-stats.vercel.app/dl/android.apk?src=landing">Android app</a>, if you don’t want the web app.</p></li>
+    <li><h3>Choose a password</h3><p>On a Mac, also allow Screen Recording and Accessibility when it asks. That is what lets your phone see the screen and move the pointer.</p></li>
+    <li><h3>Point your phone’s camera at the code on the computer</h3><p>It opens the app in your browser. Add it to the Home Screen and it behaves like any other app.</p></li>
+  </ol>
+  <div class="more">
+  <details><summary>Downloaded the Mac app and macOS won’t open it?</summary><ol><li>Move tether.app to Applications.</li><li>Open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway. macOS asks because the app isn’t notarised by Apple yet. It only asks once.</li></ol></details>
+  <details><summary>Windows says it protected your PC?</summary><ol><li>Choose More info, then Run anyway. The app isn’t signed with a paid Windows certificate yet.</li><li>If the firewall asks, choose Allow. Hostpocket talks to your phone directly.</li></ol></details>
+  <details><summary>Installing the Android app</summary><ol><li>Open the downloaded file and allow installs from your browser when Android asks.</li><li>Scan the code on the computer from inside the app.</li></ol></details>
+  </div>
+  <p>Linux computers, sound and strict office networks are <a href="/compare#limits">not covered yet</a>.</p>
+</section>
+
+    </main>
+    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
   </body>
 </html>

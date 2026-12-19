@@ -710,7 +710,9 @@ class _ConnectPageState extends State<ConnectPage> {
                       const SizedBox(width: 10),
                       const Expanded(
                         child: Text(
-                          'Remember on this phone — one-tap reconnect (stored in the secure enclave)',
+                          kIsWeb
+                              ? 'Remember the password in this browser'
+                              : "Remember the password in this device's secure storage",
                           style: TextStyle(color: T.inkDim, fontSize: 12.5),
                         ),
                       ),
