@@ -22,9 +22,8 @@ class PairPayload {
           (uri.scheme == 'https' || uri.scheme == 'http') &&
           uri.queryParameters.containsKey('pair')) {
         final id = _id(uri.queryParameters['pair']);
-        return id == null
-            ? null
-            : PairPayload(hostId: id, signalingUrl: uri.queryParameters['s']);
+        // A web link never sets the relay (only tether:// in-app QRs may).
+        return id == null ? null : PairPayload(hostId: id);
       }
       if (uri != null && uri.scheme == 'tether' && uri.host == 'pair') {
         final id = _id(uri.queryParameters['id']);

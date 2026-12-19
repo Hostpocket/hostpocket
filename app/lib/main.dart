@@ -144,6 +144,12 @@ class _RootState extends State<_Root> {
       _hostEngine = await host.startHostIfSupported(signaling);
     }
     if (mounted) setState(() => _showOnboarding = !done);
+    // Arrivals that skip onboarding (e.g. a QR pairing link) must still get
+    // the one-time analytics notice (review #5). No-op once shown.
+    if (done) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _maybeShowPrivacyNotice());
+    }
   }
 
   void _finishOnboarding() {

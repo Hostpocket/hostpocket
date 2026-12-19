@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:tether/remote/remote_engine.dart';
 import 'package:tether/remote/viewer/fit_size.dart';
 import 'package:tether/remote/viewer/screen_viewer.dart';
@@ -19,6 +20,31 @@ class _VideoEngine extends RemoteEngine {
 }
 
 void main() {
+  testWidgets('keyboard-shrunk viewport keeps video in the input-mapping box',
+      (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    t.view.physicalSize = const Size(393, 852);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final e = _VideoEngine();
+    await t.pumpWidget(
+        MaterialApp(theme: T.theme(), home: ScreenViewer(engine: e)));
+    await t.pump(const Duration(milliseconds: 400));
+    final video = find.byType(RTCVideoView);
+    expect(video, findsOneWidget);
+    expect(t.getSize(video), const Size(393, 852));
+    // Web keyboard: the whole window shrinks in height.
+    t.view.physicalSize = const Size(393, 520);
+    await t.pump();
+    await t.pump();
+    expect(t.getSize(video), const Size(393, 852),
+        reason: 'video must not re-fit into the keyboard-shrunk viewport');
+    await t.pumpWidget(const SizedBox());
+    await e.disconnect();
+    await t.pump(const Duration(seconds: 10));
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   for (final (platform, size) in [
     (TargetPlatform.android, const Size(360, 800)),
     (TargetPlatform.iOS, const Size(393, 852)),

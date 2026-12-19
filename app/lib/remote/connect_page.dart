@@ -419,6 +419,20 @@ class _ConnectPageState extends State<ConnectPage> {
             _error = engine.failureReason;
           });
           Telemetry.errorFromReason(engine.failureReason);
+        case RemotePhase.offline:
+          // Transport failures (computer asleep, blocked network) end in
+          // `offline`, not `failed`. Before the first connection the global
+          // reconnect overlay stays hidden, so this page must recover itself
+          // or the Connect button spins forever.
+          if (engine.everConnected) break;
+          navigated = true; // stop listening to this dead attempt
+          setState(() {
+            _busy = false;
+            _error = engine.offlineReason ??
+                "Couldn't reach the computer. Is it awake and online?";
+          });
+          Telemetry.error('host_offline');
+          unawaited(engine.disconnect());
         case RemotePhase.pendingApproval:
           setState(() {}); // show the "check your computer" hint
         default:
@@ -426,7 +440,19 @@ class _ConnectPageState extends State<ConnectPage> {
       }
     });
 
-    await engine.connect(_password.text);
+    try {
+      await engine.connect(_password.text);
+    } catch (e) {
+      // A setup exception must never leave the button busy.
+      if (mounted && !navigated) {
+        navigated = true;
+        setState(() {
+          _busy = false;
+          _error = 'Connection failed. Check both devices are online.';
+        });
+      }
+      unawaited(engine.disconnect());
+    }
   }
 
   Widget _miniAction(IconData icon, String label, VoidCallback onTap) =>

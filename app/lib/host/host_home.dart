@@ -103,16 +103,22 @@ class _HostHomePageState extends State<HostHomePage> {
   /// Pairing QR: device ID + signaling server. The master password is NOT in
   /// the QR — anyone who can photograph the screen shouldn't get the secret.
   void _showPairQr() {
-    // A plain https link: the phone's own camera opens it straight into the
-    // web app with this computer's ID filled in (no app needed first). The
-    // in-app scanner understands it too (and still the old tether:// form).
-    final payload = Uri.parse(DomainMove.appUrl).replace(queryParameters: {
-      'src': 'qr',
-      'pair': engine.identity.deviceId,
-      // Only a custom server goes in the QR; the built-in one is implied.
-      if (engine.signalingUrl.toString() != kDefaultSignalingUrl)
-        's': engine.signalingUrl.toString(),
-    }).toString();
+    // Default relay: a plain https link — the phone's own camera opens it
+    // straight into the web app with this computer's ID filled in.
+    // Custom (self-hosted) relay: the tether:// form, which only the in-app
+    // scanner reads and which carries the relay. A web link never changes the
+    // relay a phone uses (review #3/#14), so it must not advertise one.
+    final custom = engine.signalingUrl.toString() != kDefaultSignalingUrl;
+    final payload = custom
+        ? Uri(scheme: 'tether', host: 'pair', queryParameters: {
+            'v': '1',
+            'id': engine.identity.deviceId,
+            's': engine.signalingUrl.toString(),
+          }).toString()
+        : Uri.parse(DomainMove.appUrl).replace(queryParameters: {
+            'src': 'qr',
+            'pair': engine.identity.deviceId,
+          }).toString();
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(

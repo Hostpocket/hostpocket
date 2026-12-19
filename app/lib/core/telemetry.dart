@@ -64,11 +64,14 @@ class Telemetry {
       _aid ??= const Uuid().v4();
     }
     _ready = true;
-    // flush anything logged during startup
+    // flush anything logged during startup — unless the user has opted out
+    // (consent is only known now; events were queued before it loaded).
     final pending = List.of(_queue);
     _queue.clear();
-    for (final e in pending) {
-      _post(e);
+    if (_consent && !_disabled) {
+      for (final e in pending) {
+        _post(e);
+      }
     }
   }
 

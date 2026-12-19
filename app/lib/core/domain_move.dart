@@ -30,13 +30,15 @@ class DomainMove {
   static bool get onLegacyDomain =>
       kIsWeb && legacyHosts.contains(currentHost());
 
+  // NOT 'tether.signaling_url': a link must never be able to switch the relay
+  // a device talks to (review #3). Custom-relay users re-enter it once.
   static const _keys = [
     'tether.recent_hosts',
     'tether.last_host',
-    'tether.signaling_url',
     'tether.analytics.aid.v1', // same device keeps one anonymous id
     'tether.analytics.team.v1',
   ];
+  static const _consentKey = 'tether.analytics.consent.v1';
 
   /// Call once at startup, BEFORE Telemetry.init and before any page reads
   /// prefs. Imports a `#import=` payload and captures `?src=`.
@@ -77,36 +79,67 @@ class DomainMove {
             .timeout(const Duration(seconds: 3));
         for (final k in _keys) {
           final v = data[k];
-          if (v is! String || v.isEmpty) continue;
+          if (v is! String || v.isEmpty || v.length > 4000) continue;
           if (k == 'tether.recent_hosts') {
-            p.setString(k, _mergeRecents(p.getString(k), v));
+            final merged = _mergeRecents(p.getString(k), v);
+            if (merged != null) p.setString(k, merged);
+          } else if (k == 'tether.last_host') {
+            if (RegExp(r'^[A-Z0-9-]{4,24}$').hasMatch(v)) p.setString(k, v);
+          } else if (k == 'tether.analytics.aid.v1') {
+            if (RegExp(r'^[0-9a-f-]{36}$').hasMatch(v)) p.setString(k, v);
           } else {
             p.setString(k, v);
           }
         }
+        // Someone who turned analytics OFF stays off after moving (review #5).
+        if (data[_consentKey] == 'false') p.setBool(_consentKey, false);
         // They've been through onboarding on the old address already.
         p.setBool('tether.onboarded.v2', true);
+        // They saw the analytics notice on the old address.
         p.setBool('tether.analytics.notice_shown.v1', true);
       } catch (_) {/* bad payload: start fresh, never crash */}
     }
     if (consumed) clearUrlFragmentAndQuery();
   }
 
-  static String _mergeRecents(String? mine, String theirs) {
-    try {
-      final a = mine == null ? <dynamic>[] : jsonDecode(mine) as List;
-      final b = jsonDecode(theirs) as List;
-      final seen = <String>{};
-      final out = <dynamic>[];
-      for (final e in [...b, ...a]) {
-        final id = (e as Map)['id']?.toString();
-        if (id == null || !seen.add(id)) continue;
-        out.add(e);
+  @visibleForTesting
+  static String? debugMergeRecents(String? mine, String theirs) =>
+      _mergeRecents(mine, theirs);
+
+  /// Merge imported saved computers into ours. Malformed input never
+  /// overwrites healthy local data (review #3): invalid entries are dropped and
+  /// a wholly invalid import returns null (= keep what we have).
+  static String? _mergeRecents(String? mine, String theirs) {
+    List<Map<String, dynamic>> clean(String? raw) {
+      if (raw == null) return [];
+      try {
+        final l = jsonDecode(raw);
+        if (l is! List) return [];
+        return [
+          for (final e in l)
+            if (e is Map &&
+                e['id'] is String &&
+                RegExp(r'^[A-Z0-9-]{4,24}$').hasMatch(e['id'] as String))
+              {
+                'id': e['id'],
+                if (e['name'] is String)
+                  'name': (e['name'] as String).length > 80
+                      ? (e['name'] as String).substring(0, 80)
+                      : e['name'],
+              },
+        ];
+      } catch (_) {
+        return [];
       }
-      return jsonEncode(out.take(8).toList());
-    } catch (_) {
-      return theirs;
     }
+    final b = clean(theirs);
+    if (b.isEmpty) return null;
+    final seen = <String>{};
+    final out = <Map<String, dynamic>>[];
+    for (final e in [...b, ...clean(mine)]) {
+      if (seen.add(e['id'] as String)) out.add(e);
+    }
+    return jsonEncode(out.take(8).toList());
   }
 
   /// The new address with this browser's saved computers attached.
@@ -115,7 +148,7 @@ class DomainMove {
     try {
       final p = await SharedPreferences.getInstance()
           .timeout(const Duration(seconds: 3));
-      for (final k in _keys) {
+      for (final k in [..._keys, _consentKey]) {
         final v = p.get(k);
         if (v is String && v.isNotEmpty) data[k] = v;
         if (v is bool) data[k] = v.toString();

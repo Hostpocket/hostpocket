@@ -27,9 +27,9 @@ void main() {
     }
   });
 
-  test('custom relay is decoded exactly once', () {
-    final uri = Uri.https('example.invalid', '/', {
-      'pair': 'THR-1234',
+  test('custom relay (tether:// QR) is decoded exactly once', () {
+    final uri = Uri(scheme: 'tether', host: 'pair', queryParameters: {
+      'id': 'THR-1234',
       's': 'wss://relay.invalid/ws?tenant=one%20two',
     });
     expect(PairPayload.parse('$uri')?.signalingUrl,

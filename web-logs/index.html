@@ -182,7 +182,7 @@ function loadStats(){
       card('APP · INSTALLED VS TAB',rows({...A.display,...Object.fromEntries(Object.entries(A.device).map(([k,v])=>['('+k+')',v]))}))+
       card('APP · COUNTRY',rows(A.countries))+
       card('OLD ADDRESS → MOVE',`<div class="sub2">${A.legacy_domain_devices} devices still on old PWA address</div>`+rows({'banner shown':A.move_banner.shown,'tapped MOVE':A.move_banner.tapped}))+
-      card('INTRO',funnelBars(introSteps)+`<div class="sub2">${intro.skipped} skipped · ${intro.abandoned} closed mid-way · ${intro.tapped_begin} tapped begin (web)</div>`+rows(intro.skip_at))+
+      card('INTRO',funnelBars(introSteps)+`<div class="sub2">${intro.skipped} skipped · ${intro.abandoned} closed mid-way · ${intro.tapped_begin} tapped begin (web)</div>`+rows(intro.skip_at)+(intro.by_variant&&Object.keys(intro.by_variant).length?'<div class="sub2" style="margin-top:8px">A/B — short (4 scenes) vs full (9)</div>'+rows(Object.fromEntries(Object.entries(intro.by_variant).map(([k,v])=>[k+' · finished '+v.finish_pct+'% ('+v.completed+'/'+v.started+')',v.started]))):''))+
       card('DAILY ACTIVE APP DEVICES',bars(d.dau))+
       card('MOST-USED FEATURES (by devices)',featHtml,true)+
       card('DEEPEST ACTIONS',rows(d.actions))+
@@ -217,10 +217,13 @@ function watch(){
 function add(tag,msg,ts){
   const view=document.getElementById('logview');
   const cls=['status','screen','rtc'].includes(tag)?tag:'other';
-  const t=(ts||new Date().toISOString()).slice(11,23);
+  const t=String(ts||new Date().toISOString()).slice(11,23);
   const div=document.createElement('div');
   div.className='lg';
-  div.innerHTML=`<span class="t">${t}</span><span class="tag ${cls}">${tag}</span>${msg.replace(/</g,'&lt;')}`;
+  // Built with textContent: log lines come from a public relay room (review #1).
+  const st=document.createElement('span'); st.className='t'; st.textContent=t;
+  const sg=document.createElement('span'); sg.className='tag '+cls; sg.textContent=String(tag).slice(0,24);
+  div.append(st, sg, document.createTextNode(String(msg)));
   view.appendChild(div);
   view.scrollTop=view.scrollHeight;
 }

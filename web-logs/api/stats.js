@@ -17,8 +17,12 @@ const FILE_EVENTS = new Set(['download', 'link_click']);
 const LANDING_EVENTS = new Set(['page_view', 'section_view', 'cta_click']);
 const NOT_APP = new Set([...FILE_EVENTS, ...LANDING_EVENTS, 'install', 'feedback']);
 
-const inc = (o, k, n = 1) => { if (k == null || k === '') k = '(none)'; o[k] = (o[k] ?? 0) + n; };
-const add = (o, k, v) => (o[k] ??= new Set()).add(v);
+// Keys come from public input: only ever use OWN properties, so a value like
+// "constructor" or "__proto__" can't hit Object.prototype (review #7).
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const key = (k) => { k = (k == null || k === '') ? '(none)' : String(k).slice(0, 60); return k === '__proto__' ? '(proto)' : k; };
+const inc = (o, k, n = 1) => { k = key(k); o[k] = (own(o, k) ? o[k] : 0) + n; };
+const add = (o, k, v) => { k = key(k); if (!own(o, k)) o[k] = new Set(); o[k].add(v); };
 const sizes = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.size]));
 
 function bucket(min) {
@@ -30,7 +34,10 @@ function bucket(min) {
 }
 
 export default async function handler(req, res) {
-  if ((req.query.pass ?? '') !== (process.env.DASH_PASS ?? '')) {
+  res.setHeader('Cache-Control', 'no-store');
+  // Fail CLOSED: a missing DASH_PASS must not mean "no password" (review #8).
+  const pass = process.env.DASH_PASS;
+  if (!pass || String(req.query.pass ?? '') !== pass) {
     return res.status(401).json({ ok: false });
   }
   const url = process.env.SUPABASE_URL;
@@ -48,12 +55,15 @@ export default async function handler(req, res) {
     .from('events')
     .select('ts, aid, event, platform, app_version, props')
     .gte('ts', since)
-    .order('ts', { ascending: true })
+    .order('ts', { ascending: false })   // newest first: a cap drops the oldest
     .limit(50000);
   if (error) {
     // Most common cause on the free tier: the Supabase project auto-paused.
     return res.status(500).json({ ok: false, reason: 'database', detail: error.message });
   }
+
+  const truncated = raw.length >= 50000;   // review #12: say so, never silently
+  raw.reverse();                            // aggregation below expects oldest → newest
 
   // ---- team exclusion: any device that EVER sent a team-tagged event ----
   const teamAids = new Set();
@@ -270,7 +280,7 @@ export default async function handler(req, res) {
   // ---- update adoption: each device's latest version vs current release ----
   let current = {};
   try {
-    const r = await fetch('https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json', { cache: 'no-store' });
+    const r = await fetch('https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
     if (r.ok) current = await r.json();
   } catch (_) {}
   const platKey = (pl) => ({ web: 'web', macOS: 'macos', windows: 'windows', android: 'android', linux: 'linux' }[pl] ?? pl);
@@ -324,7 +334,7 @@ export default async function handler(req, res) {
   try {
     const r = await fetch(
       'https://api.github.com/repos/ggaryaman12/tether-releases/releases?per_page=100',
-      { headers: { 'User-Agent': 'hostpocket-dashboard' } });
+      { headers: { 'User-Agent': 'hostpocket-dashboard' }, signal: AbortSignal.timeout(3000) });
     if (r.ok) {
       const rels = await r.json();
       const byAsset = {}, byVersion = {};
@@ -347,7 +357,7 @@ export default async function handler(req, res) {
 
   return res.status(200).json({
     ok: true,
-    days, since: since.slice(0, 10),
+    days, since: since.slice(0, 10), truncated,
     team: { excluded: includeTeam ? 0 : teamAids.size, included: includeTeam },
     downloads,
     tracked: {

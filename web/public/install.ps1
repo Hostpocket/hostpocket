@@ -8,6 +8,10 @@
 $ErrorActionPreference = 'Stop'
 $dl   = 'https://hostpocket-stats.vercel.app/dl'
 $rel  = "$dl/windows.zip?src=installer"  # anonymous count, then redirects to GitHub Releases
+# Opted out → fetch straight from GitHub: no analytics request at all.
+if ($env:DO_NOT_TRACK -or $env:HOSTPOCKET_NO_TELEMETRY) {
+  $rel = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download/tether-windows.zip'
+}
 $stage = 'start'
 
 # Anonymous install progress (start / downloaded / ok / fail + failing stage).
@@ -31,15 +35,30 @@ Invoke-WebRequest -Uri $rel -OutFile $tmp
 Ping 'downloaded'
 $stage = 'install'
 
-# Close a running copy, then replace.
+# Unpack into a staging folder and validate BEFORE touching the current
+# install, so a bad or partial download never destroys a working copy.
+$stagingDir = Join-Path $env:LOCALAPPDATA ('Tether-new-' + [guid]::NewGuid().ToString('N'))   # same volume as $dest, so the swap is a rename
+Expand-Archive -Path $tmp -DestinationPath $stagingDir -Force
+Remove-Item $tmp -Force
+if (-not (Get-ChildItem -Path $stagingDir -Recurse -Filter 'tether.exe' | Select-Object -First 1)) {
+  Remove-Item -Recurse -Force $stagingDir
+  throw 'tether.exe not found in archive'
+}
+
+# Close a running copy, then swap old -> backup, new -> place.
 Get-Process tether -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
-if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
-
 Write-Host "> Installing to $dest ..." -ForegroundColor Green
-Expand-Archive -Path $tmp -DestinationPath $dest -Force
-Remove-Item $tmp -Force
+$backup = "$dest.old"
+if (Test-Path $backup) { Remove-Item -Recurse -Force $backup }
+if (Test-Path $dest) { Move-Item $dest $backup }
+try {
+  Move-Item $stagingDir $dest
+} catch {
+  if (Test-Path $backup) { Move-Item $backup $dest }   # roll back
+  throw
+}
+if (Test-Path $backup) { Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue }
 
 $exe = Get-ChildItem -Path $dest -Recurse -Filter 'tether.exe' | Select-Object -First 1
 if (-not $exe) { throw 'tether.exe not found in archive' }

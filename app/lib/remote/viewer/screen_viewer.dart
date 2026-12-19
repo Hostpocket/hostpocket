@@ -311,8 +311,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
   // shifted by _offset. Invert that chain.
   // ---------------------------------------------------------------------------
 
+  /// The box the video is laid out in (== what input mapping assumes).
+  Size get _fitBox => _fitSize == Size.zero ? _viewSize : _fitSize;
+
   Rect _fittedVideoRect() {
-    final fitSz = _fitSize == Size.zero ? _viewSize : _fitSize;
+    final fitSz = _fitBox;
     final vw = engine.renderer.videoWidth.toDouble();
     final vh = engine.renderer.videoHeight.toDouble();
     if (vw == 0 || vh == 0 || fitSz == Size.zero) {
@@ -811,11 +814,24 @@ class _ScreenViewerState extends State<ScreenViewer> {
                                         _offset.dx, _offset.dy, 0) *
                                     Matrix4.diagonal3Values(
                                         _scale, _scale, 1.0),
+                            // Lay the video out in the PRESERVED fit box
+                            // (_fitSize), anchored top-left, exactly as
+                            // _fittedVideoRect() assumes for input mapping.
+                            // When the soft keyboard shrinks the viewport the
+                            // picture must not re-fit into the smaller area —
+                            // otherwise taps land up to ~170 px off.
                             child: engine.hasVideo
-                                ? RTCVideoView(
-                                    engine.renderer,
-                                    objectFit: RTCVideoViewObjectFit
-                                        .RTCVideoViewObjectFitContain,
+                                ? OverflowBox(
+                                    alignment: Alignment.topLeft,
+                                    minWidth: _fitBox.width,
+                                    maxWidth: _fitBox.width,
+                                    minHeight: _fitBox.height,
+                                    maxHeight: _fitBox.height,
+                                    child: RTCVideoView(
+                                      engine.renderer,
+                                      objectFit: RTCVideoViewObjectFit
+                                          .RTCVideoViewObjectFitContain,
+                                    ),
                                   )
                                 : const SizedBox.expand(),
                           ),

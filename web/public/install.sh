@@ -10,6 +10,10 @@ set -euo pipefail
 
 REL="https://github.com/ggaryaman12/tether-releases/releases/latest/download"
 DL="https://hostpocket-stats.vercel.app/dl"   # counts the install anonymously, then redirects to $REL
+# Opted out → fetch straight from GitHub: no analytics request at all.
+asset() { # file key (macos.zip | linux.tar.gz) -> download URL
+  if [ -n "${DO_NOT_TRACK:-}${HOSTPOCKET_NO_TELEMETRY:-}" ]; then echo "$REL/tether-$1"; else echo "$DL/$1?src=installer"; fi
+}
 OS="$(uname -s)"
 STAGE="start"
 
@@ -32,7 +36,7 @@ case "$OS" in
     say "Downloading Tether for macOS…"
     tmp="$(mktemp -d)"
     STAGE=download
-    curl -fsSL "$DL/macos.zip?src=installer" -o "$tmp/tether.zip" || die "download failed"
+    curl -fsSL "$(asset macos.zip)" -o "$tmp/tether.zip" || die "download failed"
     ping downloaded
     STAGE=install
     say "Installing to /Applications…"
@@ -66,7 +70,7 @@ case "$OS" in
     dest="$HOME/.local/share/tether"
     mkdir -p "$dest" "$HOME/.local/bin"
     STAGE=download
-    curl -fsSL "$DL/linux.tar.gz?src=installer" | tar -C "$dest" -xz || die "download/extract failed"
+    curl -fsSL "$(asset linux.tar.gz)" | tar -C "$dest" -xz || die "download/extract failed"
     ping downloaded
     STAGE=install
     bin="$(find "$dest" -maxdepth 2 -type f -name tether -print -quit)"

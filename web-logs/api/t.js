@@ -37,7 +37,18 @@ export default async function handler(req, res) {
     const { aid, event, platform, app_version: v, props } = e;
     if (!ALLOWED_EVENTS.has(event)) continue;           // schema is the contract
     if (typeof aid !== 'string' || !/^[0-9a-f-]{36}$/i.test(aid)) continue;
-    const p = props && typeof props === 'object' && !Array.isArray(props) ? { ...props } : {};
+    // Props schema (review #7): ≤16 snake_case keys, scalar values only,
+    // strings ≤48 chars. Anything else is dropped — "content-free" enforced
+    // here, not just promised by the client.
+    const p = {};
+    if (props && typeof props === 'object' && !Array.isArray(props)) {
+      for (const [k, v] of Object.entries(props).slice(0, 16)) {
+        if (!/^[a-z][a-z0-9_]{0,23}$/.test(k)) continue;
+        if (typeof v === 'string') p[k] = v.slice(0, 48);
+        else if (typeof v === 'boolean') p[k] = v;
+        else if (typeof v === 'number' && Number.isFinite(v)) p[k] = Math.max(-1e9, Math.min(1e9, v));
+      }
+    }
     if (WITH_COUNTRY.has(event) && country) p.country = country;
     if (JSON.stringify(p).length > MAX_PROPS_BYTES) continue;
     rows.push({
