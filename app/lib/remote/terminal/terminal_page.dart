@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm/xterm.dart';
 
 import '../../core/file_transfer.dart';
@@ -18,6 +19,7 @@ import '../../ui/tether_style.dart';
 import '../files/file_sender.dart';
 import '../files/send_strip.dart';
 import '../remote_engine.dart';
+import 'copy_pill.dart';
 import 'terminal_keys.dart';
 
 const _anchor = 1024;
@@ -73,6 +75,9 @@ class _TerminalPageState extends State<TerminalPage> {
   void Function(List<int> bytes)? _sendBytes;
   bool _ctrl = false; // Ctrl is armed for the next letter
   final _termFocus = FocusNode();
+  final _selection = TerminalController();
+  double _size = _defaultSize;
+  bool _touchedLow = false;
 
   FileSend? _file; // the file being sent, or its result
   Timer? _fileFade;
@@ -81,10 +86,11 @@ class _TerminalPageState extends State<TerminalPage> {
   void initState() {
     super.initState();
     terminal = Terminal(maxLines: 10000);
-    sessionId = widget.attachTo ??
-        'shell-${DateTime.now().millisecondsSinceEpoch}';
+    sessionId =
+        widget.attachTo ?? 'shell-${DateTime.now().millisecondsSinceEpoch}';
     widget.engine.addListener(_onEngine);
     widget.engine.viewingSession = sessionId;
+    unawaited(_loadSize());
     _wire();
   }
 
@@ -123,9 +129,8 @@ class _TerminalPageState extends State<TerminalPage> {
           if (replay) s = unseenPart(_seen, s);
           replay = false;
           final all = _seen + s;
-          _seen = all.length > _anchor
-              ? all.substring(all.length - _anchor)
-              : all;
+          _seen =
+              all.length > _anchor ? all.substring(all.length - _anchor) : all;
           terminal.write(s);
         case 'exit':
           terminal.write('\r\n[process exited: ${msg['code']}]\r\n');
@@ -151,12 +156,13 @@ class _TerminalPageState extends State<TerminalPage> {
         data = '\r';
       }
       if (!data.startsWith('\x1b')) _markUsed();
-      send(TerminalMsg.data(
-          sessionId, base64Encode(code ?? utf8.encode(data))));
+      send(
+          TerminalMsg.data(sessionId, base64Encode(code ?? utf8.encode(data))));
     };
-    _sendBytes = (bytes) => send(TerminalMsg.data(sessionId, base64Encode(bytes)));
-    terminal.onResize = (cols, rows, _, __) =>
-        send(TerminalMsg.resize(sessionId, cols, rows));
+    _sendBytes =
+        (bytes) => send(TerminalMsg.data(sessionId, base64Encode(bytes)));
+    terminal.onResize =
+        (cols, rows, _, __) => send(TerminalMsg.resize(sessionId, cols, rows));
 
     await peer.ready(Channels.terminal);
     if (!identical(peer, _wired)) return;
@@ -167,8 +173,10 @@ class _TerminalPageState extends State<TerminalPage> {
       peer.send(Channels.terminal, TerminalMsg.attach(sessionId));
       widget.engine.subscribeTail(sessionId);
       if (reconnect) {
-        peer.send(Channels.terminal, TerminalMsg.resize(
-            sessionId, terminal.viewWidth, terminal.viewHeight));
+        peer.send(
+            Channels.terminal,
+            TerminalMsg.resize(
+                sessionId, terminal.viewWidth, terminal.viewHeight));
       }
     } else {
       peer.send(
@@ -186,6 +194,7 @@ class _TerminalPageState extends State<TerminalPage> {
   @override
   void dispose() {
     widget.engine.removeListener(_onEngine);
+    _selection.dispose();
     if (widget.engine.viewingSession == sessionId) {
       widget.engine.viewingSession = null;
     }
@@ -221,8 +230,7 @@ class _TerminalPageState extends State<TerminalPage> {
         builder: (_, __) {
           final live = engine.agentSessions.values
               .where((s) =>
-                  s.status != AgentStatus.exited &&
-                  s.id != widget.attachTo)
+                  s.status != AgentStatus.exited && s.id != widget.attachTo)
               .toList();
           final exited = engine.agentSessions.values
               .where((s) => s.status == AgentStatus.exited)
@@ -346,7 +354,8 @@ class _TerminalPageState extends State<TerminalPage> {
           onTap();
         },
         child: Text(label,
-            style: T.bodyInk.copyWith(fontSize: 13, fontWeight: FontWeight.w600)),
+            style:
+                T.bodyInk.copyWith(fontSize: 13, fontWeight: FontWeight.w600)),
       );
 
   Widget _sessionRow({
@@ -384,7 +393,11 @@ class _TerminalPageState extends State<TerminalPage> {
                         style: const TextStyle(
                             color: T.inkFaint,
                             fontSize: 11,
-                            fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
+                            fontFamily: 'HostpocketMono',
+                            fontFamilyFallback: [
+                              'TerminalSymbols',
+                              'monospace'
+                            ])),
                   ],
                 ),
               ),
@@ -415,59 +428,85 @@ class _TerminalPageState extends State<TerminalPage> {
         });
       },
       child: Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title ??
-            widget.engine.agentSessions[widget.attachTo]?.title ??
-            'Terminal'),
-        actions: [
-          if (_canAttach)
+        appBar: AppBar(
+          title: Text(widget.title ??
+              widget.engine.agentSessions[widget.attachTo]?.title ??
+              'Terminal'),
+          actions: [
             IconButton(
-              tooltip: 'Send a photo or file',
-              icon: const Icon(Icons.attach_file_rounded),
-              onPressed: _attach,
+              tooltip: 'Text size',
+              icon: const Icon(Icons.format_size_rounded),
+              onPressed: _pickSize,
             ),
-          IconButton(
-            tooltip: 'Sessions',
-            icon: const Icon(Icons.dashboard_customize_rounded),
-            onPressed: _showSessions,
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: TerminalView(
-                terminal,
-                theme: _theme,
-                textStyle: T.terminal,
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                key: _view,
-                focusNode: _termFocus,
-                autofocus: true,
-                // Soft keyboards don't send a delete key event when the hidden
-                // input is empty; deleteDetection keeps a sentinel char so the
-                // phone's own Backspace reaches the PTY.
-                deleteDetection: _touch && !kIsWeb,
-                backgroundOpacity: 1,
+            if (_canAttach)
+              IconButton(
+                tooltip: 'Send a photo or file',
+                icon: const Icon(Icons.attach_file_rounded),
+                onPressed: _attach,
               ),
+            IconButton(
+              tooltip: 'Sessions',
+              icon: const Icon(Icons.dashboard_customize_rounded),
+              onPressed: _showSessions,
             ),
-            SendStrip(
-                send: _file,
-                waiting: _queue.length,
-                onClose: _closeFile, onRetry: _retryFile),
-            if (_touch)
-              TerminalKeyBar(
-                onBytes: _raw,
-                ctrl: _ctrl,
-                onCtrl: () => setState(() => _ctrl = !_ctrl),
-                keyboardOpen: _keyboardOpen,
-                onKeyboard: _toggleKeyboard,
-                onPaste: _paste,
-              ),
           ],
         ),
-      ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                    builder: (context, box) => Listener(
+                          onPointerDown: (e) {
+                            final low = e.localPosition.dy > box.maxHeight / 2;
+                            if (low != _touchedLow)
+                              setState(() => _touchedLow = low);
+                          },
+                          child: Stack(children: [
+                            Positioned.fill(
+                                child: TerminalView(
+                              terminal,
+                              controller: _selection,
+                              theme: _theme,
+                              textStyle: T.terminal.copyWith(fontSize: _size),
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              key: _view,
+                              focusNode: _termFocus,
+                              autofocus: true,
+                              // Soft keyboards don't send a delete key event when the hidden
+                              // input is empty; deleteDetection keeps a sentinel char so the
+                              // phone's own Backspace reaches the PTY.
+                              deleteDetection: _touch && !kIsWeb,
+                              backgroundOpacity: 1,
+                            )),
+                            // In the half the finger isn't, so it never covers the words.
+                            Positioned(
+                                top: _touchedLow ? 8 : null,
+                                bottom: _touchedLow ? null : 8,
+                                right: 12,
+                                child: CopyPill(
+                                    selection: _selection,
+                                    onCopy: _copySelection)),
+                          ]),
+                        )),
+              ),
+              SendStrip(
+                  send: _file,
+                  waiting: _queue.length,
+                  onClose: _closeFile,
+                  onRetry: _retryFile),
+              if (_touch)
+                TerminalKeyBar(
+                  onBytes: _raw,
+                  ctrl: _ctrl,
+                  onCtrl: () => setState(() => _ctrl = !_ctrl),
+                  keyboardOpen: _keyboardOpen,
+                  onKeyboard: _toggleKeyboard,
+                  onPaste: _paste,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -484,7 +523,8 @@ class _TerminalPageState extends State<TerminalPage> {
       widget.engine.hostInfo?['files'] == true;
 
   Future<void> _attach() async {
-    final f = await (widget.debugPickFile ?? pickFile)(); // straight from the tap: browsers require it
+    final f = await (widget.debugPickFile ??
+        pickFile)(); // straight from the tap: browsers require it
     if (f == null || !mounted) return;
     // One at a time, in the order picked.
     if (_file?.state == SendState.sending) {
@@ -523,6 +563,86 @@ class _TerminalPageState extends State<TerminalPage> {
       ) ??
       false;
 
+  // --- text size --------------------------------------------------------------
+
+  static const _defaultSize = 13.0, _minSize = 9.0, _maxSize = 24.0;
+  static const _sizeKey = 'tether.terminal_text_size';
+
+  Future<void> _loadSize() async {
+    final p = await SharedPreferences.getInstance();
+    final v = p.getDouble(_sizeKey);
+    if (v != null && mounted) {
+      setState(() => _size = v.clamp(_minSize, _maxSize));
+    }
+  }
+
+  Future<void> _setSize(double v) async {
+    final size = v.clamp(_minSize, _maxSize);
+    setState(() => _size = size);
+    (await SharedPreferences.getInstance()).setDouble(_sizeKey, size);
+  }
+
+  /// No dimmed backdrop: the terminal behind it is the preview.
+  Future<void> _pickSize() => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: T.surfaceRaised,
+        barrierColor: Colors.transparent,
+        builder: (_) => StatefulBuilder(
+          builder: (context, redraw) {
+            void to(double v) {
+              _setSize(v);
+              redraw(() {});
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+                child: Row(children: [
+                  const Expanded(
+                      child: Text('Text size',
+                          style: TextStyle(
+                              color: T.ink,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600))),
+                  if (_size != _defaultSize)
+                    TextButton(
+                        onPressed: () => to(_defaultSize),
+                        child: const Text('Reset')),
+                  IconButton(
+                      tooltip: 'Smaller',
+                      onPressed: _size > _minSize ? () => to(_size - 1) : null,
+                      icon: const Icon(Icons.remove_rounded)),
+                  Semantics(
+                    liveRegion: true,
+                    child: SizedBox(
+                        width: 32,
+                        child: Text('${_size.round()}',
+                            textAlign: TextAlign.center,
+                            style: T.mono.copyWith(color: T.ink))),
+                  ),
+                  IconButton(
+                      tooltip: 'Larger',
+                      onPressed: _size < _maxSize ? () => to(_size + 1) : null,
+                      icon: const Icon(Icons.add_rounded)),
+                ]),
+              ),
+            );
+          },
+        ),
+      );
+
+  Future<void> _copySelection() async {
+    final range = _selection.selection;
+    if (range == null) return;
+    final text = terminal.buffer.getText(range).trimRight();
+    _selection.clearSelection();
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Copied'), duration: Duration(seconds: 1)));
+  }
+
   Future<void> _paste() async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     if (text == null || text.isEmpty || !mounted) return;
@@ -545,7 +665,8 @@ class _TerminalPageState extends State<TerminalPage> {
   }
 
   void _onFile(FileSend s) {
-    if (!mounted || !identical(s, _file) || s.state == SendState.sending) return;
+    if (!mounted || !identical(s, _file) || s.state == SendState.sending)
+      return;
     if (s.state == SendState.failed) {
       HapticFeedback.heavyImpact();
       return;
@@ -557,8 +678,7 @@ class _TerminalPageState extends State<TerminalPage> {
     // As a paste where the program supports it: typed key by key, a path could
     // answer a menu the agent has just put up.
     terminal.paste('${quotePath(s.path!, windows: windows)} ');
-    _fileFade =
-        Timer(Duration(seconds: _queue.isEmpty ? 3 : 1), _closeFile);
+    _fileFade = Timer(Duration(seconds: _queue.isEmpty ? 3 : 1), _closeFile);
   }
 
   void _closeFile() {
