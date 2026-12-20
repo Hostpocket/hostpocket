@@ -68,11 +68,28 @@ class PeerSession {
       if (!isHost || p['kind'] != 'offer' || _unnamed) return true;
       return _unnamed = _taken.add('sdp ${p['sdp'].hashCode}');
     }
-    if (_unnamed) return false;
-    if (!isHost || p['kind'] != 'offer' || !_taken.add(n)) return false;
+    if (_unnamed || !isHost) return false;
+    if (p['kind'] != 'offer') {
+      // Phones with 0.26.1 send their first addresses just before the offer.
+      // Without them many connections can't open directly.
+      if (p['kind'] == 'ice' && _beforeOffer.length < 200) _beforeOffer.add(p);
+      return false;
+    }
+    if (!_taken.add(n)) return false;
     _attempt = n;
+    for (final e in _beforeOffer.where((e) => e['n'] == n)) {
+      _signalChain = _signalChain.then((_) => _handleSignal(e));
+    }
+    _beforeOffer.clear();
     return true;
   }
+
+  /// Addresses that came before any offer, see [_mine].
+  final _beforeOffer = <Map<String, dynamic>>[];
+
+  /// The phone's own addresses, held until its offer is out: the computer
+  /// knows whose they are only after that. Null once sent.
+  List<Map<String, dynamic>>? _untilOffer;
 
   void _say(Map<String, dynamic> p) =>
       signal.sendSignal({...p, if (_attempt != null) 'n': _attempt});
@@ -119,7 +136,8 @@ class PeerSession {
     final pc = await createPeerConnection(rtcConfig(extraIceServers: iceServers));
     final s = PeerSession._(pc, signal, isHost: false)
       .._attempt = base64Url.encode(
-          List.generate(9, (_) => Random.secure().nextInt(256)));
+          List.generate(9, (_) => Random.secure().nextInt(256)))
+      .._untilOffer = [];
     s._wire();
 
     // The remote owns channel creation; the host discovers them onDataChannel.
@@ -142,6 +160,9 @@ class PeerSession {
     });
     await pc.setLocalDescription(offer);
     s._say({'kind': 'offer', 'sdp': offer.sdp});
+    final held = s._untilOffer!;
+    s._untilOffer = null;
+    held.forEach(s._say);
     return s;
   }
 
@@ -167,12 +188,14 @@ class PeerSession {
   void _wire() {
     pc.onIceCandidate = (c) {
       if (c.candidate != null) {
-        _say({
+        final ice = {
           'kind': 'ice',
           'candidate': c.candidate,
           'sdpMid': c.sdpMid,
           'sdpMLineIndex': c.sdpMLineIndex,
-        });
+        };
+        final wait = _untilOffer;
+        wait == null ? _say(ice) : wait.add(ice);
       }
     };
     pc.onConnectionState = (state) {

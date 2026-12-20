@@ -32,7 +32,8 @@ jobs:
           sleep 2
           flutter pub get
           failed=0
-          for t in auth two_phones tunnel auth; do
+          # Sign-in several times: lost set-up messages show only now and then.
+          for t in auth two_phones tunnel auth auth auth auth auth; do
             flutter test integration_test/${t}_test.dart -d macos \
               --dart-define=TETHER_SIGNALING=ws://127.0.0.1:8971/ws \
               --dart-define=TETHER_NO_TELEMETRY=true || failed=1

@@ -177,7 +177,10 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
   const attempt = b64(crypto.getRandomValues(new Uint8Array(9)));
   const tell = (p) => s.send({ ...p, n: attempt });
   const addIce = (c) => pc.addIceCandidate(c).catch(() => {});
-  pc.onicecandidate = (e) => { if (e.candidate?.candidate) tell({ kind: 'ice', candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }); };
+  // The computer knows whose addresses these are only after the offer.
+  let held = [];
+  const tellIce = (p) => (held ? held.push(p) : tell(p));
+  pc.onicecandidate = (e) => { if (e.candidate?.candidate) tellIce({ kind: 'ice', candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }); };
   s.on.add(async (m) => {
     if (m.type !== 'signal') return;
     const p = m.payload;
@@ -252,6 +255,8 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
   try {
     await pc.setLocalDescription(await pc.createOffer());
     tell({ kind: 'offer', sdp: pc.localDescription.sdp });
+    held.splice(0).forEach(tell);
+    held = null;
     const { t, ok, hp, ...rest } = await info;
     about = rest;
   } catch (e) { end(e.message); throw e; }
