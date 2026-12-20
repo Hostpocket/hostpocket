@@ -231,10 +231,15 @@ page('agents.html', 'Let Muse, Claude or Codex use your computer',
 <section id="which">
 <h2>Works with</h2>
 {named([
-  ('Muse and others with a browser', '<p>The link opens a plain text page with a command box. No screenshots to puzzle over, so each step takes seconds.</p>'),
+  ('Muse and others with a browser', '<p>The link opens a plain page with a command box and buttons to open apps, switch windows and press things by name. It rarely needs a screenshot, so each step takes seconds.</p>'),
   ('Agents with a terminal', '<p>One file, nothing to install but Node 22:</p><p><code class="line" tabindex="0">curl -fsSL https://hostpocket-app.vercel.app/agent/hostpocket.mjs -o hostpocket.mjs</code></p><p><code class="line" tabindex="0">node hostpocket.mjs "&lt;your link&gt;" run "git status" --cwd "~/code/app"</code></p>'),
   ('Claude, Codex and anything that speaks MCP', '<p>The same file is an MCP server. Use <code>node</code> as the command, and the file, your link and <code>mcp</code> as its arguments.</p>'),
 ])}
+</section>
+<section id="guide">
+<h2>For the agent: how to work here</h2>
+<p>You don’t have to read this out. The instructions you paste already point the agent to it.</p>
+<ul class="rows">{"".join(feature(f) for g in FEATURES if g["id"] == "operator" for f in g["items"])}</ul>
 </section>
 <section id="safe">
 <h2>Before you invite one</h2>
@@ -340,6 +345,7 @@ page('compare.html', 'Which remote desktop should you use? Hostpocket compared',
 
 D20, D19, D18, D12, D9 = [(f'2026-12-{n:02}', f'{n} December 2026') for n in (20, 19, 18, 12, 9)]
 LOG = [
+    ('0.26.2', D20, ['Connects directly more often. 0.26.1 could lose the first messages between phone and computer, and then went through the server without need.', 'AI agents press buttons by name, list and switch windows, and read a window as text instead of guessing in a picture.', 'The invitation for an agent is readable text, not only a copy button. Requests say what happens if you allow them.', 'Buttons and fields have names for screen readers, password managers and browser agents.', 'Actions on the screen view: open an app, switch window, send keys and paste text without aiming.', 'If nobody approves a new device, the phone now says so.']),
     ('0.26.1', D20, ['Works on networks that allow no direct connection, such as many offices, mobile carriers and cloud machines. It then goes through our server, encrypted so the server can’t read it. Update the computer app to get this.', 'Clear reasons when connecting fails: computer off, wrong password, or network.', 'Nobody can push your phone off the computer any more without signing in first.', 'After a lost connection the terminal carries on exactly where it was. Nothing is missing, nothing shows twice.', 'Windows: Monitor with processor, memory and the biggest programs, and alerts for both.', 'A phone that was replaced by another one no longer takes the connection back by itself.', 'More time to approve a new phone while it reconnects.']),
     ('0.26.0', D20, ['Invite an AI agent to work on your computer: Muse, Claude, Codex or any other. You choose whether it may only look, asks you first, or works freely, and you can stop it at any moment. <a href="/agents">How to set it up</a>', 'Macs with an Apple chip now download about 14 MB instead of 42.']),
     ('0.25.3', D20, ['Signing in is now tied to the encrypted connection itself, and the computer proves who it is too. Not even our own server could stand in between. Update both the computer app and reload the web app to get it.', 'Typing and clicks no longer get lost on a weak network.', 'Copy text from the terminal: press and hold it, then tap Copy.', 'Choose the terminal’s text size.', 'A list of everything Hostpocket does, in the app and on this site. Tap one to open it.', 'A program that prints nonstop no longer clogs the phone. The terminal skips ahead to the latest screen.', 'Alerts stack, so a new one no longer replaces the last.', 'The installer checks that the app really comes from us, and keeps your old version until the new one opens.', 'If the web app is slow to load, it offers a reload.']),

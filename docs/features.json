@@ -29,23 +29,33 @@
       ]
     },
     {
-      "id": "ai", "name": "Let an AI agent work for you",
+      "id": "ai", "name": "Let an AI agent work for you", "note": "No AI is built into Hostpocket. The agent connects straight to your computer, encrypted, for as long as you allow. What it reads there goes to the company that runs it.",
       "items": [
         {"name": "Invite an agent", "what": "Give Muse, Claude, Codex or any other agent its own link to your computer. It can run commands, build your apps and follow long jobs.", "try": "AI agents, then Invite an agent. Paste the instructions into your chat with it.", "where": "AI agents", "on": ["mac"], "new": "0.26.0"},
         {"name": "You decide what it may do", "what": "Look only, ask me first, or work freely. Deleting, pushing, passwords and keys always need your yes.", "try": "Choose Ask me first and let it create a file. Your phone asks you.", "where": "AI agents", "on": ["mac"], "new": "0.26.0"},
         {"name": "See and stop everything", "what": "A list of every command it ran, and a Stop button that ends its access and whatever it started.", "try": "Tap Stop while a build is running.", "where": "AI agents", "on": ["mac"], "new": "0.26.0"},
-        {"name": "It can use your apps too", "what": "With your yes it takes a screenshot, clicks and types. It can also pass messages to a running Claude Code session.", "try": "Ask it: tell Claude Code in my shop project to fix the failing test.", "where": "AI agents", "on": ["mac"], "new": "0.26.0"}
-      ],
-      "note": "No AI is built into Hostpocket. The agent connects straight to your computer, encrypted, for as long as you allow. What it reads there goes to the company that runs it."
+        {"name": "It can use your apps too", "what": "With your yes it reads the window in front by name, presses Save or Send, types, and switches windows. It can also pass messages to a running Claude Code session.", "try": "Ask it: tell Claude Code in my shop project to fix the failing test.", "where": "AI agents", "on": ["mac"], "new": "0.26.0"}
+      ]
     },
     {
-      "id": "alerts", "name": "Told when it matters",
+      "id": "operator", "name": "Guide for AI agents", "note": "Windows programs (.exe) can only be built on a Windows computer. On a Mac, build the Mac, iPhone or Android app there, or use your project’s build service for Windows.",
+      "items": [
+        {"name": "Use the agent link when you have one", "what": "The page behind the link is made for agents: a command box, named buttons and a JavaScript function, all as text. It is much faster and surer than the phone app, and every change can ask the owner.", "try": "Open the link the owner gave you, then run status.", "where": "AI agents", "on": ["mac"], "new": "0.26.2"},
+        {"name": "Only the phone app? Know your way", "what": "After connecting you are on the dashboard. Terminal runs commands. Board lists coding sessions and what waits for an answer. Dock opens apps. Screen shows the computer. Every button has a name you can read in the page.", "try": "Connect, then read the names of the buttons before you press one.", "where": "Dashboard", "on": ["mac"], "new": "0.26.2"},
+        {"name": "Commands first, screen last", "what": "Branches, builds and files are one line in a terminal and many clicks on a screen. Use the screen only for things without a command. Without a direct connection it updates about once a second.", "try": "git switch release-2, then flutter build apk --release.", "where": "Terminal", "on": ["mac"], "new": "0.26.2"},
+        {"name": "On the screen, use Actions", "what": "Open an app, switch window, send keys and paste text work without aiming at anything. Wait a second after each, then look.", "try": "Actions, Open an app, Visual Studio Code.", "where": "Screen", "on": ["mac"], "new": "0.26.2"},
+        {"name": "Write to a coding session", "what": "Open Board, choose the session by its title, write the message and send it. Then wait until it says it is done or asks something. Don’t send the same message twice.", "try": "Board, a session, then ask it for a short status.", "where": "Board", "on": ["mac"], "new": "0.26.2"},
+        {"name": "Approvals belong to the owner", "what": "A card says what will happen if you choose yes. Allow only what the owner asked you to do in this task. For anything else, tell them the exact command and wait.", "try": "Read the whole command on the card before you choose.", "where": "Board", "on": ["mac"], "new": "0.26.2"},
+        {"name": "Ask before anything leaves the computer", "what": "Before you send a message, share a link, publish or pay, show the owner the exact text and who gets it. Check that the right chat is open first.", "try": "Send this to Daisy on Google Chat: ‘Build is ready: …’?", "where": "AI agents", "on": ["mac"], "new": "0.26.2"}
+      ]
+    },
+    {
+      "id": "alerts", "name": "Told when it matters", "note": "Alerts arrive while the phone is connected. A locked iPhone pauses web apps, so it may stay quiet until you open Hostpocket again.",
       "items": [
         {"name": "An agent needs you", "what": "Your phone says which agent is waiting. One tap takes you to it.", "try": "Leave the board and let an agent ask a question.", "where": "Alerts", "on": ["mac", "windows"], "new": "0.25.2"},
         {"name": "Computer alerts", "what": "CPU, memory, heat and battery, at the levels you choose.", "try": "Open Monitor, tap the bell, set memory to 80%.", "where": "Alerts", "on": ["mac", "windows"], "note": "Windows can't tell its heat."},
         {"name": "Alerts from your own scripts", "what": "One command sends a message to your phone.", "try": "npm run build && hostpocket notify \"build done\"", "code": true, "where": "Any terminal", "on": ["mac"], "note": "The command comes with the one-line installer.", "new": "0.25.2"}
-      ],
-      "note": "Alerts arrive while the phone is connected. A locked iPhone pauses web apps, so it may stay quiet until you open Hostpocket again."
+      ]
     },
     {
       "id": "apps", "name": "Apps and controls",

@@ -1,6 +1,6 @@
 # What Hostpocket does
 
-47 features. Generated from [`features.json`](features.json) by `web/scripts/pages.py`;
+54 features. Generated from [`features.json`](features.json) by `web/scripts/pages.py`;
 the same list is on <https://hostpocket.vercel.app/features> and in the app.
 
 ## Your screen, under your thumb
@@ -37,9 +37,23 @@ the same list is on <https://hostpocket.vercel.app/features> and in the app.
 | **Invite an agent** | Give Muse, Claude, Codex or any other agent its own link to your computer. It can run commands, build your apps and follow long jobs. | AI agents, then Invite an agent. Paste the instructions into your chat with it. | Mac |
 | **You decide what it may do** | Look only, ask me first, or work freely. Deleting, pushing, passwords and keys always need your yes. | Choose Ask me first and let it create a file. Your phone asks you. | Mac |
 | **See and stop everything** | A list of every command it ran, and a Stop button that ends its access and whatever it started. | Tap Stop while a build is running. | Mac |
-| **It can use your apps too** | With your yes it takes a screenshot, clicks and types. It can also pass messages to a running Claude Code session. | Ask it: tell Claude Code in my shop project to fix the failing test. | Mac |
+| **It can use your apps too** | With your yes it reads the window in front by name, presses Save or Send, types, and switches windows. It can also pass messages to a running Claude Code session. | Ask it: tell Claude Code in my shop project to fix the failing test. | Mac |
 
 No AI is built into Hostpocket. The agent connects straight to your computer, encrypted, for as long as you allow. What it reads there goes to the company that runs it.
+
+## Guide for AI agents
+
+| Feature | What it does | Try it | Works on |
+|---|---|---|---|
+| **Use the agent link when you have one** | The page behind the link is made for agents: a command box, named buttons and a JavaScript function, all as text. It is much faster and surer than the phone app, and every change can ask the owner. | Open the link the owner gave you, then run status. | Mac |
+| **Only the phone app? Know your way** | After connecting you are on the dashboard. Terminal runs commands. Board lists coding sessions and what waits for an answer. Dock opens apps. Screen shows the computer. Every button has a name you can read in the page. | Connect, then read the names of the buttons before you press one. | Mac |
+| **Commands first, screen last** | Branches, builds and files are one line in a terminal and many clicks on a screen. Use the screen only for things without a command. Without a direct connection it updates about once a second. | git switch release-2, then flutter build apk --release. | Mac |
+| **On the screen, use Actions** | Open an app, switch window, send keys and paste text work without aiming at anything. Wait a second after each, then look. | Actions, Open an app, Visual Studio Code. | Mac |
+| **Write to a coding session** | Open Board, choose the session by its title, write the message and send it. Then wait until it says it is done or asks something. Don’t send the same message twice. | Board, a session, then ask it for a short status. | Mac |
+| **Approvals belong to the owner** | A card says what will happen if you choose yes. Allow only what the owner asked you to do in this task. For anything else, tell them the exact command and wait. | Read the whole command on the card before you choose. | Mac |
+| **Ask before anything leaves the computer** | Before you send a message, share a link, publish or pay, show the owner the exact text and who gets it. Check that the right chat is open first. | Send this to Daisy on Google Chat: ‘Build is ready: …’? | Mac |
+
+Windows programs (.exe) can only be built on a Windows computer. On a Mac, build the Mac, iPhone or Android app there, or use your project’s build service for Windows.
 
 ## Told when it matters
 
