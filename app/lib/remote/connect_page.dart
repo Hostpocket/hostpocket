@@ -23,6 +23,7 @@ import '../core/update_check.dart';
 import '../onboarding/cinematic_intro.dart';
 import '../features_page.dart';
 import '../ui/tether_style.dart';
+import '../ui/web_semantics.dart';
 import 'dashboard/agent_dashboard.dart';
 import 'qr_scan_page.dart';
 import 'remote_engine.dart';
@@ -170,6 +171,9 @@ class _ConnectPageState extends State<ConnectPage> {
   void dispose() {
     _probeTimer?.cancel();
     _passwordFocus.dispose();
+    _hostId.dispose();
+    _password.dispose();
+    _server.dispose();
     // Left while still connecting: don't finish the connection unseen.
     if (_engine?.everConnected == false) unawaited(_engine!.disconnect());
     super.dispose();
@@ -232,8 +236,11 @@ class _ConnectPageState extends State<ConnectPage> {
     final last = prefs.getString('tether.last_host');
     final recentsRaw = prefs.getString('tether.recent_hosts');
     if (!mounted) return;
+    final browserId = browserFieldValue('Computer ID');
     setState(() {
-      if (last != null) _hostId.text = last;
+      if (_hostId.text.isEmpty) {
+        _hostId.text = (browserId?.isNotEmpty ?? false) ? browserId! : (last ?? '');
+      }
       if (recentsRaw != null) _recents = _parseRecents(recentsRaw);
       // Saved before each computer remembered its server: it was the one set
       // for the whole app.
@@ -310,7 +317,7 @@ class _ConnectPageState extends State<ConnectPage> {
     if (!mounted || _hostId.text != id) return;
     setState(() => _fillPassword(pw));
     if (pw != null) {
-      _connect();
+      _connect(readBrowserFields: false);
     } else {
       _passwordFocus.requestFocus();
     }
@@ -415,9 +422,9 @@ class _ConnectPageState extends State<ConnectPage> {
     if (!mounted) return;
     _fillPassword(newRelay ? null : pw);
     if (!newRelay && pw != null) {
-      _connect();
+      _connect(readBrowserFields: false);
     } else if (!newRelay && _password.text.isNotEmpty) {
-      _connect();
+      _connect(readBrowserFields: false);
     } else {
       _passwordFocus.requestFocus();
       messenger.showSnackBar(SnackBar(
@@ -465,7 +472,16 @@ class _ConnectPageState extends State<ConnectPage> {
     return uri;
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect({bool readBrowserFields = true}) async {
+    // Saved-host selection has fresh controllers but may still have the old DOM.
+    if (kIsWeb && readBrowserFields) {
+      final id = browserFieldValue('Computer ID');
+      final password = browserFieldValue('Master password');
+      if (id != null && id != _hostId.text) _hostId.text = id;
+      if (password != null && password != _password.text) {
+        _password.text = password;
+      }
+    }
     final id = _hostId.text.trim().toUpperCase();
     if (_busy && id == _dialing) return; // double tap, or Done on the keyboard
     if (id.isEmpty) {
@@ -521,6 +537,7 @@ class _ConnectPageState extends State<ConnectPage> {
           // ONCE. The engine notifies many times while connected; pushing
           // again mid-transition replaced (and disposed) the first dashboard.
           navigated = true;
+          TextInput.finishAutofillContext();
           if (!_recents.any((r) => r['id'] == id)) {
             Telemetry.pairingCompleted(_pairedViaQr ? 'qr' : 'manual');
           }
@@ -590,6 +607,7 @@ class _ConnectPageState extends State<ConnectPage> {
   Widget _miniAction(IconData icon, String label, VoidCallback onTap) =>
       TextButton.icon(
         style: TextButton.styleFrom(
+            minimumSize: const Size(44, 44),
             padding: EdgeInsets.zero, foregroundColor: T.inkFaint),
         icon: Icon(icon, size: 15),
         label: Text(label,
@@ -755,59 +773,90 @@ class _ConnectPageState extends State<ConnectPage> {
                   ),
                 ],
                 const SizedBox(height: 18),
-                TextField(
-                  controller: _hostId,
-                  textCapitalization: TextCapitalization.characters,
-                  style: T.mono.copyWith(fontSize: 18),
-                  decoration: InputDecoration(
-                    labelText: 'Computer ID',
-                    hintText: 'THR-XXXX-XXXX',
-                    suffixIcon: _cameraScanSupported
-                        ? IconButton(
-                            tooltip: 'Scan QR on your computer',
-                            icon: const Icon(Icons.qr_code_scanner_rounded,
-                                color: T.inkDim),
-                            onPressed: _scanQr,
-                          )
-                        : null,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _password,
-                  focusNode: _passwordFocus,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Master password',
-                    helperText:
-                        'Never sent to any server.',
-                  ),
-                  onSubmitted: (_) => _connect(),
+                AutofillGroup(
+                  onDisposeAction: AutofillContextAction.cancel,
+                  child: Column(children: [
+                    TextField(
+                      controller: _hostId,
+                      autofillHints: const [AutofillHints.username],
+                      keyboardType: TextInputType.text,
+                      textInputAction: TextInputAction.next,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onSubmitted: (_) => _passwordFocus.requestFocus(),
+                      textCapitalization: TextCapitalization.characters,
+                      style: T.mono.copyWith(fontSize: 18),
+                      decoration: InputDecoration(
+                        labelText: 'Computer ID',
+                        hintText: 'THR-XXXX-XXXX',
+                        suffixIcon: _cameraScanSupported
+                            ? IconButton(
+                                tooltip: 'Scan QR on your computer',
+                                constraints: const BoxConstraints(
+                                    minWidth: 48, minHeight: 48),
+                                icon: const Icon(Icons.qr_code_scanner_rounded,
+                                    color: T.inkDim),
+                                onPressed: _scanQr,
+                              )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _password,
+                      focusNode: _passwordFocus,
+                      autofillHints: const [AutofillHints.password],
+                      keyboardType: TextInputType.visiblePassword,
+                      textInputAction: TextInputAction.done,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Master password',
+                        helperText:
+                            'Never sent to any server.',
+                      ),
+                      onSubmitted: (_) => _connect(),
+                    ),
+                  ]),
                 ),
                 const SizedBox(height: 4),
-                InkWell(
+                Semantics(
+                  label: kIsWeb
+                      ? 'Remember the password in this browser'
+                      : "Remember the password in this device's secure storage",
+                  checked: _rememberPassword,
+                  enabled: true,
                   onTap: () =>
                       setState(() => _rememberPassword = !_rememberPassword),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(children: [
-                      Icon(
-                          _rememberPassword
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          size: 20,
-                          color:
-                              _rememberPassword ? T.signal : T.inkDim),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          kIsWeb
-                              ? 'Remember the password in this browser'
-                              : "Remember the password in this device's secure storage",
-                          style: TextStyle(color: T.inkDim, fontSize: 12.5),
-                        ),
+                  excludeSemantics: true,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: InkWell(
+                      onTap: () =>
+                          setState(() => _rememberPassword = !_rememberPassword),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(children: [
+                          Icon(
+                              _rememberPassword
+                                  ? Icons.check_box_rounded
+                                  : Icons.check_box_outline_blank_rounded,
+                              size: 20,
+                              color:
+                                  _rememberPassword ? T.signal : T.inkDim),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              kIsWeb
+                                  ? 'Remember the password in this browser'
+                                  : "Remember the password in this device's secure storage",
+                              style: TextStyle(color: T.inkDim, fontSize: 12.5),
+                            ),
+                          ),
+                        ]),
                       ),
-                    ]),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 22),
@@ -826,13 +875,16 @@ class _ConnectPageState extends State<ConnectPage> {
                                   strokeWidth: 2, color: T.bg)),
                           const SizedBox(width: 12),
                         ],
-                        Text(
-                          _busy
-                              ? (pending
-                                  ? 'APPROVE ON YOUR COMPUTER…'
-                                  : 'CONNECTING…')
-                              : 'CONNECT',
-                          style: const TextStyle(letterSpacing: 1.5),
+                        Flexible(
+                          child: Text(
+                            _busy
+                                ? (pending
+                                    ? 'APPROVE ON YOUR COMPUTER…'
+                                    : 'CONNECTING…')
+                                : 'CONNECT',
+                            style: const TextStyle(letterSpacing: 1.5),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ],
                     ),
@@ -850,13 +902,30 @@ class _ConnectPageState extends State<ConnectPage> {
                   ),
                 if (pending) ...[
                   const SizedBox(height: 18),
-                  const TStatus('Waiting for approval on the computer',
-                      color: T.amber),
+                  Semantics(
+                    liveRegion: true,
+                    child: const TStatus('Waiting for approval on the computer',
+                        color: T.amber),
+                  ),
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 18),
-                  Text(_error!, style: T.body.copyWith(color: T.danger)),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(_error!, style: T.body.copyWith(color: T.danger)),
+                  ),
                 ],
+                if (kIsWeb)
+                  ValueListenableBuilder<bool>(
+                    valueListenable: webSemantics.userEnabled,
+                    builder: (_, enabled, __) => SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Keep accessibility on during live video',
+                          style: T.body),
+                      value: enabled,
+                      onChanged: webSemantics.setUserEnabled,
+                    ),
+                  ),
                 const SizedBox(height: 22),
                 if (!_showServer)
                   Align(
@@ -870,6 +939,10 @@ class _ConnectPageState extends State<ConnectPage> {
                 else
                   TextField(
                     controller: _server,
+                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.done,
+                    autocorrect: false,
+                    enableSuggestions: false,
                     style: T.mono.copyWith(fontSize: 13),
                     decoration: const InputDecoration(
                       labelText: 'Signaling server',

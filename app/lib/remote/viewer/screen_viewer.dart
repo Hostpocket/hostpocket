@@ -7,8 +7,10 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
+import '../../ui/web_semantics.dart';
 import '../remote_engine.dart';
 import 'app_switcher_sheet.dart';
+import 'viewer_actions_sheet.dart';
 import 'fit_size.dart';
 import '../../core/orientation_lock.dart';
 
@@ -43,6 +45,13 @@ enum _TouchMode { touch, cursor, drag }
 
 class _ScreenViewerState extends State<ScreenViewer> {
   RemoteEngine get engine => widget.engine;
+  Route<dynamic>? _viewerRoute;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _viewerRoute = ModalRoute.of(context);
+  }
 
   // --- zoom/pan state -------------------------------------------------------
   double _scale = 1.0;
@@ -289,6 +298,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   @override
   void dispose() {
+    final route = _viewerRoute;
+    if (route != null) webSemantics.setViewerLive(route, false);
     _releaseRotation();
     if (!kIsWeb && !_desktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -393,7 +404,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   /// Height of the view covered by the soft keyboard + key bar (overlays).
   double _bottomObscured = 0;
-  static const double _keyBarHeight = 56;
+  static const double _keyBarHeight = 60;
 
   // --- Fill (borderless) ------------------------------------------------------
 
@@ -768,6 +779,14 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final route = _viewerRoute;
+      if (mounted && route != null) {
+        webSemantics.setViewerLive(route,
+            engine.phase == RemotePhase.connected &&
+            engine.still == null && _hasPicture);
+      }
+    });
     // The soft keyboard (and the key bar) OVERLAY the video instead of
     // shrinking it. Shrinking changed the view size, which re-ran the fit and
     // threw away the user's zoom/pan (Android Chrome resizes the page for the
@@ -890,28 +909,31 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         children: [
                           _glassButton(
                             icon: Icons.arrow_back,
+                            label: 'Go back',
                             onTap: () => Navigator.of(context).maybePop(),
                           ),
-                          // Right-hand controls: on narrow phones (≤ 400 pt)
-                          // they shrink to fit instead of overflowing the bar.
+                          // Scroll on narrow phones so touch targets stay full size.
                           const SizedBox(width: 8),
                           Expanded(
                             child: Align(
                               alignment: Alignment.centerRight,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                           if (_scale > _baseScale * 1.01)
                             _glassChip(
                               label: '${(_scale / _baseScale).toStringAsFixed(1)}x',
+                              semanticLabel: 'Reset zoom',
                               onTap: _resetZoom,
                             ),
                           const SizedBox(width: 8),
                           if (!_desktop) ...[
                             _glassButton(
+                              label: _landscapeOn
+                                  ? 'Use portrait view' : 'Rotate to landscape',
+                              toggled: _landscapeOn,
                               icon: _landscapeOn
                                   ? Icons.stay_current_portrait_rounded
                                   : Icons.screen_rotation_rounded,
@@ -920,6 +942,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                             const SizedBox(width: 8),
                           ],
                           _glassButton(
+                            label: _fill ? 'Fit entire screen' : 'Fill viewer',
+                            toggled: _fill,
                             icon: _fill
                                 ? Icons.fit_screen_rounded
                                 : Icons.fullscreen_rounded,
@@ -928,11 +952,13 @@ class _ScreenViewerState extends State<ScreenViewer> {
                           const SizedBox(width: 8),
                           _glassButton(
                             icon: Icons.apps_rounded,
+                            label: 'Open app dock',
                             onTap: () => showAppSwitcherSheet(context, engine),
                           ),
                           const SizedBox(width: 8),
                           _glassButton(
                             icon: Icons.monitor,
+                            label: 'Choose display or desktop',
                             onTap: _showScreensSheet,
                           ),
                           const SizedBox(width: 8),
@@ -952,8 +978,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         left: 0,
                         right: 0,
                         child: Center(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
+                          child: _control(
+                            label: 'Show viewer controls',
                             onTap: () =>
                                 setState(() => _chromeVisible = true),
                             child: Container(
@@ -979,12 +1005,21 @@ class _ScreenViewerState extends State<ScreenViewer> {
                       bottom: 12 + MediaQuery.of(context).padding.bottom + _bottomObscured,
                       left: 0,
                       right: 0,
-                      child: _chrome(Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      child: _chrome(Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           if (!_desktop) _modePill(),
-                          if (!_desktop) const SizedBox(width: 12),
                           if (!_desktop) _keyboardButton(),
+                          _glassChip(
+                            label: 'Actions',
+                            onTap: () {
+                              _hideKeyboard();
+                              showViewerActions(context, engine);
+                            },
+                          ),
                         ],
                       )),
                     ),
@@ -1188,18 +1223,49 @@ class _ScreenViewerState extends State<ScreenViewer> {
         child: child,
       );
 
-  Widget _glassButton({required IconData icon, required VoidCallback onTap}) =>
-      _glass(
-        child: IconButton(
-          icon: Icon(icon, size: 20, color: Colors.white),
-          onPressed: onTap,
+  Widget _control({required String label, required VoidCallback onTap,
+      required Widget child, bool? toggled, bool? selected}) =>
+      Semantics(
+        label: label,
+        button: true,
+        toggled: toggled,
+        selected: selected,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: label,
+          excludeFromSemantics: true,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                child: child,
+              ),
+            ),
+          ),
         ),
       );
 
-  Widget _glassChip({required String label, required VoidCallback onTap}) =>
+  Widget _glassButton({required IconData icon, required String label,
+      required VoidCallback onTap, bool? toggled}) =>
       _glass(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(24),
+        child: _control(
+          label: label,
+          toggled: toggled,
+          onTap: onTap,
+          child: SizedBox(width: 48, height: 48,
+              child: Icon(icon, size: 20, color: Colors.white)),
+        ),
+      );
+
+  Widget _glassChip({required String label, String? semanticLabel,
+      required VoidCallback onTap}) =>
+      _glass(
+        child: _control(
+          label: semanticLabel ?? label,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1257,6 +1323,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                   else
                     for (final d in displays)
                       ListTile(
+                        selected: d['id'] == currentId,
+                        minTileHeight: 48,
                         contentPadding: EdgeInsets.zero,
                         dense: true,
                         leading: Icon(
@@ -1350,35 +1418,45 @@ class _ScreenViewerState extends State<ScreenViewer> {
     required String label,
     required VoidCallback onTap,
   }) =>
-      LiquidGlass(
-        radius: 12,
-        blur: 12,
-        padding: const EdgeInsets.symmetric(vertical: 12),
+      _control(
+        label: switch (label) {
+          'PREVIOUS' => 'Previous desktop',
+          'NEXT' => 'Next desktop',
+          'TASK VIEW' => 'Open task view',
+          _ => 'Open Mission Control',
+        },
         onTap: () {
           HapticFeedback.selectionClick();
           onTap();
         },
-        child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, color: Colors.white, size: 20),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 9,
-                    letterSpacing: 1.2,
-                    fontWeight: FontWeight.w700,
-                  ),
+        child: LiquidGlass(
+          radius: 12,
+          blur: 12,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: Colors.white, size: 20),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 9,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w700,
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
+        ),
       );
 
   Widget _qualityMenu() => _glass(
         child: PopupMenuButton<String>(
+          tooltip: 'Screen settings',
+          constraints: const BoxConstraints(minWidth: 160),
           icon: const Icon(Icons.tune, size: 20, color: Colors.white),
           color: const Color(0xFF16181D),
           onSelected: engine.setQuality,
@@ -1394,7 +1472,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
   Widget _modePill() {
     Widget seg(_TouchMode m, String label) {
       final selected = _mode == m;
-      return GestureDetector(
+      return _control(
+        label: '${label[0]}${label.substring(1).toLowerCase()} mode',
+        selected: selected,
         onTap: () {
           setState(() => _mode = m);
           HapticFeedback.selectionClick();
@@ -1455,7 +1535,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// the bar but never the keyboard.
   ///
   /// [enabled] false = let taps fall through (keyboard already up).
-  Widget _captureField({required bool enabled}) => IgnorePointer(
+  Widget _captureField({required bool enabled}) => ExcludeSemantics(
+        child: IgnorePointer(
         ignoring: !enabled,
         child: Opacity(
           // Not 0: some WebKit builds refuse to focus fully transparent
@@ -1486,6 +1567,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
             },
           ),
         ),
+        ),
       );
 
   /// Bottom-bar keyboard toggle. Keyboard down: the capture field covers the
@@ -1501,6 +1583,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
         children: [
           _glassButton(
             icon: up ? Icons.keyboard_hide : Icons.keyboard,
+            label: up ? 'Hide keyboard' : 'Show keyboard',
+            toggled: up,
             onTap: up
                 ? _hideKeyboard
                 : () => _keyboardFocus.requestFocus(), // non-web fallback
@@ -1541,7 +1625,14 @@ class _ScreenViewerState extends State<ScreenViewer> {
       final active = name == 'shift'
           ? _shiftLatched
           : _activeModifiers.contains(name);
-      return GestureDetector(
+      return _control(
+        label: switch (name) {
+          'meta' => 'Command modifier',
+          'ctrl' => 'Control modifier',
+          'alt' => 'Alt modifier',
+          _ => 'Shift modifier',
+        },
+        toggled: active,
         onTap: () {
           setState(() {
             if (name == 'shift') {
@@ -1570,7 +1661,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
     }
 
     Widget keyChip(String key, String label, {IconData? icon}) =>
-        GestureDetector(
+        _control(
+          label: 'Send $key',
           onTap: () {
             _sendKey(key);
             HapticFeedback.lightImpact();
@@ -1608,7 +1700,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                   // as the bottom button: the tap lands on the capture field
                   // only while the keyboard is down.
                   if (!_keyboardFocus.hasFocus)
-                    GestureDetector(
+                    _control(
+                      label: 'Show keyboard',
                       onTap: () => _keyboardFocus.requestFocus(),
                       child: Container(
                         margin: const EdgeInsets.only(right: 8),
@@ -1633,7 +1726,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                       ),
                     ),
                   if (!_keyboardFocus.hasFocus)
-                    GestureDetector(
+                    _control(
+                      label: 'Hide keyboard bar',
                       onTap: _hideKeyboard,
                       child: Container(
                         margin: const EdgeInsets.only(right: 8),
@@ -1659,7 +1753,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                   keyChip(PortableKey.right, '', icon: Icons.arrow_forward),
                   // Paste = read phone clipboard, TYPE it into the Mac at the
                   // cursor (works even when the Mac clipboard isn't synced).
-                  GestureDetector(
+                  _control(
+                    label: 'Paste clipboard text',
                     onTap: _pasteFromClipboard,
                     child: Container(
                       margin: const EdgeInsets.only(right: 8),
