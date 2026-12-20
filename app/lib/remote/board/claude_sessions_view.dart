@@ -411,6 +411,7 @@ class _TranscriptPageState extends State<TranscriptPage> {
   Widget _composer() {
     final live = engine.boardSessions.firstWhere((x) => x['file'] == _file,
         orElse: () => widget.session);
+    final asking = live['state'] == 'approval';
     Widget chip(String label, String key) => Padding(
           padding: const EdgeInsets.only(right: 6),
           child: ActionChip(
@@ -423,15 +424,19 @@ class _TranscriptPageState extends State<TranscriptPage> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (live['state'] == 'approval') ...[
+        if (asking) ...[
           _AskDetails(live, yes: true),
           const SizedBox(height: 8),
         ],
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
-            chip('1 · Yes', '1'),
-            chip('2', '2'),
+            // Only while it asks: otherwise the number just lands in the
+            // session as a message.
+            if (asking) ...[
+              chip('1 · Yes', '1'),
+              chip('2', '2'),
+            ],
             chip('Esc', 'esc'),
             chip('Enter', 'enter'),
           ]),
