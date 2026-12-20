@@ -82,8 +82,11 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
                     Expanded(child: _batteryCard(s)),
                   ]),
                   const SizedBox(height: 12),
-                  _sensors(s),
-                  const SizedBox(height: 12),
+                  // Only where the computer can tell (not on Windows).
+                  if (s['thermal'] != null) ...[
+                    _sensors(s),
+                    const SizedBox(height: 12),
+                  ],
                   _deviceCard(s),
                   const SizedBox(height: 22),
                   Row(children: [

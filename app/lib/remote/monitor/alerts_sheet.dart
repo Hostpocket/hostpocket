@@ -38,8 +38,8 @@ class _AlertsSheetState extends State<AlertsSheet> {
   @override
   Widget build(BuildContext context) {
     final alerts = HostAlerts.instance;
-    // Windows reports only its battery so far: don't offer alerts that could
-    // never fire.
+    // Not every computer reports everything (Windows has no heat reading, and
+    // before 0.26.1 only its battery): don't offer alerts that never fire.
     final v = RemoteEngine.active.value?.vitals;
     final full = v == null || v.containsKey('cpu');
     return ValueListenableBuilder<AlertSettings>(
@@ -74,7 +74,7 @@ class _AlertsSheetState extends State<AlertsSheet> {
                     child: Column(children: [
                       _toggle('An agent needs my answer', s.agents,
                           (v) => alerts.save(s.copyWith(agents: v))),
-                      if (full) _toggle('The computer is overheating', s.hot,
+                      if (v == null || v.containsKey('thermal')) _toggle('The computer is overheating', s.hot,
                           (v) => alerts.save(s.copyWith(hot: v))),
                       const SizedBox(height: 8),
                       if (full) _Level('CPU stays above', s.cpu, 50, 100,

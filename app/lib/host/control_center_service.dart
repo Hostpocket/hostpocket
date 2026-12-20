@@ -8,6 +8,7 @@ import '../core/protocol.dart';
 import '../session/peer_session.dart';
 import 'demo_mode.dart';
 import 'usage_service.dart';
+import 'windows_stats.dart';
 
 /// One controllable app in the phone's control center.
 class CcApp {
@@ -382,16 +383,27 @@ class ControlCenterService {
         pct = int.tryParse(parts.first.trim());
         charging = parts.length > 1 && parts[1].trim() == '2';
       } catch (_) {}
+      int? cpu;
+      (int, int)? ram;
+      try {
+        cpu = await _win.cpu();
+        ram = WindowsStats.memory();
+      } catch (_) {}
       return {
         'battery': pct,
         'charging': charging,
         'onBattery': !charging,
         'awake': false,
         'frozen': _frozen.toList(),
+        if (cpu != null) 'cpu': cpu,
+        if (ram != null) 'ramUsed': ram.$1,
+        if (ram != null) 'ramTotal': ram.$2,
       };
     }
     return {'battery': null, 'frozen': _frozen.toList()};
   }
+
+  late final _win = WindowsStats();
 
   /// App ids currently SIGSTOP-frozen (zero CPU) to save battery.
   final _frozen = <String>{};
@@ -437,6 +449,12 @@ class ControlCenterService {
     // Top processes by MEMORY (`-m` sorts by rss; `-r` would sort by CPU —
     // that was the bug showing WindowServer at 0.0G on top). RSS is in KB.
     final procs = <Map<String, dynamic>>[];
+    if (Platform.isWindows) {
+      try {
+        procs.addAll(await _win.processes());
+      } catch (_) {}
+      return {...base, 'procs': procs};
+    }
     try {
       final r = await Process.run('ps', ['-Amo', 'pid,rss,pcpu,comm']);
       final lines = (r.stdout as String).split('\n').skip(1);

@@ -39,6 +39,8 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
+          flutter test test/windows_stats_test.dart
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           flutter build windows --release --dart-define=TETHER_SIGNALING=$env:TETHER_SIGNALING
       - name: Bundle DLL + zip
         shell: pwsh

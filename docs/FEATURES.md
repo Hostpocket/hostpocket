@@ -46,7 +46,7 @@ No AI is built into Hostpocket. The agent connects straight to your computer, en
 | Feature | What it does | Try it | Works on |
 |---|---|---|---|
 | **An agent needs you** | Your phone says which agent is waiting. One tap takes you to it. | Leave the board and let an agent ask a question. | Mac, Windows |
-| **Computer alerts** | CPU, memory, heat and battery, at the levels you choose. Windows reports its battery only. | Open Monitor, tap the bell, set memory to 80%. | Mac, Windows |
+| **Computer alerts** | CPU, memory, heat and battery, at the levels you choose. Windows can't tell its heat. | Open Monitor, tap the bell, set memory to 80%. | Mac, Windows |
 | **Alerts from your own scripts** | One command sends a message to your phone. The command comes with the one-line installer. | `npm run build && hostpocket notify "build done"` | Mac |
 
 Alerts arrive while the phone is connected. A locked iPhone pauses web apps, so it may stay quiet until you open Hostpocket again.
@@ -66,7 +66,7 @@ Alerts arrive while the phone is connected. A locked iPhone pauses web apps, so 
 
 | Feature | What it does | Try it | Works on |
 |---|---|---|---|
-| **Monitor** | What is using the processor and memory right now. Quit the culprit from the phone. | Fans loud? Open Monitor and stop the top process. | Mac |
+| **Monitor** | What is using the processor and memory right now. Quit the culprit from the phone. More detail on a Mac. | Fans loud? Open Monitor and stop the top process. | Mac, Windows |
 | **Relief** | Free up memory when the Mac slows down, and see the biggest users. | Tap Free memory and watch the number change. | Mac |
 
 ## Your servers

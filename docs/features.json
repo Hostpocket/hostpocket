@@ -42,7 +42,7 @@
       "id": "alerts", "name": "Told when it matters",
       "items": [
         {"name": "An agent needs you", "what": "Your phone says which agent is waiting. One tap takes you to it.", "try": "Leave the board and let an agent ask a question.", "where": "Alerts", "on": ["mac", "windows"], "new": "0.25.2"},
-        {"name": "Computer alerts", "what": "CPU, memory, heat and battery, at the levels you choose.", "try": "Open Monitor, tap the bell, set memory to 80%.", "where": "Alerts", "on": ["mac", "windows"], "note": "Windows reports its battery only."},
+        {"name": "Computer alerts", "what": "CPU, memory, heat and battery, at the levels you choose.", "try": "Open Monitor, tap the bell, set memory to 80%.", "where": "Alerts", "on": ["mac", "windows"], "note": "Windows can't tell its heat."},
         {"name": "Alerts from your own scripts", "what": "One command sends a message to your phone.", "try": "npm run build && hostpocket notify \"build done\"", "code": true, "where": "Any terminal", "on": ["mac"], "note": "The command comes with the one-line installer.", "new": "0.25.2"}
       ],
       "note": "Alerts arrive while the phone is connected. A locked iPhone pauses web apps, so it may stay quiet until you open Hostpocket again."
@@ -61,7 +61,7 @@
     {
       "id": "health", "name": "Looking after the computer",
       "items": [
-        {"name": "Monitor", "what": "What is using the processor and memory right now. Quit the culprit from the phone.", "try": "Fans loud? Open Monitor and stop the top process.", "where": "Monitor", "on": ["mac"]},
+        {"name": "Monitor", "what": "What is using the processor and memory right now. Quit the culprit from the phone.", "try": "Fans loud? Open Monitor and stop the top process.", "where": "Monitor", "on": ["mac", "windows"], "note": "More detail on a Mac."},
         {"name": "Relief", "what": "Free up memory when the Mac slows down, and see the biggest users.", "try": "Tap Free memory and watch the number change.", "where": "Relief", "on": ["mac"]}
       ]
     },
