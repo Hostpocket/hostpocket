@@ -69,7 +69,8 @@ class AgentAsk {
       required this.title,
       required this.detail,
       this.where,
-      this.always});
+      this.always,
+      this.why});
   final String id, agent;
 
   /// "Run a command", "Use the mouse and keyboard", …
@@ -83,6 +84,39 @@ class AgentAsk {
   /// can be allowed.
   final String? always;
 
+  /// Why it needs a yes at all: "It touches keys or passwords."
+  final String? why;
+
+  /// What happens after a yes, in one or two plain sentences.
+  String get means {
+    final yes = switch (title) {
+      'Run a command' =>
+        'Allow runs exactly this command, once, on your computer.',
+      'Read a private file' =>
+        '$agent gets to read this file. It may hold keys or passwords.',
+      'Change a file' => 'Allow replaces this file with the text above.',
+      'Create a file' => 'Allow creates this file on your computer.',
+      'See the screen' =>
+        '$agent sees whatever is on the screen then, including private things.',
+      'Open a web page' => 'Allow opens this page in your browser.',
+      'Open an app' => 'Allow opens this app on your computer.',
+      'Switch to another window' => 'Allow brings this window to the front.',
+      'Use the mouse and keyboard' =>
+        'Allow does these steps in the app that is in front. Check for steps '
+            'that send, buy or delete something.',
+      'Write to Claude Code' =>
+        'Allow types this into the session and sends it. Claude Code then acts on it.',
+      'Has a question' => '$agent gets your answer and goes on from there.',
+      _ => 'Allow lets $agent do this once.',
+    };
+    return why == null || title == 'Read a private file' ? yes : '$yes $why';
+  }
+
+  /// What the third button does.
+  String? get alwaysMeans => always == null
+      ? null
+      : 'Always allow stops asking about $always until this invitation ends.';
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'agent': agent,
@@ -90,6 +124,7 @@ class AgentAsk {
         'detail': detail,
         if (where != null) 'where': where,
         if (always != null) 'always': always,
+        if (why != null) 'why': why,
       };
   static AgentAsk fromJson(Map<String, dynamic> j) => AgentAsk(
         id: '${j['id']}',
@@ -98,6 +133,7 @@ class AgentAsk {
         detail: '${j['detail']}',
         where: j['where'] as String?,
         always: j['always'] as String?,
+        why: j['why'] as String?,
       );
 }
 
@@ -166,6 +202,6 @@ If you have a terminal, this is the fastest way:
   node hostpocket.mjs '$link' guide
   node hostpocket.mjs '$link' run 'git status' --cwd '~/code/my-app'
 
-If you only have a browser, open the link. It is a plain text page with a command box, and a JavaScript function: await hostpocket.run("git status", {cwd: "~/code/my-app"}).
+If you only have a browser, open the link. It is a plain page with a command box, buttons to open apps and press things by name, and a JavaScript function: await hostpocket.run("git status", {cwd: "~/code/my-app"}).
 
 Read the short guide first. Some commands wait for my approval; keep checking the job until it finishes.''';

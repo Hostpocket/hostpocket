@@ -40,13 +40,22 @@ void main() {
   late Directory dir;
   late Shim shim;
   late AgentAccess access;
-  final told = <String>[];
+  final told = <String>[], focused = <String>[];
+  var front = <String, dynamic>{};
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     dir = Directory(Directory.systemTemp.createTempSync('hp-agent').resolveSymbolicLinksSync());
     shim = Shim();
     told.clear();
+    focused.clear();
+    Map<String, dynamic> e(String kind, String name, double x, double y, [Map<String, dynamic> more = const {}]) =>
+        {'kind': kind, 'name': name, 'x': x, 'y': y, 'w': 100.0, 'h': 40.0, ...more};
+    front = {'app': 'Google Chrome', 'window': 'Chat', 'items': [
+      e('text', 'Send', 10, 10), e('button', 'Send', 670, 430), e('button', 'Send later', 10, 700),
+      e('button', 'Delete', 0, 0, {'off': true}), e('field', 'Message Daisy', 10, 500, {'value': 'api_key=sk-abcdefghijklmnopqrstuvwx1234', 'focused': true}),
+      e('button', 'Far away', 5000, 10), e('button', 'Reply all', 1, 1), e('button', 'Reply later', 1, 90),
+    ]};
     access = AgentAccess(
         server: Uri.parse('ws://127.0.0.1:9/ws'),
         askFor: const Duration(seconds: 5),
@@ -59,7 +68,14 @@ void main() {
               told.add(t);
               return true;
             },
-            about: () async => {'name': 'Studio', 'os': 'macos'}));
+            about: () async => {'name': 'Studio', 'os': 'macos'},
+            elements: () async => front,
+            windows: () async => [
+                  {'app': 'Code', 'path': '/A/Code.app', 'wid': 1, 'title': 'app.dart — shop'},
+                  {'app': 'Google Chrome', 'path': '/A/Google Chrome.app', 'wid': 2, 'title': 'Inbox',
+                    'tabs': [{'title': 'Inbox'}, {'title': 'Google Chat - Daisy'}]},
+                ],
+            focus: (w, tab) async => focused.add('${w['wid']} $tab')));
   });
   tearDown(() async {
     await access.shutdown();
@@ -263,5 +279,50 @@ void main() {
     await again.start();
     expect([for (final p in again.state.passes) (p.id, p.level)], [(b, AgentLevel.look)]);
     await again.shutdown();
+  });
+
+  test('names instead of pixels: look, press, windows, switch', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    final seen = await access.use(id, 'look', {});
+    expect(seen['items'], contains('button: Send later'));
+    expect(seen['items'], contains('button: Delete (disabled)'));
+    expect('${seen['items']}', isNot(contains('abcdefghijklmnop')), reason: 'keys stay hidden');
+    // No screenshot needed, and the button wins over the text on it.
+    await access.use(id, 'act', {'look': false, 'steps': [{'press': 'send'}, {'press': 'button: Send later'}, {'type': 'hi'}, {'key': 'enter'}]});
+    expect(shim.did.where((d) => d.startsWith('tap')), ['tap 0.5 0.5 0', 'tap ${60 / 1440} ${720 / 900} 0']);
+    for (final bad in ['Delete', 'Far away', 'reply', 'nope', '']) {
+      await expectLater(access.use(id, 'act', {'look': false, 'steps': [{'press': bad}]}), throwsA(isA<AgentSays>()), reason: bad);
+    }
+    // Positions still need a picture to count in.
+    await expectLater(access.use(id, 'act', {'look': false, 'steps': [{'click': [1, 1]}]}), throwsA(isA<AgentSays>()));
+
+    expect('${(await access.use(id, 'windows', {}))['windows']}', contains('Google Chat - Daisy'));
+    await access.use(id, 'switch', {'app': 'code'});
+    await access.use(id, 'switch', {'title': 'daisy'});
+    expect(focused, ['1 null', '2 2']);
+    await expectLater(access.use(id, 'switch', {'app': 'Xcode'}), throwsA(isA<AgentSays>()));
+  });
+
+  test('an agent can never press anything in Hostpocket itself', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    front = {'app': 'Hostpocket', 'own': true, 'items': []};
+    await expectLater(access.use(id, 'act', {'look': false, 'steps': [{'press': 'Allow'}]}), throwsA(isA<AgentSays>()));
+    await expectLater(access.use(id, 'look', {}), throwsA(isA<AgentSays>()));
+    expect(shim.did.where((d) => d.startsWith('tap')), isEmpty);
+  });
+
+  test('looking asks first, and the request says what a yes means', () async {
+    final (id, _) = await invite(AgentLevel.ask);
+    final looking = access.use(id, 'look', {});
+    await pumpEventQueue();
+    final a = AgentAsk.fromJson(jsonDecode(jsonEncode(access.state.asks.single.toJson())) as Map<String, dynamic>);
+    expect(a.means, contains('sees whatever is on the screen'));
+    expect(a.alwaysMeans, contains('until this invitation ends'));
+    access.answer(a.id, yes: false);
+    await expectLater(looking, throwsA(isA<AgentSays>()));
+
+    final run = access.use(id, 'run', {'command': 'git push', 'cwd': dir.path, 'wait': 0});
+    await run;
+    expect(access.state.asks.single.means, 'Allow runs exactly this command, once, on your computer. It can change things.');
   });
 }

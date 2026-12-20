@@ -273,6 +273,28 @@ class AppCatalog {
     }
   }
 
+  /// What the window in front contains, by name: {app, window, items:
+  /// [{kind, name, x, y, w, h}], more}. Positions are screen points.
+  Future<Map<String, dynamic>> elements() async {
+    if (!Platform.isMacOS) throw 'This works on a Mac only for now.';
+    final r = await _win.invokeMethod<Map<dynamic, dynamic>>('elements');
+    return (r ?? const {}).cast<String, dynamic>();
+  }
+
+  /// Every open window: [{app, path, wid, title, …}], front-most app first.
+  Future<List<Map<String, dynamic>>> allWindows() async {
+    if (!Platform.isMacOS) throw 'This works on a Mac only for now.';
+    final out = <Map<String, dynamic>>[];
+    for (final path in (await running()).take(40)) {
+      try {
+        for (final w in await windows(path)) {
+          out.add({'app': _appName(path), 'path': path, ...w});
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
   int _focusSeq = 0;
 
   /// Bring one exact window forward. Only the LATEST request runs: taps

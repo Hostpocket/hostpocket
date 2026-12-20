@@ -25,7 +25,10 @@ class AgentReach {
       required this.display,
       required this.sessions,
       required this.notify,
-      required this.about});
+      required this.about,
+      this.elements,
+      this.windows,
+      this.focus});
   final InputShim shim;
   final Future<DisplayRect> Function() display;
   final ClaudeSessions sessions;
@@ -35,6 +38,12 @@ class AgentReach {
 
   /// Name, system, battery.
   final Future<Map<String, dynamic>> Function() about;
+
+  /// The window in front by name, every open window, and bringing one forward
+  /// (AppCatalog). Null where the system can't do it.
+  final Future<Map<String, dynamic>> Function()? elements;
+  final Future<List<Map<String, dynamic>>> Function()? windows;
+  final Future<void> Function(Map<String, dynamic> window, int? tab)? focus;
 }
 
 class _Pass {
@@ -399,6 +408,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       required String detail,
       String? where,
       String? always,
+      String? why,
       String? grant}) async {
     final key = grant ?? always;
     if (key != null && p.yesTo.contains(key)) return true;
@@ -412,7 +422,8 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         title: title,
         detail: detail,
         where: where,
-        always: always);
+        always: always,
+        why: why);
     final c = Completer<(bool, bool)>();
     _asks[a.id] = (a, c);
     notifyListeners();
@@ -531,6 +542,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                   title: 'Run a command',
                   detail: cmd,
                   where: cwd,
+                  why: why,
                   always: AgentRules.kind(cmd))) {
             if (!j.over) j.end('denied');
             _log(p.name, cmd, 'not allowed');
@@ -618,14 +630,73 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         _log(p.name, 'Wrote $path', 'ok');
         return {'path': path, 'written': text.length};
 
-      case 'screenshot':
+      case 'windows':
+        await _maySee(p);
+        final all = await _onMac(reach.windows);
+        _log(p.name, 'Listed the open windows', 'ok');
+        return {
+          'windows': [
+            for (final w in all.take(120))
+              {
+                'app': w['app'],
+                'title': AgentRules.hideSecrets('${w['title']}'),
+                if (w['minimized'] == true) 'minimized': true,
+                if (w['tabs'] is List)
+                  'tabs': [
+                    for (final t in (w['tabs'] as List).take(60))
+                      AgentRules.hideSecrets('${(t as Map)['title']}')
+                  ],
+              }
+          ]
+        };
+
+      case 'switch':
+        final name = '${a['app'] ?? ''}'.trim(),
+            title = '${a['title'] ?? ''}'.trim();
+        if (name.isEmpty && title.isEmpty) {
+          throw const AgentSays(
+              'Give an app, a title, or both. Call windows for the list.');
+        }
         if (p.level != AgentLevel.full &&
             !await _ok(p,
-                title: 'See the screen',
-                detail: 'Take screenshots of this computer.',
-                always: 'screenshots')) {
+                title: 'Switch to another window',
+                detail: [name, title].where((s) => s.isNotEmpty).join(': '),
+                always: 'switching windows')) {
           throw const AgentSays('The owner said no.');
         }
+        final (w, tab) =
+            pickWindow(await _onMac(reach.windows), app: name, title: title);
+        await reach.focus!(w, tab);
+        p.shot = null; // positions from before mean nothing now
+        _log(p.name, 'Switched to ${w['app']}: ${w['title']}', 'ok');
+        return {'app': w['app'], 'title': w['title']};
+
+      case 'look':
+        await _maySee(p);
+        final r = await _look();
+        _log(p.name, 'Read the window ${r['app']}', 'ok');
+        return {
+          'app': r['app'],
+          'window': AgentRules.hideSecrets('${r['window'] ?? ''}'),
+          'items': [
+            for (final e in _items(r))
+              [
+                '${e['kind']}: ${AgentRules.hideSecrets('${e['name']}')}',
+                if (e['value'] != null)
+                  '= ${AgentRules.hideSecrets('${e['value']}')}',
+                if (e['on'] != null) e['on'] == true ? '(on)' : '(off)',
+                if (e['off'] == true) '(disabled)',
+                if (e['focused'] == true) '(typing goes here)',
+              ].join(' ')
+          ],
+          if (r['more'] == true)
+            'note': 'There is more than this. Scroll, or take a screenshot.',
+          if (_items(r).isEmpty)
+            'note': 'This app does not say what it shows. Take a screenshot.',
+        };
+
+      case 'screenshot':
+        await _maySee(p);
         _log(p.name, 'Took a screenshot', 'ok');
         return _screenshot(p);
 
@@ -668,15 +739,15 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             .toList();
         if (steps.isEmpty) {
           throw const AgentSays(
-              'Give steps, for example [{"click":[400,300]},{"type":"hello"},{"key":"enter"}].');
+              'Give steps, for example [{"press":"Search"},{"type":"hello"},{"key":"enter"}].');
         }
         if (_asks.values.any((x) => x.$1.agent == p.name)) {
           throw const AgentSays(
               'Something is waiting for the owner. Wait for that first.');
         }
-        if (p.shot == null) {
+        if (p.shot == null && steps.any((s) => s.keys.any(_byPosition.contains))) {
           throw const AgentSays(
-              'Take a screenshot first. Positions are pixels in it.');
+              'Take a screenshot first. Positions are pixels in it. Or press something by its name: {"press":"Save"}.');
         }
         if (p.level != AgentLevel.full &&
             !await _ok(p,
@@ -748,7 +819,108 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         return {'sent': true, 'hint': 'Call sessions to see its state.'};
     }
     throw AgentSays(
-        'There is no tool called $tool. Call status, run, job, stop, read, write, screenshot, open, act, ask, notify, sessions or tell.');
+        'There is no tool called $tool. Call status, run, job, stop, read, write, windows, switch, look, screenshot, open, act, ask, notify, sessions or tell.');
+  }
+
+  static const _byPosition = {'click', 'double', 'right', 'move', 'drag'};
+
+  Future<void> _maySee(_Pass p) async {
+    if (p.level == AgentLevel.full ||
+        await _ok(p,
+            title: 'See the screen',
+            detail: 'See what is on this computer’s screen: screenshots, '
+                'window titles and the text in the window in front.',
+            always: 'screenshots')) {
+      return;
+    }
+    throw const AgentSays('The owner said no.');
+  }
+
+  static Future<T> _onMac<T>(Future<T> Function()? f) async {
+    if (f == null) {
+      throw const AgentSays('This works on a Mac only for now.');
+    }
+    return f();
+  }
+
+  Future<Map<String, dynamic>> _look() async {
+    final r = await _onMac(reach.elements);
+    if (r['error'] == 'permission') {
+      throw const AgentSays(
+          'The owner needs to allow Accessibility for Hostpocket on the Mac.');
+    }
+    if (r['own'] == true) {
+      throw const AgentSays(
+          'Hostpocket itself is in front. Agents can’t use it. Switch to another window.');
+    }
+    return r;
+  }
+
+  static List<Map<String, dynamic>> _items(Map<String, dynamic> r) => [
+        for (final e in (r['items'] as List? ?? const []).whereType<Map>())
+          e.cast<String, dynamic>()
+      ];
+
+  /// The one window that fits best. The title may also be a browser tab's.
+  @visibleForTesting
+  static (Map<String, dynamic>, int?) pickWindow(
+      List<Map<String, dynamic>> all,
+      {String app = '',
+      String title = ''}) {
+    final a = app.toLowerCase(), t = title.toLowerCase();
+    bool has(Object? s, String q) => '$s'.toLowerCase().contains(q);
+    final ofApp = [
+      ...all.where((w) => '${w['app']}'.toLowerCase() == a),
+      ...all.where((w) => '${w['app']}'.toLowerCase() != a && has(w['app'], a)),
+    ];
+    for (final w in ofApp) {
+      if (has(w['title'], t)) return (w, null);
+    }
+    for (final w in ofApp) {
+      final tabs = w['tabs'] as List? ?? const [];
+      final i = tabs.indexWhere((x) => has((x as Map)['title'], t));
+      if (i >= 0) return (w, i + 1);
+    }
+    throw AgentSays(
+        'No open window fits. Open now: ${all.take(30).map((w) => '${w['app']}: ${w['title']}').join('; ')}. To start an app use open.');
+  }
+
+  /// What "press Save" means in [items]. Never guesses between two things.
+  @visibleForTesting
+  static Map<String, dynamic> pickItem(
+      List<Map<String, dynamic>> items, String what) {
+    var q = what.trim().toLowerCase();
+    String? kind;
+    // "button: Save", the way look writes it.
+    final m = RegExp(r'^([a-z ]+): (.+)$').firstMatch(q);
+    if (m != null && items.any((e) => e['kind'] == m.group(1))) {
+      kind = m.group(1);
+      q = m.group(2)!;
+    }
+    final on = [
+      for (final e in items)
+        if (e['off'] != true && (kind == null || e['kind'] == kind)) e
+    ];
+    String name(Map e) => '${e['name']}'.trim().toLowerCase();
+    for (final test in <bool Function(Map)>[
+      (e) => name(e) == q,
+      (e) => q.isNotEmpty && name(e).startsWith(q),
+      (e) => q.isNotEmpty && name(e).contains(q),
+    ]) {
+      var hit = on.where(test).toList();
+      // A button and the text on it carry the same name.
+      final real = hit
+          .where((e) => !const {'text', 'image', 'cell', 'row'}.contains(e['kind']))
+          .toList();
+      if (real.isNotEmpty) hit = real;
+      if (hit.length == 1) return hit.first;
+      if (hit.length > 1) {
+        throw AgentSays(
+            'Several things fit "$what": ${hit.take(8).map((e) => '${e['kind']}: ${e['name']}').join('; ')}. Give the whole name, or take a screenshot and click.');
+      }
+    }
+    throw AgentSays(
+        'There is nothing called "$what" in the window in front. Call look for what is there.');
   }
 
   static String _say(Map<String, dynamic> s) => s.entries
@@ -809,7 +981,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
 
   Future<void> _act(_Pass p, List<Map<String, dynamic>> steps) async {
     final d = await reach.display(), s = reach.shim;
-    final (w, h) = p.shot!;
+    final (w, h) = p.shot ?? (1, 1);
     (double, double) at(Object? v) {
       if (v is List && v.length >= 2 && v[0] is num && v[1] is num) {
         final x = (v[0] as num) / w, y = (v[1] as num) / h;
@@ -853,6 +1025,18 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
               await gap(16);
             }
             await s.pointerButton(x2, y2, d, 0, down: false);
+          case 'press':
+            final e = pickItem(_items(await _look()), '$value');
+            final x = ((e['x'] as num) + (e['w'] as num) / 2 - d.x) / d.w,
+                y = ((e['y'] as num) + (e['h'] as num) / 2 - d.y) / d.h;
+            if (x < 0 || x > 1 || y < 0 || y > 1) {
+              throw AgentSays(
+                  '"$value" is outside the main screen. Scroll to it, or use the keyboard.');
+            }
+            await s.pointerMove(x, y, d);
+            await gap(40);
+            await s.tap(x, y, d, 0);
+            await gap(150);
           case 'type':
             await s.text('$value');
           case 'key':
@@ -890,7 +1074,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             await gap(((value as num) * 1000).round().clamp(0, 10000));
           default:
             throw AgentSays(
-                'I don\'t know the step "$key". Use click, double, right, move, drag, type, key, scroll or wait.');
+                'I don\'t know the step "$key". Use press, type, key, click, double, right, move, drag, scroll or wait.');
         }
       }
       await gap(90);

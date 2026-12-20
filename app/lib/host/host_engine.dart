@@ -200,6 +200,11 @@ class HostEngine extends ChangeNotifier {
           if (v['battery'] != null) 'charging': v['charging'],
         };
       },
+      elements: Platform.isMacOS ? appCatalog.elements : null,
+      windows: Platform.isMacOS ? appCatalog.allWindows : null,
+      focus: (w, tab) => appCatalog.focusWindow(
+          '${w['path']}', w['wid'] as int,
+          asId: w['asId'] as int?, tabIndex: tab),
     ),
   );
 

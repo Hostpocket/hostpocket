@@ -44,7 +44,26 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; }
   <button type="button" id="stop" disabled>Stop command</button>
   <button type="button" data-tool="status" disabled>Computer status</button>
   <button type="button" data-tool="sessions" disabled>Claude Code sessions</button>
+</form>
+
+<h2>Use apps</h2>
+<form id="apps">
+  <button type="button" data-tool="windows" disabled>List open windows</button>
+  <button type="button" data-tool="look" disabled>Read the window in front</button>
   <button type="button" data-tool="screenshot" disabled>Take screenshot</button>
+  <label for="app">App or web address to open, or window title to switch to</label>
+  <input id="app" name="app" spellcheck="false" autocapitalize="off" placeholder="Visual Studio Code">
+  <button type="button" data-with="app" data-do="open" disabled>Open app or page</button>
+  <button type="button" data-with="app" data-do="switch" disabled>Switch to window</button>
+  <label for="press">Name of the button, link or field to press</label>
+  <input id="press" name="press" spellcheck="false" autocapitalize="off" placeholder="Save">
+  <button type="button" data-with="press" data-do="press" disabled>Press it</button>
+  <label for="text">Text to type where the cursor is</label>
+  <textarea id="text" name="text" spellcheck="false" autocapitalize="off"></textarea>
+  <button type="button" data-with="text" data-do="type" disabled>Type text</button>
+  <label for="key">Keys to press</label>
+  <input id="key" name="key" spellcheck="false" autocapitalize="off" placeholder="cmd+shift+p">
+  <button type="button" data-with="key" data-do="key" disabled>Press keys</button>
 </form>
 
 <h2 id="result">Result</h2>
@@ -61,8 +80,11 @@ await hostpocket.job({ id: "j1", since: 0, wait: 50 })      // follow a long one
 await hostpocket.read({ path: "~/code/app/README.md" })
 await hostpocket.sessions()
 await hostpocket.tell({ session: "title", text: "message for Claude Code" })
+await hostpocket.windows()
+await hostpocket.switch({ app: "Code" })                   // or { title: "part of a window or tab title" }
+await hostpocket.look()                                    // the window in front, as text
+await hostpocket.act({ steps: [{ press: "Search" }, { type: "hello" }, { key: "enter" }], look: false })
 await hostpocket.screenshot()                              // shown on this page
-await hostpocket.act({ steps: [{ click: [400, 300] }, { type: "hello" }, { key: "enter" }] })
 await hostpocket.ask({ question: "Shall I send it?" })</pre>
 
 <h2>Guide</h2>
@@ -81,7 +103,7 @@ await hostpocket.ask({ question: "Shall I send it?" })</pre>
   if (location.hash) history.replaceState(null, '', location.pathname);
   var loaded = new Promise(function (ok) { window.hostpocketLoaded = function (api) { window.hostpocket = api; ok(api); }; });
   window.hostpocketLink = link;
-  var names = ['status', 'run', 'job', 'stop', 'read', 'write', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
+  var names = ['status', 'run', 'job', 'stop', 'read', 'write', 'windows', 'switch', 'look', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
   early.ready.catch(function () {});
   names.forEach(function (n) { early[n] = function () { var a = arguments; return loaded.then(function (api) { return api[n].apply(api, a); }); }; });
   window.hostpocket = early;
@@ -148,6 +170,19 @@ $('form').addEventListener('submit', (e) => {
 $('command').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('form').requestSubmit(); });
 $('stop').addEventListener('click', () => current && api.stop({ id: current }).catch(fail));
 document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => { state('Working…'); $('screen').replaceChildren(); api[b.dataset.tool]().catch(fail); }));
+const does = {
+  open: (v) => api.open({ what: v }),
+  switch: (v) => api.switch({ title: v }).catch((e) => api.switch({ app: v }).catch(() => { throw e; })),
+  press: (v) => api.act({ steps: [{ press: v }], look: false }),
+  type: (v) => api.act({ steps: [{ type: v }], look: false }),
+  key: (v) => api.act({ steps: [{ key: v }], look: false }),
+};
+document.querySelectorAll('[data-do]').forEach((b) => b.addEventListener('click', () => {
+  const v = $(b.dataset.with).value;
+  if (!v.trim()) return state('Fill in the field above the button first.');
+  state('Working…'); $('screen').replaceChildren(); does[b.dataset.do](v).catch(fail);
+}));
+$('apps').addEventListener('submit', (e) => e.preventDefault());
 api.ready = get().then((x) => x.info);
 window.hostpocketLoaded(api);
 api.ready.catch((e) => status(link ? e.message : $('status').textContent));

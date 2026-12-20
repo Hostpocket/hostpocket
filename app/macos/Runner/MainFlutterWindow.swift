@@ -160,6 +160,12 @@ class MainFlutterWindow: NSWindow {
             result(out)
           }
         }
+      case "elements":
+        // Slow apps answer slowly: never on the main thread.
+        DispatchQueue.global(qos: .userInitiated).async {
+          let out = ScreenWords.read()
+          DispatchQueue.main.async { result(out) }
+        }
       case "focus":
         guard let path = args["path"] as? String, let wid = args["wid"] as? Int
         else { result(false); return }
@@ -381,5 +387,106 @@ enum TetherWindows {
       }
     }
     return raised
+  }
+}
+
+/// The named things in the window in front (buttons, fields, links, text) with
+/// their place, from the accessibility tree. Lets an agent press "Save" instead
+/// of guessing where it is in a picture.
+enum ScreenWords {
+  static let kinds: [String: String] = [
+    "AXButton": "button", "AXMenuButton": "button", "AXPopUpButton": "menu",
+    "AXCheckBox": "checkbox", "AXRadioButton": "option", "AXTextField": "field",
+    "AXTextArea": "field", "AXSearchField": "field", "AXComboBox": "field",
+    "AXLink": "link", "AXMenuItem": "menu item", "AXMenuBarItem": "menu",
+    "AXTab": "tab", "AXStaticText": "text", "AXHeading": "text",
+    "AXRow": "row", "AXCell": "cell", "AXImage": "image", "AXSlider": "slider",
+    "AXDisclosureTriangle": "button", "AXIncrementor": "button",
+  ]
+
+  static func read() -> [String: Any] {
+    guard AXIsProcessTrusted() else { return ["error": "permission"] }
+    var front: NSRunningApplication?
+    DispatchQueue.main.sync { front = NSWorkspace.shared.frontmostApplication }
+    guard let app = front else { return ["error": "none"] }
+    let name = app.localizedName ?? ""
+    if app.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+      return ["app": name, "own": true, "items": []]
+    }
+    let ax = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(ax, 0.6)
+    var out = walk(ax)
+    if out.items.count < 25 {
+      // Browsers and Electron apps describe their pages only when asked.
+      let electron = AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+      if !electron { AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
+      for _ in 0..<4 {
+        Thread.sleep(forTimeInterval: 0.35)
+        let again = walk(ax)
+        let grown = again.items.count > out.items.count
+        if grown { out = again } else if out.items.count >= 25 { break }
+      }
+      if !electron { AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
+    }
+    return ["app": name, "window": out.title, "items": out.items, "more": out.more]
+  }
+
+  private static func get(_ e: AXUIElement, _ a: String) -> CFTypeRef? {
+    var v: CFTypeRef?
+    return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil
+  }
+
+  private static func walk(_ app: AXUIElement) -> (title: String, items: [[String: Any]], more: Bool) {
+    var roots: [AXUIElement] = []
+    var title = ""
+    for a in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] where roots.isEmpty {
+      if let w = get(app, a), CFGetTypeID(w) == AXUIElementGetTypeID() {
+        let win = w as! AXUIElement
+        title = get(win, kAXTitleAttribute) as? String ?? ""
+        roots.append(win)
+      }
+    }
+    if let m = get(app, kAXMenuBarAttribute), CFGetTypeID(m) == AXUIElementGetTypeID() {
+      roots.append(m as! AXUIElement)
+    }
+    let names = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute,
+                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXSubroleAttribute,
+                 kAXEnabledAttribute, kAXFocusedAttribute, "AXPlaceholderValue"] as CFArray
+    var items: [[String: Any]] = []
+    var queue = roots, at = 0
+    let stop = Date().addingTimeInterval(2.5)
+    while at < queue.count, at < 6000, items.count < 300, Date() < stop {
+      let e = queue[at]
+      at += 1
+      var raw: CFArray?
+      guard AXUIElementCopyMultipleAttributeValues(e, names, AXCopyMultipleAttributeOptions(), &raw) == .success,
+        let v = raw as? [AnyObject], v.count == 11 else { continue }
+      let role = v[0] as? String ?? ""
+      if let kids = v[6] as? [AXUIElement], role != "AXMenuBarItem" { queue.append(contentsOf: kids.prefix(400)) }
+      guard let kind = kinds[role] else { continue }
+      var p = CGPoint.zero, z = CGSize.zero
+      guard CFGetTypeID(v[4]) == AXValueGetTypeID(), CFGetTypeID(v[5]) == AXValueGetTypeID() else { continue }
+      AXValueGetValue(v[4] as! AXValue, .cgPoint, &p)
+      AXValueGetValue(v[5] as! AXValue, .cgSize, &z)
+      if z.width < 3 || z.height < 3 { continue }
+      let secret = (v[7] as? String) == "AXSecureTextField"
+      let value = secret ? "" : (v[3] as? String ?? "")
+      func text(_ i: Int) -> String { (v[i] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+      var label = text(1)
+      if label.isEmpty { label = text(2) }
+      if label.isEmpty { label = text(10) }
+      if label.isEmpty, kind != "field" { label = value }
+      if label.isEmpty, kind != "field" { continue }
+      var item: [String: Any] = [
+        "kind": secret ? "password field" : kind, "name": String(label.prefix(160)),
+        "x": Double(p.x), "y": Double(p.y), "w": Double(z.width), "h": Double(z.height),
+      ]
+      if kind == "field", !value.isEmpty { item["value"] = String(value.prefix(160)) }
+      if kind == "checkbox" || kind == "option", let n = v[3] as? NSNumber { item["on"] = n.intValue != 0 }
+      if let on = v[8] as? NSNumber, !on.boolValue { item["off"] = true }
+      if let f = v[9] as? NSNumber, f.boolValue { item["focused"] = true }
+      items.append(item)
+    }
+    return (title, items, at < queue.count)
   }
 }
