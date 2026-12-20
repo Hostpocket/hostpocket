@@ -71,17 +71,30 @@ await hostpocket.ask({ question: "Shall I send it?" })</pre>
 <pre id="tools"></pre>
 <p class="soft">In a terminal: <code>curl -fsSL https://hostpocket-app.vercel.app/agent/hostpocket.mjs -o hostpocket.mjs</code>, then <code>node hostpocket.mjs '&lt;link&gt;' guide</code>. With <code>mcp</code> instead of <code>guide</code> it is an MCP server.</p>
 
+<script>
+// First thing on the page, so a command given before the rest has loaded waits
+// for it instead of failing.
+(function () {
+  var link = location.hash.length > 10 ? location.href : '';
+  try { link = link || sessionStorage.getItem('hostpocket.link') || ''; if (link) sessionStorage.setItem('hostpocket.link', link); } catch (e) {}
+  // Out of the address bar, so a screenshot or the history doesn't hold it.
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  var loaded = new Promise(function (ok) { window.hostpocketLoaded = function (api) { window.hostpocket = api; ok(api); }; });
+  window.hostpocketLink = link;
+  var names = ['status', 'run', 'job', 'stop', 'read', 'write', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
+  early.ready.catch(function () {});
+  names.forEach(function (n) { early[n] = function () { var a = arguments; return loaded.then(function (api) { return api[n].apply(api, a); }); }; });
+  window.hostpocket = early;
+})();
+</script>
 <script type="module">
 import { connect, GUIDE, TOOLS } from './client.js';
 const $ = (id) => document.getElementById(id);
 $('guide').textContent = GUIDE;
 $('tools').textContent = TOOLS.map((t) => `${t.name}(${Object.entries(t.args).map(([k, v]) => v[2] ? k : `${k}?`).join(', ')})\n  ${t.text}`).join('\n');
 
-const KEY = 'hostpocket.link';
-let link = location.hash.length > 10 ? location.href : '';
-try { link ||= sessionStorage.getItem(KEY) || ''; if (link) sessionStorage.setItem(KEY, link); } catch {}
-// Out of the address bar, so a screenshot or the history doesn't hold it.
-if (location.hash) history.replaceState(null, '', location.pathname);
+const link = window.hostpocketLink;
+delete window.hostpocketLink;
 
 let c = null, current = null;
 const buttons = [...document.querySelectorAll('button')];
@@ -125,7 +138,6 @@ api.run = async (command, { cwd, upTo = 45 } = {}) => {
   show(r.output);
   return r;
 };
-window.hostpocket = api;
 
 const fail = (e) => { state(`Error: ${e.message}`); };
 $('form').addEventListener('submit', (e) => {
@@ -137,6 +149,7 @@ $('command').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.me
 $('stop').addEventListener('click', () => current && api.stop({ id: current }).catch(fail));
 document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => { state('Working…'); $('screen').replaceChildren(); api[b.dataset.tool]().catch(fail); }));
 api.ready = get().then((x) => x.info);
+window.hostpocketLoaded(api);
 api.ready.catch((e) => status(link ? e.message : $('status').textContent));
 </script>
 </body>
