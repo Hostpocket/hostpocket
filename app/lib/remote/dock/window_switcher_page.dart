@@ -86,6 +86,7 @@ class _WindowSwitcherPageState extends State<WindowSwitcherPage> {
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
               child: Row(children: [
                 IconButton(
+                  tooltip: 'Back',
                   onPressed: () => Navigator.maybePop(context),
                   icon: const Icon(Icons.arrow_back_rounded, color: T.inkDim),
                 ),
@@ -193,7 +194,9 @@ class _WindowSwitcherPageState extends State<WindowSwitcherPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
+          // The title row below does the same thing and has the words.
+          ExcludeSemantics(
+              child: InkWell(
             onTap: () => _focus(w),
             child: AspectRatio(
               aspectRatio: aspect,
@@ -228,7 +231,7 @@ class _WindowSwitcherPageState extends State<WindowSwitcherPage> {
                 ],
               ),
             ),
-          ),
+          )),
           InkWell(
             onTap: () => _focus(w),
             child: Padding(

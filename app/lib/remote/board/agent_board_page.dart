@@ -143,7 +143,14 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
       final on = _filter == f;
       return Padding(
         padding: const EdgeInsets.only(right: 8),
-        child: LiquidGlass(
+        child: Semantics(
+          button: true,
+          selected: on,
+          excludeSemantics: true,
+          label: count > 0 ? '$label, $count' : label,
+          hint: 'Show only this group',
+          onTap: () => setState(() => _filter = f),
+          child: LiquidGlass(
           radius: 22,
           blur: 14,
           tint: on ? color : null,
@@ -152,7 +159,9 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
             HapticFeedback.selectionClick();
             setState(() => _filter = f);
           },
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 26),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(label,
                 style: T.label.copyWith(
                     fontSize: 11,
@@ -175,12 +184,14 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
               ),
             ],
           ]),
+          ),
+        ),
         ),
       );
     }
 
     return SizedBox(
-      height: 56,
+      height: 60,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
@@ -189,7 +200,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
           chip(_Filter.needsYou, 'NEEDS YOU', _needsN, T.amber),
           chip(_Filter.working, 'WORKING', _workN, T.signal),
           chip(_Filter.idle, 'IDLE', _idleN, T.inkDim),
-          chip(_Filter.outside, 'OUTSIDE', _extN, const Color(0xFF6F9DFF)),
+          chip(_Filter.outside, 'OTHER APPS', _extN, const Color(0xFF6F9DFF)),
           chip(_Filter.done, 'DONE', _doneN, T.inkFaint),
         ],
       ),
@@ -231,7 +242,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
           [for (final s in _inState(_work)) _card(s, T.signal)]);
     }
     if (showAll || _filter == _Filter.outside) {
-      group('OUTSIDE TETHER', const Color(0xFF6F9DFF),
+      group('STARTED IN OTHER APPS', const Color(0xFF6F9DFF),
           [for (final e in engine.externalAgents) _externalCard(e)]);
     }
     if (showAll || _filter == _Filter.idle) {
@@ -284,19 +295,74 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
         ),
       );
 
-  Widget _pillBtn(String label, Color color, VoidCallback onTap) => LiquidGlass(
+  Widget _pillBtn(String label, Color color, VoidCallback onTap) => Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: label,
+        onTap: onTap,
+        child: LiquidGlass(
         radius: 20,
         blur: 14,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         onTap: () {
           HapticFeedback.selectionClick();
           onTap();
         },
         child: Text(label,
             style: T.label.copyWith(color: color, fontSize: 12)),
-      );
+      ));
 
   // --- cards -----------------------------------------------------------------
+
+  /// Name of the agent program, for people ("Claude Code", not "claude").
+  static String _agentName(AgentSessionInfo s) {
+    final cmd = s.command.trim().split(RegExp(r'\s+')).first.split('/').last;
+    return switch (cmd.toLowerCase()) {
+      'claude' => 'Claude Code',
+      'codex' => 'Codex',
+      'gemini' => 'Gemini',
+      'aider' => 'Aider',
+      '' => s.title,
+      _ => cmd,
+    };
+  }
+
+  /// What the agent asks and what Yes does, before the buttons. Only uses
+  /// what the card already has; says so when it has nothing to show.
+  Widget _askBlock(AgentSessionInfo s) {
+    final who = _agentName(s);
+    final prompt = s.pendingPrompt?.trim();
+    final where = s.cwd;
+    if (prompt == null || prompt.isEmpty) {
+      return Text('$who is waiting for an answer. '
+          'Open the session to see what it asks.',
+          style: T.bodyInk.copyWith(fontSize: 13, height: 1.45));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('$who asks:',
+          style: T.bodyInk.copyWith(fontSize: 13, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(8)),
+        child: SelectableText(prompt,
+            style: T.mono.copyWith(fontSize: 12, height: 1.45)),
+      ),
+      if (where != null && where.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        Text('In $where', style: T.body.copyWith(fontSize: 12.5)),
+      ],
+      const SizedBox(height: 6),
+      Text(
+          'Yes lets $who go ahead with this'
+          '${where != null && where.isNotEmpty ? ' in $where' : ''}. '
+          'No stops it.',
+          style: T.bodyInk.copyWith(fontSize: 13, height: 1.45)),
+    ]);
+  }
 
   Widget _card(AgentSessionInfo s, Color accent) {
     final tail = engine.agentTails[s.id];
@@ -346,7 +412,10 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
                                     fontFamily: 'HostpocketMono', fontFamilyFallback: ['TerminalSymbols', 'monospace'])),
                           ),
                       ]),
-                      if (s.pendingPrompt != null) ...[
+                      if (needs) ...[
+                        const SizedBox(height: 10),
+                        _askBlock(s),
+                      ] else if (s.pendingPrompt != null) ...[
                         const SizedBox(height: 10),
                         Text(s.pendingPrompt!,
                             maxLines: 3,
@@ -547,8 +616,8 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 11),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
             child: Center(
               child: Text(label,
                   style: T.label.copyWith(color: color, fontSize: 11)),

@@ -96,14 +96,26 @@ class _ReliefOrbState extends State<ReliefOrb>
       bottom: 96 + pad.bottom,
       child: IgnorePointer(
         ignoring: !show,
-        child: AnimatedScale(
+        child: ExcludeSemantics(
+          excluding: !show,
+          child: AnimatedScale(
           scale: show ? 1 : 0.4,
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOutBack,
           child: AnimatedOpacity(
             opacity: show ? 1 : 0,
             duration: const Duration(milliseconds: 200),
-            child: GestureDetector(
+            // No Tooltip: this sits above the Navigator's Overlay.
+            child: Semantics(
+              button: true,
+              excludeSemantics: true,
+              label: critical
+                  ? 'Relief. The computer is almost out of memory'
+                  : 'Relief. The computer is under heavy load',
+              hint: 'Opens Relief. Press and hold to hide this for 10 minutes',
+              onTap: _open,
+              onLongPress: _snooze,
+              child: GestureDetector(
               onTap: _open,
               onLongPress: _snooze,
               child: AnimatedBuilder(
@@ -170,7 +182,9 @@ class _ReliefOrbState extends State<ReliefOrb>
                 },
               ),
             ),
+            ),
           ),
+        ),
         ),
       ),
     );

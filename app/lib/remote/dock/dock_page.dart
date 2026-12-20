@@ -519,7 +519,17 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
   Widget _windowCard(DockApp app, Map<String, dynamic> win) {
     final thumb = engine.windowThumbs[win['wid'] as int];
     final min = win['minimized'] == true;
-    return GestureDetector(
+    final title = win['title'] as String? ?? '';
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: title.isEmpty
+          ? 'Open window${min ? ', minimized' : ''}'
+          : 'Window: $title${min ? ', minimized' : ''}',
+      hint: 'Brings this window to the front',
+      onTap: () => engine.focusWindow(app.id, win['wid'] as int,
+          asId: win['asId'] as int?),
+      child: GestureDetector(
       onTap: () {
         HapticFeedback.mediumImpact();
         engine.focusWindow(app.id, win['wid'] as int,
@@ -549,14 +559,14 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-            child: Text(win['title'] as String? ?? '',
+            child: Text(title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: T.bodyInk.copyWith(fontSize: 12.5)),
           ),
         ]),
       ),
-    );
+    ));
   }
 
   Widget _body() {
@@ -696,12 +706,18 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       for (var i = 0; i < pages; i++)
-                        GestureDetector(
+                        Semantics(
+                          button: true,
+                          selected: i == _page,
+                          excludeSemantics: true,
+                          label: 'Page ${i + 1} of $pages',
+                          onTap: () => _goPage(i),
+                          child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => _goPage(i),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 9),
+                                horizontal: 10, vertical: 9),
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 220),
                               width: i == _page ? 18 : 7,
@@ -712,7 +728,7 @@ class _DockPageState extends State<DockPage> with WidgetsBindingObserver {
                               ),
                             ),
                           ),
-                        ),
+                        )),
                     ],
                   ),
           ),
@@ -867,9 +883,21 @@ class _DockTileState extends State<_DockTile> {
                       Positioned(
                         left: -2,
                         top: -2,
-                        child: GestureDetector(
+                        child: Semantics(
+                          container: true,
+                          button: true,
+                          excludeSemantics: true,
+                          label: 'Remove ${widget.app.name} from the Dock',
                           onTap: widget.onRemove,
-                          child: Container(
+                          child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onRemove,
+                          child: SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Align(
+                              alignment: Alignment.topLeft,
+                              child: Container(
                             width: 26,
                             height: 26,
                             decoration: BoxDecoration(
@@ -880,7 +908,9 @@ class _DockTileState extends State<_DockTile> {
                             child: const Icon(Icons.remove_rounded,
                                 size: 18, color: T.ink),
                           ),
-                        ),
+                            ),
+                          ),
+                        )),
                       ),
                   ],
                 ),
@@ -1133,6 +1163,8 @@ class _AddAppsSheetState extends State<_AddAppsSheet> {
                                         ? Icons.check_circle_rounded
                                         : Icons.add_circle_outline_rounded,
                                     key: ValueKey(pinned),
+                                    semanticLabel:
+                                        pinned ? 'In the Dock' : 'Not in the Dock',
                                     color: pinned ? T.signal : T.inkFaint,
                                   ),
                                 ),

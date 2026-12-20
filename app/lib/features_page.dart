@@ -202,6 +202,7 @@ class _Row extends StatelessWidget {
     return MergeSemantics(
       child: Semantics(
         button: onOpen != null,
+        hint: onOpen != null ? 'Opens this feature' : null,
         child: InkWell(
           onTap: onOpen,
           child: Container(
@@ -257,7 +258,9 @@ class _Row extends StatelessWidget {
               if (onOpen != null)
                 const Padding(
                   padding: EdgeInsets.only(left: 12),
-                  child: Icon(Icons.chevron_right_rounded, color: T.inkDim),
+                  child: ExcludeSemantics(
+                      child:
+                          Icon(Icons.chevron_right_rounded, color: T.inkDim)),
                 ),
             ]),
           ),

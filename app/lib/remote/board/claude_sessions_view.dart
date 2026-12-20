@@ -184,7 +184,10 @@ class _SessionCard extends StatelessWidget {
                       fontSize: 15.5, fontWeight: FontWeight.w700)),
               const SizedBox(height: 2),
               Text(project, style: T.body.copyWith(fontSize: 12)),
-              if ((s['last'] as String? ?? '').isNotEmpty) ...[
+              if (s['state'] == 'approval') ...[
+                const SizedBox(height: 8),
+                _AskDetails(s),
+              ] else if ((s['last'] as String? ?? '').isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(s['last'] as String,
                     maxLines: 2,
@@ -196,6 +199,63 @@ class _SessionCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// What a waiting Claude Code session asks, in words: the tool, the whole
+/// text it shows (selectable), the folder, and what Yes does. Says so when
+/// the computer sent nothing to show.
+class _AskDetails extends StatelessWidget {
+  const _AskDetails(this.s, {this.yes = false});
+  final Map<String, dynamic> s;
+
+  /// True where a Yes button follows: spell out its consequence.
+  final bool yes;
+
+  @override
+  Widget build(BuildContext context) {
+    final tool = (s['tool'] as String?)?.trim();
+    final what = (s['last'] as String?)?.trim() ?? '';
+    final cwd = (s['cwd'] as String?)?.trim();
+    final where = cwd != null && cwd.isNotEmpty ? cwd : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(
+          tool != null && tool.isNotEmpty
+              ? 'Claude Code asks to use $tool'
+              : 'Claude Code is waiting for an answer',
+          style: T.bodyInk.copyWith(fontSize: 13, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      if (what.isEmpty)
+        Text('Open the session to see what it asks.',
+            style: T.body.copyWith(fontSize: 12.5))
+      else
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.28),
+              borderRadius: BorderRadius.circular(8)),
+          child: yes
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 140),
+                  child: SingleChildScrollView(
+                      child: SelectableText(what,
+                          style: T.mono.copyWith(fontSize: 12, height: 1.45))))
+              : SelectableText(what,
+                  style: T.mono.copyWith(fontSize: 12, height: 1.45)),
+        ),
+      if (where != null) ...[
+        const SizedBox(height: 6),
+        Text('In $where', style: T.body.copyWith(fontSize: 12.5)),
+      ],
+      if (yes && what.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        Text(
+            'Yes lets Claude Code go ahead with this'
+            '${where != null ? ' in $where' : ''}. Esc stops it.',
+            style: T.bodyInk.copyWith(fontSize: 13, height: 1.45)),
+      ],
+    ]);
   }
 }
 
@@ -344,6 +404,8 @@ class _TranscriptPageState extends State<TranscriptPage> {
   }
 
   Widget _composer() {
+    final live = engine.boardSessions.firstWhere((x) => x['file'] == _file,
+        orElse: () => widget.session);
     Widget chip(String label, String key) => Padding(
           padding: const EdgeInsets.only(right: 6),
           child: ActionChip(
@@ -356,6 +418,10 @@ class _TranscriptPageState extends State<TranscriptPage> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (live['state'] == 'approval') ...[
+          _AskDetails(live, yes: true),
+          const SizedBox(height: 8),
+        ],
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
@@ -383,6 +449,7 @@ class _TranscriptPageState extends State<TranscriptPage> {
           ),
           const SizedBox(width: 8),
           IconButton.filled(
+            tooltip: 'Send message',
             onPressed: _send,
             icon: const Icon(Icons.arrow_upward_rounded),
           ),

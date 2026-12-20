@@ -188,6 +188,8 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                           ? Icons.wifi_rounded
                           : Icons.wifi_off_rounded,
                       label: 'WI-FI',
+                      semantic: 'Wi-Fi',
+                      toggled: cc['wifi'] == true,
                       tint: cc['wifi'] == true ? T.signal : null,
                       onTap: () => engine.ccSetWifi(cc['wifi'] != true),
                     ),
@@ -195,12 +197,14 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     _square(
                       icon: Icons.lock_rounded,
                       label: 'LOCK',
+                      semantic: 'Lock the computer',
                       onTap: _confirmLock,
                     ),
                     const SizedBox(width: 10),
                     _square(
                       icon: Icons.camera_alt_rounded,
                       label: 'SHOT',
+                      semantic: 'Take a screenshot',
                       onTap: engine.ccScreenshot,
                     ),
                     const SizedBox(width: 10),
@@ -209,6 +213,9 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                           ? Icons.stop_rounded
                           : Icons.fiber_manual_record_rounded,
                       label: cc['recording'] == true ? 'STOP' : 'REC',
+                      semantic: cc['recording'] == true
+                          ? 'Stop recording the screen'
+                          : 'Record the screen',
                       tint: cc['recording'] == true ? T.danger : null,
                       onTap: () => engine.ccRecord(cc['recording'] != true),
                     ),
@@ -261,17 +268,22 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     children: [
                       const Text('APPS', style: T.label),
                       const Spacer(),
-                      Text('SHOW ON PHONE',
-                          style: T.label.copyWith(
-                              fontSize: 9,
-                              color: _jumpToScreen ? T.signal : T.inkFaint)),
-                      Transform.scale(
-                        scale: 0.8,
-                        child: Switch(
-                          value: _jumpToScreen,
-                          activeThumbColor: T.signal,
-                          onChanged: _setJump,
-                        ),
+                      MergeSemantics(
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('SHOW ON PHONE',
+                              style: T.label.copyWith(
+                                  fontSize: 9,
+                                  color:
+                                      _jumpToScreen ? T.signal : T.inkFaint)),
+                          Transform.scale(
+                            scale: 0.8,
+                            child: Switch(
+                              value: _jumpToScreen,
+                              activeThumbColor: T.signal,
+                              onChanged: _setJump,
+                            ),
+                          ),
+                        ]),
                       ),
                     ],
                   ),
@@ -341,13 +353,21 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
   Widget _square({
     required IconData icon,
     required String label,
+    required String semantic,
     required VoidCallback onTap,
+    bool? toggled,
     Color? tint,
   }) =>
       Expanded(
         child: AspectRatio(
           aspectRatio: 1,
-          child: LiquidGlass(
+          child: Semantics(
+            button: true,
+            toggled: toggled,
+            excludeSemantics: true,
+            label: semantic,
+            onTap: onTap,
+            child: LiquidGlass(
             radius: 20,
             blur: 18,
             tint: tint,
@@ -365,13 +385,17 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                         .copyWith(fontSize: 8.5, color: tint ?? T.inkDim)),
               ],
             ),
-          ),
+          )),
         ),
       );
 
   Widget _awakeTile(Map<String, dynamic> cc) {
     final on = cc['awake'] == true;
-    return LiquidGlass(
+    return Semantics(
+      toggled: on,
+      label: 'Keep awake with the lid closed',
+      onTap: () => engine.ccAwake(!on),
+      child: LiquidGlass(
       radius: 20,
       tint: on ? T.signal : null,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -381,44 +405,52 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
       },
       child: Row(
         children: [
-          Icon(on ? Icons.coffee_rounded : Icons.bedtime_outlined,
-              color: on ? T.signal : T.ink, size: 24),
+          ExcludeSemantics(
+            child: Icon(on ? Icons.coffee_rounded : Icons.bedtime_outlined,
+                color: on ? T.signal : T.ink, size: 24),
+          ),
           const SizedBox(width: 14),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(on ? 'STAYING AWAKE (LID CAN CLOSE)' : 'KEEP AWAKE 24/7',
-                    style: T.label.copyWith(
-                        fontSize: 11, color: on ? T.signal : T.ink)),
-                const SizedBox(height: 2),
-                Text(
-                  on
-                      ? 'Agents keep running with the lid shut · auto-off <15% batt'
-                      : 'Run Claude Code with the lid closed, away from home',
-                  style: const TextStyle(color: T.inkFaint, fontSize: 11),
-                ),
-              ],
+            child: ExcludeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(on ? 'STAYING AWAKE (LID CAN CLOSE)' : 'KEEP AWAKE 24/7',
+                      style: T.label.copyWith(
+                          fontSize: 11, color: on ? T.signal : T.ink)),
+                  const SizedBox(height: 2),
+                  Text(
+                    on
+                        ? 'Agents keep running with the lid shut · auto-off <15% batt'
+                        : 'Run Claude Code with the lid closed, away from home',
+                    style: const TextStyle(color: T.inkFaint, fontSize: 11),
+                  ),
+                ],
+              ),
             ),
           ),
-          GestureDetector(
-            onTap: _confirmSleep,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10),
-              child: Icon(Icons.bedtime_rounded, color: T.inkDim, size: 20),
+          Semantics(
+            container: true,
+            child: IconButton(
+              tooltip: 'Sleep the computer now',
+              onPressed: _confirmSleep,
+              icon: const Icon(Icons.bedtime_rounded,
+                  color: T.inkDim, size: 20),
             ),
           ),
-          Switch(
-            value: on,
-            activeThumbColor: T.signal,
-            onChanged: (v) {
-              HapticFeedback.selectionClick();
-              engine.ccAwake(v);
-            },
+          ExcludeSemantics(
+            child: Switch(
+              value: on,
+              activeThumbColor: T.signal,
+              onChanged: (v) {
+                HapticFeedback.selectionClick();
+                engine.ccAwake(v);
+              },
+            ),
           ),
         ],
       ),
-    );
+    ));
   }
 
   /// Panic sleep: sleep the Mac from anywhere. Confirm — it drops the
@@ -457,14 +489,15 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              engine.ccSetMuted(!muted);
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(
+          Semantics(
+            toggled: muted,
+            child: IconButton(
+              tooltip: 'Mute',
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                engine.ccSetMuted(!muted);
+              },
+              icon: Icon(
                 muted
                     ? Icons.volume_off_rounded
                     : (value > 0.5
@@ -481,10 +514,12 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       IconButton(
+                        tooltip: 'Volume down',
                         icon: const Icon(Icons.remove_rounded, color: T.ink),
                         onPressed: () => engine.ccSetVolume(30),
                       ),
                       IconButton(
+                        tooltip: 'Volume up',
                         icon: const Icon(Icons.add_rounded, color: T.ink),
                         onPressed: () => engine.ccSetVolume(70),
                       ),
@@ -500,6 +535,8 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     ),
                     child: Slider(
                       value: value.clamp(0.0, 1.0),
+                      semanticFormatterCallback: (v) =>
+                          'Volume ${(v * 100).round()} percent',
                       activeColor: T.ink,
                       inactiveColor: Colors.white.withValues(alpha: 0.14),
                       onChanged: (v) => setState(() => _volumeDrag = v),
@@ -521,11 +558,13 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _bareBtn(Icons.skip_previous_rounded, () => engine.ccMedia('prev')),
-            _bareBtn(
-                Icons.play_arrow_rounded, () => engine.ccMedia('playpause'),
+            _bareBtn(Icons.skip_previous_rounded, 'Previous track',
+                () => engine.ccMedia('prev')),
+            _bareBtn(Icons.play_arrow_rounded, 'Play or pause',
+                () => engine.ccMedia('playpause'),
                 size: 30),
-            _bareBtn(Icons.skip_next_rounded, () => engine.ccMedia('next')),
+            _bareBtn(Icons.skip_next_rounded, 'Next track',
+                () => engine.ccMedia('next')),
           ],
         ),
       );
@@ -536,34 +575,41 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _bareBtn(Icons.remove_rounded, () => engine.ccBrightness(up: false)),
-            const Icon(Icons.brightness_6_rounded, color: T.inkDim, size: 20),
-            _bareBtn(Icons.add_rounded, () => engine.ccBrightness(up: true)),
+            _bareBtn(Icons.remove_rounded, 'Dimmer',
+                () => engine.ccBrightness(up: false)),
+            const Icon(Icons.brightness_6_rounded,
+                color: T.inkDim, size: 20, semanticLabel: 'Brightness'),
+            _bareBtn(Icons.add_rounded, 'Brighter',
+                () => engine.ccBrightness(up: true)),
           ],
         ),
       );
 
-  Widget _bareBtn(IconData icon, VoidCallback onTap, {double size = 24}) =>
-      GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
+  Widget _bareBtn(IconData icon, String label, VoidCallback onTap,
+          {double size = 24}) =>
+      IconButton(
+        tooltip: label,
+        onPressed: () {
           HapticFeedback.selectionClick();
           onTap();
         },
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Icon(icon, color: T.ink, size: size),
-        ),
+        icon: Icon(icon, color: T.ink, size: size),
       );
 
   Widget _vpnPill(Map<String, dynamic> vpn) {
     final connected = vpn['connected'] == true;
     final name = vpn['name'] as String? ?? '?';
-    return LiquidGlass(
+    return Semantics(
+      button: true,
+      toggled: connected,
+      excludeSemantics: true,
+      label: 'VPN $name',
+      onTap: () => engine.ccSetVpn(name, !connected),
+      child: LiquidGlass(
       radius: 18,
       blur: 14,
       tint: connected ? T.signal : null,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       onTap: () {
         HapticFeedback.selectionClick();
         engine.ccSetVpn(name, !connected);
@@ -587,7 +633,7 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                   fontWeight: FontWeight.w600)),
         ],
       ),
-    );
+    ));
   }
 
   /// Locking kicks you back to the Mac's login screen — confirm, because
@@ -616,7 +662,14 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
     );
   }
 
-  Widget _siteTile(_Site site) => LiquidGlass(
+  Widget _siteTile(_Site site) => Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: '${site.name}, opens on your computer',
+        hint: site.custom ? 'Press and hold to remove it' : null,
+        onTap: () => engine.ccOpenUrl(site.url),
+        onLongPress: site.custom ? () => _removeSite(site) : null,
+        child: LiquidGlass(
         radius: 18,
         blur: 16,
         onTap: () {
@@ -626,9 +679,7 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
         onLongPress: site.custom
             ? () {
                 HapticFeedback.heavyImpact();
-                setState(
-                    () => _customSites.removeWhere((c) => c.url == site.url));
-                _saveSites();
+                _removeSite(site);
               }
             : null,
         child: Column(
@@ -658,9 +709,19 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
             ),
           ],
         ),
-      );
+      ));
 
-  Widget _addSiteTile() => LiquidGlass(
+  void _removeSite(_Site site) {
+    setState(() => _customSites.removeWhere((c) => c.url == site.url));
+    _saveSites();
+  }
+
+  Widget _addSiteTile() => Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: 'Add a website',
+        onTap: _addSiteDialog,
+        child: LiquidGlass(
         radius: 18,
         blur: 10,
         onTap: _addSiteDialog,
@@ -677,11 +738,16 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
                     letterSpacing: 1.5)),
           ],
         ),
-      );
+      ));
 
   /// A running app as a compact pill with a quit (×). Covers apps NOT in the
   /// curated launcher — the ⌘Q-from-your-pocket for anything open.
-  Widget _openAppChip(String name) => LiquidGlass(
+  Widget _openAppChip(String name) => Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: 'Quit $name',
+        onTap: () => engine.ccQuitApp(name),
+        child: LiquidGlass(
         radius: 16,
         blur: 12,
         padding: const EdgeInsets.only(left: 14, right: 8, top: 8, bottom: 8),
@@ -689,7 +755,9 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
           HapticFeedback.selectionClick();
           engine.ccQuitApp(name);
         },
-        child: Row(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 28),
+          child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(
@@ -709,13 +777,24 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
             ),
           ],
         ),
-      );
+        ),
+      ));
 
   Widget _appTile(Map<String, dynamic> app) {
     final id = app['id'] as String? ?? '';
     final running = app['running'] == true;
     final frozen = app['frozen'] == true;
-    return LiquidGlass(
+    final shown = _shortName(app['name'] as String? ?? id);
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: '$shown${frozen ? ', frozen' : running ? ', running' : ''}',
+      hint: frozen
+          ? 'Resumes it. Press and hold for more options'
+          : 'Opens it full screen on the computer. Press and hold for more options',
+      onTap: () => _tapApp(id, frozen),
+      onLongPress: () => _appMenu(app),
+      child: LiquidGlass(
       radius: 18,
       blur: 16,
       tint: frozen
@@ -723,13 +802,7 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
           : (running ? T.signal : null),
       onTap: () {
         HapticFeedback.selectionClick();
-        if (frozen) {
-          engine.ccApp(id, 'resume'); // thaw a frozen app on tap
-          return;
-        }
-        // Tap = open FULLSCREEN (own Space): one app, no desktop clutter.
-        engine.ccApp(id, 'openfull');
-        if (_jumpToScreen) _openScreen();
+        _tapApp(id, frozen);
       },
       onDoubleTap: frozen
           ? null
@@ -776,7 +849,17 @@ class _ControlCenterPageState extends State<ControlCenterPage> {
             ),
         ],
       ),
-    );
+    ));
+  }
+
+  void _tapApp(String id, bool frozen) {
+    if (frozen) {
+      engine.ccApp(id, 'resume'); // thaw a frozen app on tap
+      return;
+    }
+    // Tap = open FULLSCREEN (own Space): one app, no desktop clutter.
+    engine.ccApp(id, 'openfull');
+    if (_jumpToScreen) _openScreen();
   }
 
   /// Long-press menu: freeze (battery saver) / hide / quit.

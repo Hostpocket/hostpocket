@@ -137,11 +137,16 @@ class _AgentDashboardState extends State<AgentDashboard> {
                         _VitalsRow(engine: engine),
                         if (engine.lastRtt != null) ...[
                           const SizedBox(width: 10),
-                          Text('${engine.lastRtt!.inMilliseconds} MS',
-                              style: T.label.copyWith(
-                                  color: engine.lastRtt!.inMilliseconds < 120
-                                      ? T.signal
-                                      : T.amber)),
+                          Semantics(
+                            excludeSemantics: true,
+                            label:
+                                'Delay ${engine.lastRtt!.inMilliseconds} milliseconds',
+                            child: Text('${engine.lastRtt!.inMilliseconds} MS',
+                                style: T.label.copyWith(
+                                    color: engine.lastRtt!.inMilliseconds < 120
+                                        ? T.signal
+                                        : T.amber)),
+                          ),
                         ],
                       ],
                     ),
@@ -318,7 +323,11 @@ class _VitalsRow extends StatelessWidget {
     if (batt != null) {
       final charging = v['charging'] == true;
       final low = batt <= 20 && !charging;
-      children.add(Row(mainAxisSize: MainAxisSize.min, children: [
+      children.add(Semantics(
+        excludeSemantics: true,
+        label: 'Battery $batt percent${charging ? ', charging' : ''}'
+            '${low ? ', low' : ''}',
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(
           charging
               ? Icons.battery_charging_full_rounded
@@ -334,31 +343,45 @@ class _VitalsRow extends StatelessWidget {
         Text('$batt%',
             style: T.label.copyWith(
                 color: low ? T.danger : (charging ? T.signal : T.inkDim))),
-      ]));
+      ])));
     }
 
     final cpu = v['cpu'] as int?;
     if (cpu != null) {
-      children.add(Text('CPU $cpu%',
-          style: T.label.copyWith(color: cpu >= 85 ? T.amber : T.inkDim)));
+      children.add(Semantics(
+          excludeSemantics: true,
+          label: 'CPU $cpu percent',
+          child: Text('CPU $cpu%',
+              style: T.label.copyWith(color: cpu >= 85 ? T.amber : T.inkDim))));
     }
 
     final ramU = v['ramUsed'] as int?;
     final ramT = v['ramTotal'] as int?;
     if (ramU != null && ramT != null && ramT > 0) {
       final pct = (ramU * 100 / ramT).round();
-      children.add(Text('RAM $pct%',
-          style: T.label.copyWith(color: pct >= 90 ? T.amber : T.inkDim)));
+      children.add(Semantics(
+          excludeSemantics: true,
+          label: 'Memory $pct percent',
+          child: Text('RAM $pct%',
+              style: T.label.copyWith(color: pct >= 90 ? T.amber : T.inkDim))));
     }
 
     final thermal = v['thermal'] as String?;
     if (thermal == 'throttling' || thermal == 'hot') {
-      children.add(Icon(Icons.local_fire_department_rounded,
-          size: 14, color: thermal == 'hot' ? T.danger : T.amber));
+      children.add(Semantics(
+          label: thermal == 'hot'
+              ? 'The computer is very hot'
+              : 'The computer is hot and slowing down',
+          excludeSemantics: true,
+          child: Icon(Icons.local_fire_department_rounded,
+              size: 14, color: thermal == 'hot' ? T.danger : T.amber)));
     }
 
     if (v['awake'] == true) {
-      children.add(const Icon(Icons.coffee_rounded, size: 14, color: T.signal));
+      children.add(Semantics(
+          label: 'Keep awake is on',
+          excludeSemantics: true,
+          child: const Icon(Icons.coffee_rounded, size: 14, color: T.signal)));
     }
 
     if (children.isEmpty) return const SizedBox.shrink();
@@ -389,7 +412,12 @@ class _NavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LiquidGlass(
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: accent ? '$title, needs your attention' : title,
+      onTap: onTap,
+      child: LiquidGlass(
       radius: 16,
       blur: 16,
       tint: accent ? T.amber : null,
@@ -409,8 +437,10 @@ class _NavTile extends StatelessWidget {
                   letterSpacing: 1.1)),
         ],
       ),
-    );
+    ));
   }
+
+  String get title => label[0] + label.substring(1).toLowerCase();
 }
 
 
@@ -486,13 +516,17 @@ class _AgentCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: T.line),
                   ),
-                  child: Text(
+                  child: SelectableText(
                     session.pendingPrompt!,
-                    maxLines: 6,
-                    overflow: TextOverflow.ellipsis,
                     style: T.mono.copyWith(fontSize: 12, height: 1.5),
                   ),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                    'Approve lets ${session.title} go ahead with this'
+                    '${session.cwd != null ? ' in ${session.cwd}' : ''}. '
+                    'Deny stops it.',
+                    style: T.bodyInk.copyWith(fontSize: 13, height: 1.45)),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -567,6 +601,7 @@ class _AgentCard extends StatelessWidget {
               ),
             ),
             IconButton(
+              tooltip: 'Send reply',
               icon: const Icon(Icons.send_rounded),
               onPressed: () => Navigator.pop(ctx, controller.text),
             ),

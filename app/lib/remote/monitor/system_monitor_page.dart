@@ -115,7 +115,12 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
   Widget _gauge(String label, String value, int v, int max, {String? sub}) {
     final frac = (v / max).clamp(0.0, 1.0);
     final hot = frac >= 0.85;
-    return LiquidGlass(
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: '$label ${value.replaceAll('%', ' percent')}'
+          '${sub == null ? '' : ', $sub'}',
+      child: LiquidGlass(
       radius: 20,
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -140,13 +145,14 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   // --- rich cards ------------------------------------------------------------
 
   Widget _card(String label, {required List<Widget> children, IconData? icon}) =>
-      LiquidGlass(
+      MergeSemantics(
+        child: LiquidGlass(
         radius: 20,
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -163,7 +169,7 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
             ...children,
           ],
         ),
-      );
+      ));
 
   Widget _statRow(String k, String v, {Color? color}) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
@@ -272,7 +278,12 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
     final label = (used != null && total != null)
         ? '${(used / 1024).toStringAsFixed(1)}/${(total / 1024).toStringAsFixed(0)}G'
         : '—';
-    return LiquidGlass(
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: 'RAM $pct percent'
+          '${used != null && total != null ? ', $label' : ''}',
+      child: LiquidGlass(
       radius: 20,
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -296,7 +307,7 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _sensors(Map<String, dynamic> s) {
@@ -359,7 +370,13 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
     final heavy = rss >= 512; // >=0.5 GB
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: LiquidGlass(
+      child: Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: '$name, memory ${_mem(rss)}, CPU ${cpu.toStringAsFixed(0)} percent',
+        hint: 'Asks whether to force quit it',
+        onTap: () => _confirmKill(name),
+        child: LiquidGlass(
         radius: 14,
         blur: 12,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -394,7 +411,7 @@ class _SystemMonitorPageState extends State<SystemMonitorPage> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   void _confirmKill(String procName) {

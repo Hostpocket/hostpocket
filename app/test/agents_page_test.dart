@@ -91,11 +91,22 @@ void main() {
     expect((req['name'], req['level'], req['hours']), ('Muse', 'look', 1));
     agents.receive({'t': 'aa-link', 'id': req['id'], 'link': 'https://x/agent/#secret'});
     await t.pumpAndSettle();
-    await t.tap(find.text('Copy instructions and link'));
+    await t.ensureVisible(find.text('Copy instructions'));
+    await t.tap(find.text('Copy instructions'));
     await t.pump();
     expect(copied, contains('https://x/agent/#secret'));
     expect(copied, contains('hostpocket.run('));
     expect(find.text('Copied'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget,
+        reason: 'only the pressed button says Copied');
+    // The link and the instructions are on screen as text, not only on the
+    // clipboard, so an agent that cannot read the clipboard can read them.
+    expect(find.text('https://x/agent/#secret', findRichText: true),
+        findsOneWidget);
+    expect(find.textContaining('hostpocket.run(', findRichText: true),
+        findsOneWidget);
+    expect(find.text('Link'), findsOneWidget);
+    expect(find.text('Instructions'), findsOneWidget);
   });
 
   testWidgets('no answer from the computer says so', (t) async {

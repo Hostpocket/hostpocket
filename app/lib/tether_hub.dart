@@ -167,7 +167,9 @@ class _UpdateBannerState extends State<_UpdateBanner> {
                   style: T.label.copyWith(color: T.signal, fontSize: 11)),
             ),
           IconButton(
+            tooltip: 'Dismiss',
             iconSize: 15,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             color: T.inkFaint,
             onPressed: () {
               snoozeUpdate(_version!);
@@ -198,13 +200,20 @@ class _RouteWithBack extends StatelessWidget {
             top: 10,
             left: 10,
             child: SafeArea(
-              child: Material(
+              child: Semantics(
+                button: true,
+                excludeSemantics: true,
+                label: 'Back to the menu',
+                onTap: () => Navigator.of(context).maybePop(),
+                child: Material(
                 color: Colors.black.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(20),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(20),
                   onTap: () => Navigator.of(context).maybePop(),
-                  child: Padding(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -215,8 +224,9 @@ class _RouteWithBack extends StatelessWidget {
                           style: T.label.copyWith(color: Colors.white, fontSize: 10)),
                     ]),
                   ),
+                  ),
                 ),
-              ),
+              )),
             ),
           ),
         ],
@@ -300,7 +310,13 @@ class _HubDoorState extends State<_HubDoor> with SingleTickerProviderStateMixin 
           _tilt = Offset.zero;
         }),
         onHover: (e) => _onHover(e, size),
-        child: GestureDetector(
+        child: Semantics(
+          button: true,
+          excludeSemantics: true,
+          label: '${widget.title}. ${widget.tagline}',
+          hint: widget.cta,
+          onTap: widget.onTap,
+          child: GestureDetector(
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
@@ -360,6 +376,7 @@ class _HubDoorState extends State<_HubDoor> with SingleTickerProviderStateMixin 
               ),
             ),
           ),
+        ),
         ),
       );
     });
