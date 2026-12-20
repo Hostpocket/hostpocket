@@ -291,7 +291,7 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
   static Map<String, dynamic>? _parseTail(File f, int mtime, int size) {
     final es = _readEntries(f, 400000);
     if (es.isEmpty) return null;
-    String? title, cwd, lastText, tool;
+    String? title, cwd, lastText, tool, ask;
     var state = 'idle';
     for (final e in es) {
       final t = e['type'];
@@ -305,13 +305,14 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
             if (c['type'] == 'text' && t == 'assistant') {
               lastText = c['text'] as String?;
               state = 'your-turn';
-              tool = null;
+              tool = ask = null;
             } else if (c['type'] == 'tool_use') {
               tool = c['name'] as String?;
+              ask = _asking(c['input']);
               state = 'tool';
             } else if (c['type'] == 'tool_result') {
               state = 'working';
-              tool = null;
+              tool = ask = null;
             }
           }
         } else if (content is String && t == 'user') {
@@ -327,10 +328,31 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
       'cwd': cwd ?? '',
       'state': state,
       'tool': tool,
+      if (ask != null) 'ask': ask,
       'last': firstLine.length > 160 ? '${firstLine.substring(0, 160)}…' : firstLine,
       'mtime': mtime,
       'size': size,
     };
+  }
+
+  /// What exactly the pending tool call would do: the command, the file, the
+  /// address. Shown to the owner before they say yes, so never shortened
+  /// without saying so.
+  static String? _asking(Object? input) {
+    if (input is! Map) return null;
+    final s = [
+      for (final k in const [
+        'command', 'file_path', 'notebook_path', 'url', 'query', 'pattern',
+        'plan', 'prompt'
+      ])
+        if (input[k] is String) input[k] as String,
+      if (input['questions'] case final List q)
+        for (final x in q.whereType<Map>()) '${x['question'] ?? ''}',
+    ].where((x) => x.trim().isNotEmpty).join('\n').trim();
+    if (s.isEmpty) return null;
+    return s.length > 4000
+        ? '${s.substring(0, 4000)}\n… ${s.length} characters in all. Open the session to see the rest.'
+        : s;
   }
 
   /// [raw] as of now: the same unfinished tool call means "working" at first

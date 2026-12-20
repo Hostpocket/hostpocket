@@ -794,7 +794,10 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                 'title': s['title'],
                 'state': s['state'],
                 'folder': s['cwd'],
-                'last': AgentRules.hideSecrets('${s['last'] ?? ''}')
+                'last': AgentRules.hideSecrets('${s['last'] ?? ''}'),
+                if (s['state'] == 'approval')
+                  'waits for': AgentRules.hideSecrets(
+                      '${s['tool'] ?? 'a tool'}: ${s['ask'] ?? 'see the session'}'),
               }
           ]
         };
