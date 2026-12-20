@@ -160,6 +160,7 @@ class _ReliefPageState extends State<ReliefPage>
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
             child: Row(children: [
               IconButton(
+                tooltip: 'Back',
                 onPressed: () => Navigator.maybePop(context),
                 icon: const Icon(Icons.arrow_back_rounded, color: T.inkDim),
               ),
@@ -326,7 +327,12 @@ class _Core extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Semantics(
+      excludeSemantics: true,
+      label: big == '—'
+          ? 'Memory available: not known yet'
+          : 'Memory available $big',
+      child: SizedBox(
       width: size,
       height: size,
       child: RepaintBoundary(
@@ -416,7 +422,7 @@ class _Core extends StatelessWidget {
           },
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -549,11 +555,15 @@ class _HogRow extends StatelessWidget {
         const SizedBox(width: 6),
         TextButton(
           onPressed: onQuit,
-          child: Text(isApp ? 'QUIT' : 'STOP',
+          child: Semantics(
+            excludeSemantics: true,
+            label: '${isApp ? 'Quit' : 'Stop'} $name',
+            child: Text(isApp ? 'QUIT' : 'STOP',
               style: const TextStyle(
                   color: T.danger,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1)),
+          ),
         ),
       ]),
     );

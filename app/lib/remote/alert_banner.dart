@@ -159,9 +159,12 @@ class _AlertBannerState extends State<AlertBanner> {
                 foregroundColor: T.signal,
                 minimumSize: const Size(44, 44)),
             onPressed: () => _open(action.page),
-            child: Text(action.label,
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700)),
+            child: Semantics(
+                excludeSemantics: true,
+                label: '${action.label}: ${a.title}',
+                child: Text(action.label,
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w700))),
           );
     return Dismissible(
       key: ObjectKey(a),

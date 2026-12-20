@@ -60,6 +60,7 @@ class _UsagePageState extends State<UsagePage> {
         centerTitle: false,
         actions: [
           IconButton(
+            tooltip: 'Refresh usage',
             icon: const Icon(Icons.refresh_rounded, size: 20, color: T.inkDim),
             onPressed: () => engine.ccUsage(),
           ),
@@ -270,7 +271,12 @@ class _UsagePageState extends State<UsagePage> {
               ? T.amber
               : T.signal,
     };
-    return LiquidGlass(
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: '$title, ${percent.round()} percent used'
+          '${resetsAt != null ? ', resets ${_resetText(resetsAt)}' : ''}',
+      child: LiquidGlass(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
       tint: active ? color : null,
       child: Column(
@@ -312,7 +318,7 @@ class _UsagePageState extends State<UsagePage> {
           ],
         ],
       ),
-    );
+    ));
   }
 
   // ---- what's contributing ----------------------------------------------
@@ -396,8 +402,10 @@ class _UsagePageState extends State<UsagePage> {
 
   Widget _privacySection() => LiquidGlass(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Row(children: [
-          const Icon(Icons.shield_outlined, size: 20, color: T.inkDim),
+        child: MergeSemantics(
+          child: Row(children: [
+          const ExcludeSemantics(
+              child: Icon(Icons.shield_outlined, size: 20, color: T.inkDim)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -423,6 +431,7 @@ class _UsagePageState extends State<UsagePage> {
             },
           ),
         ]),
+        ),
       );
 
   // ---- connected time (local only, never leaves the device) ---------------

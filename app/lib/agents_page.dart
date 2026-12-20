@@ -292,7 +292,8 @@ class _InviteState extends State<_Invite> {
   var _level = AgentLevel.ask;
   var _lasts = const Duration(days: 1);
   String? _link, _error;
-  bool _busy = false, _copied = false;
+  bool _busy = false;
+  String? _copied; // label of the button last pressed
 
   @override
   void dispose() {
@@ -319,10 +320,10 @@ class _InviteState extends State<_Invite> {
     }
   }
 
-  Future<void> _copy(String text) async {
+  Future<void> _copy(String which, String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     HapticFeedback.selectionClick();
-    if (mounted) setState(() => _copied = true);
+    if (mounted) setState(() => _copied = which);
   }
 
   @override
@@ -337,6 +338,30 @@ class _InviteState extends State<_Invite> {
           ),
         ),
       );
+
+  /// A heading, the text itself (selectable, so an agent that can't read the
+  /// clipboard can still read it) and its own copy button.
+  Widget _copyBox(String heading, String text, String button) {
+    final copied = _copied == button;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 14),
+      Semantics(header: true, child: Text(heading, style: _label)),
+      const SizedBox(height: 6),
+      Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+            color: T.bg, borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.all(12),
+        child: SelectableText(text,
+            style: T.mono.copyWith(fontSize: 14, height: 1.45, letterSpacing: 0)),
+      ),
+      const SizedBox(height: 6),
+      OutlinedButton(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+          onPressed: () => _copy(button, text),
+          child: Text(copied ? 'Copied' : button)),
+    ]);
+  }
 
   static const _title =
       TextStyle(color: T.ink, fontSize: 22, fontWeight: FontWeight.w700);
@@ -411,17 +436,9 @@ class _InviteState extends State<_Invite> {
           'Paste it into your chat with the agent, then tell it what you want done. '
           'Whoever has the link can do what you chose, so send it to nobody else.',
           style: TextStyle(color: T.inkDim, fontSize: 15, height: 1.5)),
-      const SizedBox(height: 18),
-      Wrap(spacing: 10, runSpacing: 10, children: [
-        FilledButton(
-            onPressed: () => _copy(agentInstructions(link)),
-            child: Text(_copied ? 'Copied' : 'Copy instructions and link')),
-        TextButton(
-            style: TextButton.styleFrom(
-                foregroundColor: T.inkDim, minimumSize: const Size(48, 48)),
-            onPressed: () => _copy(link),
-            child: const Text('Only the link')),
-      ]),
+      const SizedBox(height: 4),
+      _copyBox('Link', link, 'Copy link'),
+      _copyBox('Instructions', agentInstructions(link), 'Copy instructions'),
       const SizedBox(height: 20),
       const Text('Something to try', style: _label),
       const SizedBox(height: 6),

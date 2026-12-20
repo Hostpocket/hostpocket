@@ -292,7 +292,7 @@ class _TerminalPageState extends State<TerminalPage> {
                     ]),
                     const SizedBox(height: 16),
                     if (live.isNotEmpty) ...[
-                      const Text('LIVE IN TETHER', style: T.label),
+                      const Text('RUNNING IN HOSTPOCKET', style: T.label),
                       const SizedBox(height: 8),
                       for (final s in live)
                         _sessionRow(
@@ -311,12 +311,12 @@ class _TerminalPageState extends State<TerminalPage> {
                         ),
                       const SizedBox(height: 16),
                     ],
-                    const Text('RUNNING OUTSIDE TETHER', style: T.label),
+                    const Text('STARTED IN OTHER APPS', style: T.label),
                     const SizedBox(height: 4),
                     Text(
                       external.isEmpty
-                          ? 'No claude/codex/aider sessions found outside Hostpocket.'
-                          : "Started in another terminal — can't hijack their I/O, but relaunch gives a joinable copy.",
+                          ? 'No claude, codex or aider sessions found outside Hostpocket.'
+                          : 'Started in another terminal. Hostpocket cannot take them over, but Resume here opens a copy you can join.',
                       style: const TextStyle(color: T.inkFaint, fontSize: 12),
                     ),
                     const SizedBox(height: 8),
@@ -366,7 +366,7 @@ class _TerminalPageState extends State<TerminalPage> {
   Widget _quickChip(String label, VoidCallback onTap) => LiquidGlass(
         radius: 14,
         blur: 12,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         onTap: () {
           HapticFeedback.selectionClick();
           onTap();
@@ -483,7 +483,10 @@ class _TerminalPageState extends State<TerminalPage> {
                           },
                           child: Stack(children: [
                             Positioned.fill(
-                                child: TerminalView(
+                                child: Semantics(
+                              container: true,
+                              label: 'Terminal. Typing sends text to the computer',
+                              child: TerminalView(
                               terminal,
                               controller: _selection,
                               theme: _theme,
@@ -497,7 +500,7 @@ class _TerminalPageState extends State<TerminalPage> {
                               // phone's own Backspace reaches the PTY.
                               deleteDetection: _touch && !kIsWeb,
                               backgroundOpacity: 1,
-                            )),
+                            ))),
                             // In the half the finger isn't, so it never covers the words.
                             Positioned(
                                 top: _touchedLow ? 8 : null,

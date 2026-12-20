@@ -110,7 +110,7 @@ class _Key extends StatelessWidget {
             ? T.amber
             : T.surfaceRaised;
     final fg = primary || lit ? T.bg : T.ink;
-    return Semantics(
+    final key = Semantics(
       button: true,
       toggled: on,
       label: name,
@@ -140,6 +140,10 @@ class _Key extends StatelessWidget {
         ),
       ),
     );
+    // Keys drawn as an icon say what they are on long press or hover.
+    return icon == null
+        ? key
+        : Tooltip(message: name, excludeFromSemantics: true, child: key);
   }
 }
 
