@@ -88,6 +88,7 @@
       "id": "connect", "name": "Connecting",
       "items": [
         {"name": "Pair with the camera", "what": "Point the phone's own camera at the code on the computer. No app store.", "try": "On the computer, click the QR button.", "where": "Connect", "on": ["mac", "windows"]},
+        {"name": "iPhone and iPad together", "what": "Up to four phones, tablets and browsers stay connected to one computer at the same time. They share terminals and sessions, and each can look at its own monitor.", "try": "Connect the iPad while the iPhone is connected.", "where": "Everywhere", "on": ["mac", "windows"], "new": "0.26.2"},
         {"name": "Several computers", "what": "Saved computers are one tap away, each with its own server and password.", "try": "Tap a name on the connect screen to switch.", "where": "Connect", "on": ["mac", "windows"]},
         {"name": "From computer to computer", "what": "Control one computer from another, with its own mouse and keyboard.", "try": "In the computer app, Connect to another computer.", "where": "Computer app", "on": ["mac", "windows"]},
         {"name": "Works on strict networks", "what": "When an office, a mobile carrier or a cloud machine allows no direct connection, it goes through our server instead, encrypted so the server can't read it. Slower, and the screen updates about once a second.", "try": "Nothing to do. The dashboard says when it happens.", "where": "Everywhere", "on": ["mac", "windows"], "note": "The screen as pictures works on a Mac.", "new": "0.26.1"},
