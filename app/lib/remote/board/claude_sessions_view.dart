@@ -215,13 +215,18 @@ class _AskDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tool = (s['tool'] as String?)?.trim();
-    final what = (s['last'] as String?)?.trim() ?? '';
+    // The command or file itself. Computers before 0.26.2 don't send it, and
+    // its last words are not what a yes would allow.
+    final what = (s['ask'] as String?)?.trim() ?? '';
     final cwd = (s['cwd'] as String?)?.trim();
     final where = cwd != null && cwd.isNotEmpty ? cwd : null;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(
           tool != null && tool.isNotEmpty
-              ? 'Claude Code asks to use $tool'
+              // Commands can also just take long, then nobody is asked.
+              ? s['sure'] == true
+                  ? 'Claude Code asks to use $tool'
+                  : 'Claude Code probably asks to use $tool'
               : 'Claude Code is waiting for an answer',
           style: T.bodyInk.copyWith(fontSize: 13, fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
@@ -251,7 +256,7 @@ class _AskDetails extends StatelessWidget {
       if (yes && what.isNotEmpty) ...[
         const SizedBox(height: 6),
         Text(
-            'Yes lets Claude Code go ahead with this'
+            'Yes lets Claude Code do exactly this'
             '${where != null ? ' in $where' : ''}. Esc stops it.',
             style: T.bodyInk.copyWith(fontSize: 13, height: 1.45)),
       ],

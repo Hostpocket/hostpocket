@@ -210,6 +210,8 @@ class AskCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text('In ${a.where}', style: T.body.copyWith(fontSize: 14)),
           ],
+          const SizedBox(height: 10),
+          Text(a.means, style: T.bodyInk.copyWith(fontSize: 14, height: 1.45)),
           const SizedBox(height: 16),
           Wrap(spacing: 10, runSpacing: 10, children: [
             FilledButton(
@@ -226,6 +228,10 @@ class AskCard extends StatelessWidget {
                   onPressed: () => _answer(true, true),
                   child: Text('Always allow ${a.always}')),
           ]),
+          if (a.alwaysMeans case final s?) ...[
+            const SizedBox(height: 6),
+            Text(s, style: T.body.copyWith(fontSize: 13)),
+          ],
         ]),
       ),
     );
