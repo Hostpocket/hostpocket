@@ -8,6 +8,7 @@ import '../core/utf8_stream.dart';
 
 import 'package:flutter_pty/flutter_pty.dart';
 
+import '../core/byte_tail.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
 import 'host_log.dart';
@@ -43,7 +44,9 @@ class PtySession {
   final StringBuffer _tail = StringBuffer();
   static const _tailMax = 24576; // room for a full TUI screen redraw
 
-  final output = StreamController<Uint8List>.broadcast();
+  /// Pieces of output, each with the count of bytes up to its end.
+  final output = StreamController<(Uint8List, int)>.broadcast();
+  final bytes = ByteTail();
 
   /// Self-reported program status (OSC 7501 — Herdr's open protocol). When
   /// set it beats the screen-scraping heuristics in AgentService.
@@ -97,7 +100,8 @@ class PtySession {
         ..clear()
         ..write(s.substring(s.length - _tailMax));
     }
-    output.add(data);
+    bytes.add(data);
+    output.add((data, bytes.total));
   }
 
   String get tail => _tail.toString();
@@ -187,6 +191,11 @@ class TerminalService {
     return session;
   }
 
+  static Map<String, dynamic> _recent(PtySession s, [String before = '']) =>
+      TerminalMsg.data(
+          s.id, base64Encode(utf8.encode('$before${_screenOf(s)}')),
+          at: s.bytes.total, again: 'screen');
+
   /// What a phone that joins late needs: recent output and the paste mode.
   static String _screenOf(PtySession s) =>
       '${s.tail}${s.pasteMode ? '\x1b[?2004h' : '\x1b[?2004l'}';
@@ -195,8 +204,7 @@ class TerminalService {
     final s = _sessions[id];
     if (s == null) return;
     for (final peer in _peers) {
-      peer.send(Channels.terminal,
-          TerminalMsg.data(id, base64Encode(utf8.encode(_screenOf(s)))));
+      peer.send(Channels.terminal, _recent(s));
     }
   }
 
@@ -263,9 +271,14 @@ class TerminalService {
           if (s != null) {
             // Replay current screen so the remote isn't blank; then nudge the
             // PTY (tiny resize) so a full-screen TUI like claude repaints.
-            peer.send(Channels.terminal,
-                TerminalMsg.data(
-                    s.id, base64Encode(utf8.encode(_screenOf(s)))));
+            final from = msg['from'];
+            final rest = from is int ? s.bytes.after(from) : null;
+            peer.send(
+                Channels.terminal,
+                rest == null
+                    ? _recent(s)
+                    : TerminalMsg.data(s.id, base64Encode(rest),
+                        at: s.bytes.total, again: 'exact'));
             _nudge(s);
           }
         case 'detach':
@@ -287,25 +300,26 @@ class TerminalService {
     // NO per-chunk logging here: this fires for every PTY write (hundreds
     // per second while an agent streams) and each log line was a websocket
     // send to the signaling server.
+    var at = 0;
     final flow = OutputFlow(
-      send: (data) => peer.send(
-          Channels.terminal, TerminalMsg.data(s.id, base64Encode(data))),
+      send: (data) => peer.send(Channels.terminal,
+          TerminalMsg.data(s.id, base64Encode(data), at: at)),
       queued: () => peer.queued(Channels.terminal),
       catchUp: () {
         if (!_attached.contains(s.id) || !_peers.contains(peer)) return;
         peer.send(
             Channels.terminal,
-            TerminalMsg.data(
-                s.id,
-                base64Encode(utf8.encode('\x1b[0m\x1b[2J\x1b[H'
-                    '[skipped ahead: output was faster than the connection]\r\n'
-                    '${_screenOf(s)}'))));
+            _recent(
+                s,
+                '\x1b[0m\x1b[2J\x1b[H'
+                '[skipped ahead: output was faster than the connection]\r\n'));
         _nudge(s);
       },
     );
     peer.done.then((_) => flow.close());
-    final sub = s.output.stream.listen((data) {
-      if (_attached.contains(s.id) && _peers.contains(peer)) flow.add(data);
+    final sub = s.output.stream.listen((piece) {
+      at = piece.$2;
+      if (_attached.contains(s.id) && _peers.contains(peer)) flow.add(piece.$1);
     });
     (_subs[peer] ??= []).add(sub);
     s.pty.exitCode.then((code) {

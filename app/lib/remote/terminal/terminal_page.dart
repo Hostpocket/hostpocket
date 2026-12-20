@@ -101,6 +101,11 @@ class _TerminalPageState extends State<TerminalPage> {
 
   /// The end of what is on screen, to find our place in the host's replay.
   String _seen = '';
+
+  /// How many bytes of the program's output have arrived, if the computer
+  /// says (0.26.1 and later).
+  int? _at;
+  var _text = Utf8Stream();
   StreamSubscription? _rx;
 
   void _onEngine() {
@@ -119,15 +124,27 @@ class _TerminalPageState extends State<TerminalPage> {
     _wired = peer;
     await _rx?.cancel();
 
-    final text = Utf8Stream();
     var replay = reconnect; // the first message repeats what we may have shown
+    // With a computer that counts its output, we ask for exactly the rest and
+    // ignore live pieces until it comes: the rest includes them.
+    final from = reconnect ? _at : null;
+    var waiting = from != null;
+    if (from == null) _text = Utf8Stream();
     _rx = peer.on(Channels.terminal).listen((msg) {
       if (msg['sid'] != sessionId) return;
       switch (msg['t']) {
         case 'data':
-          var s = text.add(base64Decode(msg['b'] as String));
-          if (replay) s = unseenPart(_seen, s);
-          replay = false;
+          final at = msg['at'], again = msg['again'];
+          if (waiting && at is int && again == null) return;
+          if (again == 'screen') _text = Utf8Stream();
+          if (at is int) _at = at;
+          var s = _text.add(base64Decode(msg['b'] as String));
+          if (waiting && again == 'screen') {
+            s = '\x1b[0m\r\n[some output is missing here]\r\n$s';
+          } else if (replay && again != 'exact') {
+            s = unseenPart(_seen, s); // computers from before 0.26.1
+          }
+          replay = waiting = false;
           final all = _seen + s;
           _seen =
               all.length > _anchor ? all.substring(all.length - _anchor) : all;
@@ -170,7 +187,8 @@ class _TerminalPageState extends State<TerminalPage> {
       // Existing PTY (agent, or our own shell after a reconnect): attach;
       // the host repaints the screen from its tail. A shell whose first
       // connection died before it was started still has to be started.
-      peer.send(Channels.terminal, TerminalMsg.attach(sessionId));
+      peer.send(
+          Channels.terminal, TerminalMsg.attach(sessionId, from: from));
       widget.engine.subscribeTail(sessionId);
       if (reconnect) {
         peer.send(

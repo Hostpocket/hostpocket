@@ -100,15 +100,26 @@ abstract final class TerminalMsg {
       {'t': 'spawn', 'sid': sessionId, 'cmd': command, 'args': args, 'cols': cols, 'rows': rows};
 
   /// remote -> host: attach to an existing session (agent PTY or prior shell).
-  static Map<String, dynamic> attach(String sessionId) =>
-      {'t': 'attach', 'sid': sessionId};
+  /// [from]: how many bytes of its output this phone already has.
+  static Map<String, dynamic> attach(String sessionId, {int? from}) =>
+      {'t': 'attach', 'sid': sessionId, if (from != null) 'from': from};
 
   static Map<String, dynamic> detach(String sessionId) =>
       {'t': 'detach', 'sid': sessionId};
 
   /// Both directions: base64 chunk of raw PTY bytes (UTF-8 not guaranteed).
-  static Map<String, dynamic> data(String sessionId, String b64) =>
-      {'t': 'data', 'sid': sessionId, 'b': b64};
+  /// host -> remote: [at] = bytes of output up to the end of this piece.
+  /// [again] answers an attach: 'exact' continues where the phone was,
+  /// 'screen' is recent output that may overlap or leave a gap.
+  static Map<String, dynamic> data(String sessionId, String b64,
+          {int? at, String? again}) =>
+      {
+        't': 'data',
+        'sid': sessionId,
+        'b': b64,
+        if (at != null) 'at': at,
+        if (again != null) 'again': again,
+      };
 
   static Map<String, dynamic> resize(String sessionId, int cols, int rows) =>
       {'t': 'resize', 'sid': sessionId, 'cols': cols, 'rows': rows};
