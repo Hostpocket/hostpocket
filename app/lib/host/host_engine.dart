@@ -35,8 +35,11 @@ class ApprovalRequest {
   final String deviceName;
   final String pubKeyB64;
   final Completer<bool> _completer;
-  void approve() => _completer.complete(true);
-  void reject() => _completer.complete(false);
+  void approve() => _answer(true);
+  void reject() => _answer(false);
+  void _answer(bool v) {
+    if (!_completer.isCompleted) _completer.complete(v);
+  }
 }
 
 /// The always-on host: sits in the signaling room named by this device's ID,
@@ -259,40 +262,56 @@ class HostEngine extends ChangeNotifier {
     return true;
   }
 
+  /// Connected, but not signed in yet. At most a few at a time.
+  final _candidates = <PeerSession>[];
+  final _taken = <String>{};
+  Future<void> _handover = Future.value();
+
+  /// [peer] has signed in: it takes the place of whoever was connected.
+  Future<void> _promote(PeerSession peer) =>
+      _handover = _handover.then((_) async {
+        _candidates.remove(peer);
+        if (peer.isClosed) return;
+        final old = _peer;
+        _disconnectGrace?.cancel();
+        _disconnectGrace = null;
+        _peer = peer;
+        if (old == null || old.isClosed) return;
+        // Tell the old device it was taken over, so it parks instead of
+        // auto-reconnecting and kicking this one off (two devices used to
+        // ping-pong the single host slot forever).
+        try {
+          old.send(Channels.control, {'t': 'replaced'});
+        } catch (_) {}
+        Timer(const Duration(milliseconds: 150),
+            () => unawaited(old.close().catchError((_) {})));
+        terminals.unbind(old);
+        try {
+          await screen.stop();
+        } catch (_) {}
+      });
+
   Future<void> _serveSession(SignalingClient signal) async {
-    _setStatus('remote connecting…');
+    if (_peer == null) _setStatus('remote connecting…');
     // The remote fires its offer the moment it joins — often while we're
     // still tearing down the previous session below. Capture everything
     // from the first instant and replay it into the new session, or the
     // offer is lost and the session dead-ends in an auth timeout.
     final early = <Map<String, dynamic>>[];
     final earlySub = signal.signals.listen(early.add);
+    PeerSession? peer;
     try {
-      // One session at a time: a reconnecting phone joins as a NEW peer
-      // while the stale session still listens on the same signal stream —
-      // its out-of-state answers/offers crash the negotiation. Kill it.
-      _disconnectGrace?.cancel();
-      _disconnectGrace = null;
-      final stale = _peer;
-      _peer = null;
-      if (stale != null) {
-        // Tell the old device it was taken over, so it parks instead of
-        // auto-reconnecting and kicking this one off (two devices used to
-        // ping-pong the single host slot forever).
-        try {
-          stale.send(Channels.control, {'t': 'replaced'});
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-        } catch (_) {}
-        try {
-          await stale.close();
-        } catch (_) {}
-        await screen.stop();
-      }
-      final peer = await PeerSession.asHost(signal, replay: early);
-      _peer = peer;
+      // The phone in use stays connected until the newcomer has signed in:
+      // knowing a computer's ID must not be enough to throw its owner out.
+      // Phones from before 0.26.1 can't tell the newcomer's messages apart.
+      if (_peer case final p? when !p.named) p.stopSignaling();
+      peer = await PeerSession.asHost(signal, replay: early, taken: _taken);
       await earlySub.cancel();
+      _candidates.add(peer);
+      if (_candidates.length > 4) unawaited(_candidates.first.close());
       await _runSession(signal, peer);
     } finally {
+      _candidates.remove(peer);
       unawaited(earlySub.cancel());
     }
   }
@@ -303,6 +322,7 @@ class HostEngine extends ChangeNotifier {
       // Shows up in /tmp/tether-host.log when launched from a terminal —
       // the only visibility we have into release-build session churn.
       debugPrint('[tether-host] pc state: $st');
+      if (_peer != peer) return; // not signed in yet, or replaced
       switch (st) {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
           // Recovered from a blip — cancel any pending teardown.
@@ -334,10 +354,17 @@ class HostEngine extends ChangeNotifier {
       trust: trust,
       onApprovalNeeded: (name, pub) {
         final completer = Completer<bool>();
-        pendingApproval = ApprovalRequest(name, pub, completer);
+        final mine = ApprovalRequest(name, pub, completer);
+        pendingApproval = mine;
         notifyListeners();
-        return completer.future.whenComplete(() {
-          pendingApproval = null;
+        // Nobody is waiting for the answer any more once the phone has gone.
+        unawaited(peer.done.then((_) {
+          if (!completer.isCompleted) completer.complete(false);
+        }));
+        return completer.future
+            .timeout(const Duration(minutes: 3), onTimeout: () => false)
+            .whenComplete(() {
+          if (identical(pendingApproval, mine)) pendingApproval = null;
           notifyListeners();
         });
       },
@@ -348,20 +375,15 @@ class HostEngine extends ChangeNotifier {
     } catch (_) {
       // Timeout or channel death mid-handshake — reap this session so the
       // next connect starts clean.
-      _setStatus('auth timed out — waiting for remote');
       await peer.close();
-      if (_peer == peer) _peer = null;
+      if (_peer == null) _setStatus('auth timed out — waiting for remote');
       return;
     }
     if (!result.ok) {
-      _setStatus('auth failed — waiting for remote');
       await peer.close();
-      if (_peer == peer) _peer = null;
+      if (_peer == null) _setStatus('auth failed — waiting for remote');
       return;
     }
-    connectedDeviceName = result.deviceName;
-    _setStatus('connected: ${result.deviceName}');
-
     // Track the phone's screen view from the very first message: a phone
     // that RECONNECTS while watching re-sends screen-view=open right after
     // auth — before the full control handler below is registered — and the
@@ -371,6 +393,12 @@ class HostEngine extends ChangeNotifier {
         .on(Channels.control)
         .where((m) => m['t'] == 'screen-view')
         .listen((m) => _viewing = m['open'] == true);
+
+    await _promote(peer);
+    if (_peer != peer) return; // gone, or someone newer signed in meanwhile
+
+    connectedDeviceName = result.deviceName;
+    _setStatus('connected: ${result.deviceName}');
 
     // Screen (Phase 1).
     try {

@@ -63,11 +63,15 @@ class PtySession {
   /// The program accepts pastes. Announced once at start, so a phone that
   /// joins later must be told, or a file path would be typed key by key.
   bool pasteMode = false;
+  String _cut = '';
 
   void recordOutput(Uint8List data) {
     lastOutputAt = DateTime.now();
     final text = _utf8.add(data);
-    final on = text.lastIndexOf('\x1b[?2004h'), off = text.lastIndexOf('\x1b[?2004l');
+    // With the end of the last piece: the code may be cut in two.
+    final seen = _cut + text;
+    _cut = seen.substring(seen.length < 8 ? 0 : seen.length - 7);
+    final on = seen.lastIndexOf('\x1b[?2004h'), off = seen.lastIndexOf('\x1b[?2004l');
     if (on != off) pasteMode = on > off;
     final r = _osc.feed(text);
     if (r != null) {
@@ -185,7 +189,7 @@ class TerminalService {
 
   /// What a phone that joins late needs: recent output and the paste mode.
   static String _screenOf(PtySession s) =>
-      '${s.tail}${s.pasteMode ? '\x1b[?2004h' : ''}';
+      '${s.tail}${s.pasteMode ? '\x1b[?2004h' : '\x1b[?2004l'}';
 
   void _replay(String id) {
     final s = _sessions[id];
@@ -319,7 +323,10 @@ class TerminalService {
     if (cols <= 1 || rows <= 1) return;
     s.pty.resize(rows, cols - 1);
     Future.delayed(const Duration(milliseconds: 120),
-        () => s.pty.resize(rows, cols));
+        () {
+      // Back to what it is by then: the phone may have turned meanwhile.
+      if (s.exitCode == null) s.pty.resize(s.rows, s.cols);
+    });
   }
 
   /// Drop a peer on disconnect so we stop piping to a dead socket.

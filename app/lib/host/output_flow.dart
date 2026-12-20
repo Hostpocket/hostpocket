@@ -43,10 +43,11 @@ class OutputFlow {
 
   Future<void> _check() async {
     _checking = true;
+    final asked = _since; // what follows while we wait isn't in the answer
     final n = await _read();
     _checking = false;
     if (_closed || behind) return;
-    _since = 0;
+    _since -= asked;
     if (n > high) _fallBehind();
   }
 
@@ -66,7 +67,9 @@ class OutputFlow {
 
   Future<int> _read() async {
     try {
-      return await queued();
+      // No answer is treated as full, and asked again.
+      return await queued()
+          .timeout(const Duration(seconds: 2), onTimeout: () => high + 1);
     } catch (_) {
       return 0; // channel gone: sends are dropped anyway
     }

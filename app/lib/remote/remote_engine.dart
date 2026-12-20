@@ -235,6 +235,8 @@ class RemoteEngine extends ChangeNotifier {
     } on _AuthRejected catch (e) {
       if (_attemptSeq != firstAttempt) return; // superseded by a reconnect
       failureReason = e.reason;
+      _attemptSeq++;
+      await _teardownTransport();
       _setPhase(RemotePhase.failed);
     } catch (e) {
       // A stalled first attempt that the watchdog already replaced keeps
@@ -354,8 +356,12 @@ class RemoteEngine extends ChangeNotifier {
         .where((m) => m['t'] == 'auth-result' && m['pending'] == true)
         .listen((_) => _setPhase(RemotePhase.pendingApproval));
 
-    final result = await auth.run(peer, _password ?? '');
-    await pendingSub.cancel();
+    final Map<String, dynamic> result;
+    try {
+      result = await auth.run(peer, _password ?? '');
+    } finally {
+      unawaited(pendingSub.cancel());
+    }
 
     await bailIfStale(signal, peer);
     if (result['ok'] != true) {
@@ -388,6 +394,10 @@ class RemoteEngine extends ChangeNotifier {
   /// The host handed the session to another device. Don't fight for it.
   bool _replaced = false;
 
+  /// Another device took over. Coming back to this app must not take the
+  /// session away from it; only the Reconnect button does.
+  bool _parked = false;
+
   /// Why we're offline, for the overlay (null = plain connection loss).
   String? offlineReason;
 
@@ -398,6 +408,7 @@ class RemoteEngine extends ChangeNotifier {
     if (_disposed || _reconnecting) return;
     if (_replaced) {
       _replaced = false;
+      _parked = true;
       offlineReason = 'Opened on another device';
       _pingTimer?.cancel();
       _discTimer?.cancel();
@@ -420,6 +431,7 @@ class RemoteEngine extends ChangeNotifier {
   /// round of automatic attempts.
   void reconnectNow() {
     if (_disposed || _reconnecting) return;
+    _parked = false;
     HapticFeedback.lightImpact();
     _scheduleReconnect();
   }
@@ -430,7 +442,7 @@ class RemoteEngine extends ChangeNotifier {
   void _onResume() {
     if (_disposed || !identical(active.value, this)) return;
     if (phase == RemotePhase.offline) {
-      reconnectNow();
+      if (!_parked) reconnectNow();
     } else if (phase == RemotePhase.connected && _peer != null) {
       // Probe instead of guessing: ping now; if nothing answers within 5s
       // the session really is dead — reconnect right away rather than
@@ -492,7 +504,7 @@ class RemoteEngine extends ChangeNotifier {
       reconnectAttempt = i;
       _setPhase(RemotePhase.reconnecting);
       try {
-        await _establish().timeout(const Duration(seconds: 25));
+        await _patiently(_establish());
         _reconnecting = false;
         reconnectAttempt = 0;
         recoveredAt = DateTime.now();
@@ -501,6 +513,8 @@ class RemoteEngine extends ChangeNotifier {
       } on _AuthRejected catch (e) {
         // Password/trust problem — no point hammering the host.
         failureReason = e.reason;
+        _attemptSeq++;
+        await _teardownTransport();
         _setPhase(RemotePhase.failed);
         _reconnecting = false;
         return;
@@ -519,6 +533,21 @@ class RemoteEngine extends ChangeNotifier {
     _reconnecting = false;
     reconnectAttempt = 0;
     if (!_disposed) _setPhase(RemotePhase.offline);
+  }
+
+  /// 25 s for the connection itself, but as long as it takes (within reason)
+  /// for a person to walk to the computer and approve this phone.
+  Future<void> _patiently(Future<void> attempt) async {
+    final late = Object();
+    Future<Object?> within(Duration d) => attempt
+        .then<Object?>((_) => null)
+        .timeout(d, onTimeout: () => late);
+    if (await within(const Duration(seconds: 25)) != late) return;
+    if (phase == RemotePhase.pendingApproval &&
+        await within(const Duration(minutes: 3)) != late) {
+      return;
+    }
+    throw TimeoutException('attempt');
   }
 
   void _listen(PeerSession peer) {

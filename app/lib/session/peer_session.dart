@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
@@ -33,6 +35,30 @@ class PeerSession {
   final RTCPeerConnection pc;
   final SignalingClient signal;
   final bool isHost;
+
+  /// Names one connection attempt. The signaling room sends everything to
+  /// everyone in it, so each side drops what belongs to another attempt: a
+  /// newcomer's offer must not disturb the phone that is already connected.
+  /// Null with an app from before 0.26.1, which doesn't send it.
+  String? _attempt;
+
+  /// Attempts some session on this computer already answers.
+  Set<String> _taken = {};
+
+  /// This phone tells its messages from others' (see [_attempt]).
+  bool get named => _attempt != null;
+
+  bool _mine(Map<String, dynamic> p) {
+    final n = p['n'];
+    if (_attempt != null) return n == _attempt || (n == null && !isHost);
+    if (n is! String) return true;
+    if (!isHost || p['kind'] != 'offer' || !_taken.add(n)) return false;
+    _attempt = n;
+    return true;
+  }
+
+  void _say(Map<String, dynamic> p) =>
+      signal.sendSignal({...p, if (_attempt != null) 'n': _attempt});
 
   RTCDataChannel? input;
   RTCDataChannel? terminal;
@@ -74,7 +100,9 @@ class PeerSession {
   static Future<PeerSession> asRemote(SignalingClient signal,
       {List<Map<String, dynamic>> iceServers = const []}) async {
     final pc = await createPeerConnection(rtcConfig(extraIceServers: iceServers));
-    final s = PeerSession._(pc, signal, isHost: false);
+    final s = PeerSession._(pc, signal, isHost: false)
+      .._attempt = base64Url.encode(
+          List.generate(9, (_) => Random.secure().nextInt(256)));
     s._wire();
 
     // The remote owns channel creation; the host discovers them onDataChannel.
@@ -96,7 +124,7 @@ class PeerSession {
       'offerToReceiveAudio': false,
     });
     await pc.setLocalDescription(offer);
-    signal.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
+    s._say({'kind': 'offer', 'sdp': offer.sdp});
     return s;
   }
 
@@ -107,9 +135,11 @@ class PeerSession {
   /// offer lands in the gap before we subscribe and the session dead-ends).
   static Future<PeerSession> asHost(SignalingClient signal,
       {List<Map<String, dynamic>> iceServers = const [],
-      List<Map<String, dynamic>> replay = const []}) async {
+      List<Map<String, dynamic>> replay = const [],
+      Set<String>? taken}) async {
     final pc = await createPeerConnection(rtcConfig(extraIceServers: iceServers));
     final s = PeerSession._(pc, signal, isHost: true);
+    if (taken != null) s._taken = taken;
     s._wire();
     for (final p in replay) {
       s._signalChain = s._signalChain.then((_) => s._handleSignal(p));
@@ -120,7 +150,7 @@ class PeerSession {
   void _wire() {
     pc.onIceCandidate = (c) {
       if (c.candidate != null) {
-        signal.sendSignal({
+        _say({
           'kind': 'ice',
           'candidate': c.candidate,
           'sdpMid': c.sdpMid,
@@ -197,7 +227,7 @@ class PeerSession {
       _log('rtc', 'renegotiate FAILED: $e');
       return;
     }
-    signal.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
+    _say({'kind': 'offer', 'sdp': offer.sdp});
     final sdp = offer.sdp ?? '';
     _log('rtc', 'offer groups/mids: ${_bundleSummary(sdp)}');
     final vi = sdp.indexOf('m=video');
@@ -268,6 +298,7 @@ class PeerSession {
   }
 
   Future<void> _handleSignal(Map<String, dynamic> p) async {
+    if (!_mine(p)) return;
     try {
       switch (p['kind']) {
         // Initial offer comes from the remote (host answers); renegotiation
@@ -279,7 +310,7 @@ class PeerSession {
           await _drainPendingIce();
           final answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          signal.sendSignal({'kind': 'answer', 'sdp': answer.sdp});
+          _say({'kind': 'answer', 'sdp': answer.sdp});
         case 'answer':
           // Only meaningful while our own offer is outstanding. Duplicate or
           // stray answers (e.g. a second remote joining the room) otherwise
@@ -472,6 +503,7 @@ class PeerSession {
   /// "closed" connection-state event, so listening for that alone leaked
   /// every replaced peer and its listeners.)
   Future<void> get done => _closed.future;
+  bool get isClosed => _closed.isCompleted;
 
   Future<void> close() async {
     if (!_closed.isCompleted) _closed.complete();
