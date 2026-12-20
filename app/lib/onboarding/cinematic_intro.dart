@@ -186,7 +186,10 @@ class _CinematicIntroState extends State<CinematicIntro>
     if (!_started) {
       return Scaffold(
         backgroundColor: const Color(0xFF070709),
-        body: Tappable(
+        body: Stack(children: [
+          Positioned.fill(
+              child: Tappable(
+          label: 'Play the intro, with sound',
           onTap: _tapToBegin,
           child: Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -221,7 +224,9 @@ class _CinematicIntroState extends State<CinematicIntro>
                       fontSize: 12.5)),
             ]),
           ),
-        ),
+        )),
+          _skipButton(),
+        ]),
       );
     }
     return Scaffold(
@@ -295,15 +300,24 @@ class _CinematicIntroState extends State<CinematicIntro>
         // subtree above. Sits below Skip so Skip still wins where they overlap.
         if (_scenes[_index].interactive && !_tapDone)
           Positioned.fill(
-            child: Tappable(onTap: _tapSuccess, child: const SizedBox.expand()),
+            child: Tappable(
+                label: 'Break in',
+                onTap: _tapSuccess,
+                child: const SizedBox.expand()),
           ),
-        Positioned(
+        _skipButton(),
+      ]),
+    );
+  }
+
+  Widget _skipButton() => Positioned(
           right: 12,
           bottom: 12,
           child: SafeArea(
             // Listener.onPointerUp (via Tappable) — never cancels on finger
             // jitter the way GestureDetector.onTap does on touchscreens.
             child: Tappable(
+              label: 'Skip intro',
               onTap: _skip,
               child: Container(
                 padding:
@@ -317,10 +331,7 @@ class _CinematicIntroState extends State<CinematicIntro>
               ),
             ),
           ),
-        ),
-      ]),
-    );
-  }
+        );
 
   // ---- aurora halo ----------------------------------------------------------
 
