@@ -68,6 +68,7 @@ open an issue.
 
 - **Touch the screen.** Tap, drag, scroll and pinch land on the computer as real input. Several monitors, shared clipboard, full keyboard.
 - **Answer coding agents.** Claude Code and Codex sessions with their state. Your phone tells you when one needs a yes.
+- **Let an AI agent work there.** Invite Muse, Claude or Codex with a private link. It asks on your phone before it changes anything. [How](https://hostpocket.vercel.app/agents)
 - **Use a real terminal** with Esc, Ctrl, arrows and Tab, and send it a photo or a file.
 - **Open any app** with the phone as a dock, down to the exact window.
 - **Look after the computer.** Alerts for processor, memory, heat and battery, and from your own scripts: `hostpocket notify "build done"`.

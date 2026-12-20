@@ -9,7 +9,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(os.path.join(ROOT, 'web'))
 
-NAV = [('/features', 'Features'), ('/how-it-works', 'How it works'), ('/compare', 'Compare'), ('/changelog', 'What’s new')]
+NAV = [('/features', 'Features'), ('/agents', 'AI agents'), ('/how-it-works', 'How it works'), ('/compare', 'Compare'), ('/changelog', 'What’s new')]
 SOURCE = 'https://github.com/ggaryaman12/tether'
 PAGES = []
 
@@ -105,7 +105,7 @@ page('index.html', 'Hostpocket: your computer, on your phone',
     <div class="act-in">
       <h2>Close the laptop. Keep going.</h2>
       <p>Keep awake holds the Mac at work with the lid shut. When a coding agent has a question, your phone asks you. Tap Approve and it carries on.</p>
-      <p><a class="plain" href="/features">See everything it does</a></p>
+      <p><a class="plain" href="/agents">Or let your AI agent do the work</a></p>
     </div>
   </div>
   <button type="button" id="pause" aria-pressed="false">Pause</button>
@@ -214,6 +214,41 @@ page('features.html', 'Everything Hostpocket does',
 </div></div>
 ''')
 
+page('agents.html', 'Let Muse, Claude or Codex use your computer',
+     'Give an AI agent safe access to your own computer: it runs commands, builds your apps and uses the screen, and asks you on your phone before it changes anything. Free and open source.',
+     '/agents', f'''
+<h1>Let your agent use your computer</h1>
+<p class="lead">You are out. Your code, your tools and your logins are at home. Invite the agent you already talk to, and it does the work there while your phone asks for your yes.</p>
+<p class="quote">“Check my iOS app on branch new-cart. If it builds, make an Android build too and tell me when it’s done.”</p>
+<section id="set-up">
+<h2>Set it up in a minute</h2>
+<ol class="steps">
+<li><h3>Invite it</h3><p>On your phone or in the computer app, open AI agents and choose Invite an agent.</p></li>
+<li><h3>Choose what it may do</h3><p><b>Look only</b> reads and checks. <b>Ask me first</b> waits for your yes before anything changes. <b>Work freely</b> still asks before it deletes, pushes, or touches passwords and keys.</p></li>
+<li><h3>Paste the instructions into your chat</h3><p>They hold a private link and tell the agent how to use it. Then say what you want done.</p></li>
+</ol>
+</section>
+<section id="which">
+<h2>Works with</h2>
+{named([
+  ('Muse and others with a browser', '<p>The link opens a plain text page with a command box. No screenshots to puzzle over, so each step takes seconds.</p>'),
+  ('Agents with a terminal', '<p>One file, nothing to install but Node 22:</p><p><code class="line" tabindex="0">curl -fsSL https://hostpocket-app.vercel.app/agent/hostpocket.mjs -o hostpocket.mjs</code></p><p><code class="line" tabindex="0">node hostpocket.mjs "&lt;your link&gt;" run "git status" --cwd "~/code/app"</code></p>'),
+  ('Claude, Codex and anything that speaks MCP', '<p>The same file is an MCP server. Use <code>node</code> as the command, and the file, your link and <code>mcp</code> as its arguments.</p>'),
+])}
+</section>
+<section id="safe">
+<h2>Before you invite one</h2>
+{named([
+  ('The link is the key', '<p>Whoever has it can do what you chose. Send it to your agent only. It ends by itself after an hour, a day or a week, and Stop ends it at once.</p>'),
+  ('Its maker sees what it sees', '<p>The connection to your computer is direct and encrypted, and nothing passes through us. But what an agent reads goes to the company that runs it. Keep it out of folders you would not show them.</p>'),
+  ('Agents can be fooled', '<p>A web page or a file can contain text meant to trick an agent. That is why changing things asks you first, with the exact command on your screen. Read it before you allow it.</p>'),
+  ('Sending messages', '<p>It can use your apps once you allow the mouse and keyboard. Ask it to check the text and the person with you before it sends anything.</p>'),
+  ('Mac for now', '<p>The computer needs to be a Mac that is awake and running Hostpocket.</p>'),
+])}
+<a class="go" href="/#download">Get Hostpocket</a>
+</section>
+''')
+
 CHAPTERS = [
     ('Two devices that can’t find each other', 'Your phone and your computer both sit behind a router. Routers let you call out, but nobody can call in. So neither can reach the other by itself.',
      'This is called NAT. It is why remote desktop apps usually send everything through their own servers.'),
@@ -305,6 +340,7 @@ page('compare.html', 'Which remote desktop should you use? Hostpocket compared',
 
 D20, D19, D18, D12, D9 = [(f'2026-12-{n:02}', f'{n} December 2026') for n in (20, 19, 18, 12, 9)]
 LOG = [
+    ('0.26.0', D20, ['Invite an AI agent to work on your computer: Muse, Claude, Codex or any other. You choose whether it may only look, asks you first, or works freely, and you can stop it at any moment. <a href="/agents">How to set it up</a>', 'Macs with an Apple chip now download about 14 MB instead of 42.']),
     ('0.25.3', D20, ['Signing in is now tied to the encrypted connection itself, and the computer proves who it is too. Not even our own server could stand in between. Update both the computer app and reload the web app to get it.', 'Typing and clicks no longer get lost on a weak network.', 'Copy text from the terminal: press and hold it, then tap Copy.', 'Choose the terminal’s text size.', 'A list of everything Hostpocket does, in the app and on this site. Tap one to open it.', 'A program that prints nonstop no longer clogs the phone. The terminal skips ahead to the latest screen.', 'Alerts stack, so a new one no longer replaces the last.', 'The installer checks that the app really comes from us, and keeps your old version until the new one opens.', 'If the web app is slow to load, it offers a reload.']),
     ('0.25.2', D19, ['The phone terminal now has Esc, arrows, Tab and Ctrl in the web app, and Ctrl works with typed letters.', 'Send a photo or file to your computer. It lands in <code>~/Hostpocket</code> and its path is typed at the prompt.', '<code>hostpocket notify "build done"</code> alerts your phone from any script on a Mac.', 'An alert when an agent needs your answer. One tap takes you to it.', 'If your computer is off, the app says so in about 4 seconds, not a minute. Connecting now has a Cancel button.', 'Several files can be sent one after another.', 'Closing a terminal asks first if you typed in it.', 'Programs that report their status with OSC 7501 show up on the agent board.', 'Scanning a code that uses a different server now asks first.']),
     ('0.25.1', D19, ['Alerts for CPU, memory, battery and heat.', 'Start Hostpocket when you log in.', 'With the keyboard open, taps in the web app land where you touch.', 'Connect no longer spins forever when the computer is off.', 'Downloads are 3 to 7 MB smaller.']),

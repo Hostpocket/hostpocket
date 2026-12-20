@@ -61,9 +61,24 @@ codesign --verify --deep --strict "$APP"
 rm -f out/tether-macos.zip out/tether-macos.dmg
 ditto -c -k --keepParent "$APP" out/tether-macos.zip
 rm -rf dmgsrc && mkdir dmgsrc && ditto "$APP" dmgsrc/tether.app && ln -s /Applications dmgsrc/Applications
-hdiutil create -quiet -volname "Hostpocket" -srcfolder dmgsrc -ov -format UDZO out/tether-macos.dmg
+hdiutil create -quiet -volname "Hostpocket" -srcfolder dmgsrc -ov -format ULMO out/tether-macos.dmg
 rm -rf dmgsrc
 MAC_SIG=$("$SPARKLE_SIGN" out/tether-macos.zip)   # sparkle:edSignature="…" length="…"
+
+# Macs with an Apple chip (0.26.0 and later, and install.sh): without the Intel
+# half, a third of the size. Others, and the .dmg, get both.
+say "macOS: the Apple-chip build"
+rm -rf armx && mkdir armx && ditto "$APP" armx/tether.app
+ARM=armx/tether.app
+"$ROOT/scripts/thin-mac.sh" "$ARM" arm64
+[ "$(lipo -archs "$ARM/Contents/MacOS/tether")" = arm64 ] || { echo "thinning failed" >&2; exit 1; }
+codesign --force -s "$SIGN_ID" "$ARM/Contents/Frameworks/tether_core.framework"
+codesign --force --deep --options runtime \
+  --entitlements "$ROOT/app/macos/Runner/Release.entitlements" -s "$SIGN_ID" "$ARM"
+codesign --verify --deep --strict "$ARM"
+tar -C armx -cf - tether.app | xz -9 > out/tether-macos-arm64.tar.xz
+ARM_SIG=$("$SPARKLE_SIGN" out/tether-macos-arm64.tar.xz)
+rm -rf armx
 
 say "Android: re-sign with the permanent release key"
 # shellcheck disable=SC1091
@@ -84,7 +99,7 @@ ls -la out
 say "Creating release v$VER in $REL_REPO"
 gh release create "v$VER" -R "$REL_REPO" --title "Hostpocket $VER" --latest \
   --notes "Hostpocket $VER — macOS, Windows, Linux, Android. Phone/iPad: https://hostpocket-app.vercel.app" \
-  out/tether-macos.zip out/tether-macos.dmg out/tether-windows.zip \
+  out/tether-macos.zip out/tether-macos-arm64.tar.xz out/tether-macos.dmg out/tether-windows.zip \
   out/tether-windows-setup.exe out/tether-linux.tar.gz out/tether-android.apk
 
 say "Updating appcast.xml + versions.json"
@@ -123,6 +138,23 @@ put() { # path, local file, message
     -f content="$(base64 < "$2")" ${sha:+-f sha="$sha"} --jq .commit.sha >/dev/null
 }
 put appcast.xml out/appcast.xml "appcast: $VER (macOS + Windows)"
+cat > out/appcast-arm64.xml <<XML
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Hostpocket</title>
+        <item>
+            <title>$VER</title>
+            <pubDate>$DATE</pubDate>
+            <sparkle:version>$BUILD</sparkle:version>
+            <sparkle:shortVersionString>$VER</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
+            <enclosure url="$DL/tether-macos-arm64.tar.xz" sparkle:os="macos" $ARM_SIG type="application/octet-stream"/>
+        </item>
+    </channel>
+</rss>
+XML
+put appcast-arm64.xml out/appcast-arm64.xml "appcast: $VER (Apple chip)"
 WEB=$(curl -fsS https://hostpocket-app.vercel.app/version.json | sed -E 's/.*"version":"([^"]+)".*/\1/')
 printf '{"macos":"%s","android":"%s","web":"%s","windows":"%s","linux":"%s"}\n' \
   "$VER" "$VER" "$WEB" "$VER" "$VER" > out/versions.json

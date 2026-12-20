@@ -15,7 +15,7 @@ DL="https://hostpocket-stats.vercel.app/dl"   # counts the install anonymously, 
 asset() { # file key (macos.zip | linux.tar.gz) -> download URL
   if [ -n "${DO_NOT_TRACK:-}${HOSTPOCKET_NO_TELEMETRY:-}" ]; then
     v="$(curl -fsS -m 8 https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/versions.json 2>/dev/null \
-      | sed -n "s/.*\"${1%%.*}\":\"\([0-9.]*\)\".*/\1/p")"
+      | sed -n "s/.*\"$(echo "${1%%.*}" | cut -d- -f1)\":\"\([0-9.]*\)\".*/\1/p")"
     if [ -n "$v" ]; then echo "${REL%/latest/download}/download/v$v/tether-$1"; else echo "$REL/tether-$1"; fi
   else echo "$DL/$1?src=installer"; fi
 }
@@ -41,13 +41,23 @@ ping start
 case "$OS" in
   Darwin)
     say "Downloading Tether for macOS…"
-    tmp="$(mktemp -d)"
+    tmp="$(mktemp -d)"; mkdir -p "$tmp/out"
     STAGE=download
-    curl -fsSL "$(asset macos.zip)" -o "$tmp/tether.zip" || die "download failed"
-    ping downloaded
-    STAGE=install
+    # Apple chip: a build without the Intel half, a third of the size. If that
+    # doesn't work out for any reason, the one for every Mac does.
+    if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] \
+      && curl -fsSL "$(asset macos-arm64.tar.xz)" -o "$tmp/tether.tar.xz" 2>/dev/null \
+      && /usr/bin/tar -xJf "$tmp/tether.tar.xz" -C "$tmp/out" 2>/dev/null; then
+      ping downloaded
+      STAGE=install
+    else
+      rm -rf "$tmp/out"
+      curl -fsSL "$(asset macos.zip)" -o "$tmp/tether.zip" || die "download failed"
+      ping downloaded
+      STAGE=install
+      /usr/bin/ditto -x -k "$tmp/tether.zip" "$tmp/out" || die "unzip failed"
+    fi
     say "Installing to /Applications…"
-    /usr/bin/ditto -x -k "$tmp/tether.zip" "$tmp/out" || die "unzip failed"
     app="$(/usr/bin/find "$tmp/out" -maxdepth 2 -name 'tether.app' -print -quit)"
     [ -n "$app" ] || die "tether.app not found in archive"
     /usr/bin/codesign --verify --deep -R "$SIGNER" "$app" 2>/dev/null || die "the download is damaged or not from Hostpocket, please try again"

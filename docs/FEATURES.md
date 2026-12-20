@@ -1,6 +1,6 @@
 # What Hostpocket does
 
-42 features. Generated from [`features.json`](features.json) by `web/scripts/pages.py`;
+46 features. Generated from [`features.json`](features.json) by `web/scripts/pages.py`;
 the same list is on <https://hostpocket.vercel.app/features> and in the app.
 
 ## Your screen, under your thumb
@@ -29,6 +29,17 @@ the same list is on <https://hostpocket.vercel.app/features> and in the app.
 | **Send a photo or file** | It lands in a Hostpocket folder in your home folder and its path is typed at the prompt. Up to 50 MB each. | Take a screenshot of a bug, tap the paperclip, and ask the agent to fix it. | Mac, Windows |
 | **Usage** | How much of your Claude Code limits you have used, and when they reset. Also how long you were connected, kept on the phone only. | Check it before starting a long task. | Mac |
 | **Open status protocol** | Agents you launch from Hostpocket that report their status with OSC 7501 show exactly that state. | Anything that already reports to Herdr works here. | Mac, Windows |
+
+## Let an AI agent work for you
+
+| Feature | What it does | Try it | Works on |
+|---|---|---|---|
+| **Invite an agent** | Give Muse, Claude, Codex or any other agent its own link to your computer. It can run commands, build your apps and follow long jobs. | AI agents, then Invite an agent. Paste the instructions into your chat with it. | Mac |
+| **You decide what it may do** | Look only, ask me first, or work freely. Deleting, pushing, passwords and keys always need your yes. | Choose Ask me first and let it create a file. Your phone asks you. | Mac |
+| **See and stop everything** | A list of every command it ran, and a Stop button that ends its access and whatever it started. | Tap Stop while a build is running. | Mac |
+| **It can use your apps too** | With your yes it takes a screenshot, clicks and types. It can also pass messages to a running Claude Code session. | Ask it: tell Claude Code in my shop project to fix the failing test. | Mac |
+
+No AI is built into Hostpocket. The agent connects straight to your computer, encrypted, for as long as you allow. What it reads there goes to the company that runs it.
 
 ## Told when it matters
 

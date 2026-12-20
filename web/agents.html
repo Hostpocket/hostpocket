@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070709" />
+    <title>Let Muse, Claude or Codex use your computer</title>
+    <meta name="description" content="Give an AI agent safe access to your own computer: it runs commands, builds your apps and uses the screen, and asks you on your phone before it changes anything. Free and open source." />
+    <link rel="canonical" href="https://hostpocket.vercel.app/agents" />
+    <meta property="og:title" content="Let Muse, Claude or Codex use your computer" />
+    <meta property="og:description" content="Give an AI agent safe access to your own computer: it runs commands, builds your apps and uses the screen, and asks you on your phone before it changes anything. Free and open source." />
+    <meta property="og:url" content="https://hostpocket.vercel.app/agents" />
+    <meta property="og:image" content="https://hostpocket.vercel.app/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+    <script type="module" src="/src/pages/page.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header><a class="name" href="/">Hostpocket</a><nav aria-label="Site"><a href="/features">Features</a><a href="/agents" aria-current="page">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a></nav></header>
+    <main id="main">
+
+<h1>Let your agent use your computer</h1>
+<p class="lead">You are out. Your code, your tools and your logins are at home. Invite the agent you already talk to, and it does the work there while your phone asks for your yes.</p>
+<p class="quote">“Check my iOS app on branch new-cart. If it builds, make an Android build too and tell me when it’s done.”</p>
+<section id="set-up">
+<h2>Set it up in a minute</h2>
+<ol class="steps">
+<li><h3>Invite it</h3><p>On your phone or in the computer app, open AI agents and choose Invite an agent.</p></li>
+<li><h3>Choose what it may do</h3><p><b>Look only</b> reads and checks. <b>Ask me first</b> waits for your yes before anything changes. <b>Work freely</b> still asks before it deletes, pushes, or touches passwords and keys.</p></li>
+<li><h3>Paste the instructions into your chat</h3><p>They hold a private link and tell the agent how to use it. Then say what you want done.</p></li>
+</ol>
+</section>
+<section id="which">
+<h2>Works with</h2>
+<ul class="rows">
+  <li><div><h3>Muse and others with a browser</h3></div><div><p>The link opens a plain text page with a command box. No screenshots to puzzle over, so each step takes seconds.</p></div></li>
+  <li><div><h3>Agents with a terminal</h3></div><div><p>One file, nothing to install but Node 22:</p><p><code class="line" tabindex="0">curl -fsSL https://hostpocket-app.vercel.app/agent/hostpocket.mjs -o hostpocket.mjs</code></p><p><code class="line" tabindex="0">node hostpocket.mjs "&lt;your link&gt;" run "git status" --cwd "~/code/app"</code></p></div></li>
+  <li><div><h3>Claude, Codex and anything that speaks MCP</h3></div><div><p>The same file is an MCP server. Use <code>node</code> as the command, and the file, your link and <code>mcp</code> as its arguments.</p></div></li>
+</ul>
+</section>
+<section id="safe">
+<h2>Before you invite one</h2>
+<ul class="rows">
+  <li><div><h3>The link is the key</h3></div><div><p>Whoever has it can do what you chose. Send it to your agent only. It ends by itself after an hour, a day or a week, and Stop ends it at once.</p></div></li>
+  <li><div><h3>Its maker sees what it sees</h3></div><div><p>The connection to your computer is direct and encrypted, and nothing passes through us. But what an agent reads goes to the company that runs it. Keep it out of folders you would not show them.</p></div></li>
+  <li><div><h3>Agents can be fooled</h3></div><div><p>A web page or a file can contain text meant to trick an agent. That is why changing things asks you first, with the exact command on your screen. Read it before you allow it.</p></div></li>
+  <li><div><h3>Sending messages</h3></div><div><p>It can use your apps once you allow the mouse and keyboard. Ask it to check the text and the person with you before it sends anything.</p></div></li>
+  <li><div><h3>Mac for now</h3></div><div><p>The computer needs to be a Mac that is awake and running Hostpocket.</p></div></li>
+</ul>
+<a class="go" href="/#download">Get Hostpocket</a>
+</section>
+
+    </main>
+    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="/features">Features</a><a href="/agents" aria-current="page">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
+  </body>
+</html>

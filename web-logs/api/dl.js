@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 const REL = 'https://github.com/ggaryaman12/tether-releases/releases/latest/download/';
 const FILES = {
   'macos.zip': ['macos', 'tether-macos.zip'],
+  'macos-arm64.tar.xz': ['macos', 'tether-macos-arm64.tar.xz'],
   'macos.dmg': ['macos', 'tether-macos.dmg'],
   'windows.zip': ['windows', 'tether-windows.zip'],
   'windows-setup.exe': ['windows', 'tether-windows-setup.exe'],
