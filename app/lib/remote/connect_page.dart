@@ -780,7 +780,7 @@ class _ConnectPageState extends State<ConnectPage> {
                   decoration: const InputDecoration(
                     labelText: 'Master password',
                     helperText:
-                        'Checked between your two devices; never sent to a server.',
+                        'Never sent to any server.',
                   ),
                   onSubmitted: (_) => _connect(),
                 ),

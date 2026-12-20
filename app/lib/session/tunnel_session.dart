@@ -74,7 +74,7 @@ class TunnelSession implements PeerSession {
 
     early.forEach(take);
     _sub = signal.signals.listen(take);
-    unawaited(signal.messages.drain<void>().then((_) => close(), onError: (_) => close()));
+    unawaited(signal.messages.drain<void>().then((_) => _end(), onError: (_) => _end()));
     if (isHost) {
       // The phone pings every few seconds; silence means it is gone.
       _idle = Timer.periodic(const Duration(seconds: 10), (_) {
@@ -188,7 +188,7 @@ class TunnelSession implements PeerSession {
 
   @override
   void send(String channel, Map<String, dynamic> msg) {
-    if (isClosed) return;
+    if (isClosed || _closing) return;
     if (msg['t'] == 'ptr') {
       // Only the latest position matters.
       _queue.removeWhere((q) {
@@ -227,7 +227,7 @@ class TunnelSession implements PeerSession {
         _waiting -= size;
       }
     } catch (_) {
-      unawaited(close());
+      unawaited(_end());
     } finally {
       _pumping = false;
     }
@@ -237,7 +237,7 @@ class TunnelSession implements PeerSession {
 
   Future<void> _take(Map<String, dynamic> p) async {
     if (p['d'] != (isHost ? 'r' : 'h') || isClosed) return;
-    if (p['kind'] == 't-end') return close();
+    if (p['kind'] == 't-end') return _end();
     if (p['kind'] != 't') return;
     final plain = await _cipher.open(p['i'], p['c']);
     if (plain == null || plain.isEmpty) return;
@@ -308,6 +308,19 @@ class TunnelSession implements PeerSession {
 
   @override
   Future<void> close() async {
+    if (isClosed || _closing) return _done.future;
+    _closing = true;
+    // Say the last words first: "wrong password" is one of them.
+    final until = DateTime.now().add(const Duration(seconds: 2));
+    while (!isClosed && (_pumping || _queue.isNotEmpty) && DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
+    await _end();
+  }
+
+  bool _closing = false;
+
+  Future<void> _end() async {
     if (isClosed) return;
     _done.complete();
     _idle?.cancel();
