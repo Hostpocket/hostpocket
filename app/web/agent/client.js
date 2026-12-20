@@ -41,6 +41,7 @@ Examples
 
 const enc = new TextEncoder();
 const b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8)));
+const b64big = (buf) => { const u = new Uint8Array(buf); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(t); };
 
 export function parseLink(link) {
   const m = /#?([a-z0-9]{15})\.([a-z0-9]{40})(?:\.([A-Za-z0-9_-]+))?\s*$/.exec(String(link).trim());
@@ -82,6 +83,64 @@ async function join(server, room, WS) {
   return { ws, on, next, peers: a.peers, send: (payload) => ws.send(JSON.stringify({ type: 'signal', payload })), close: () => { try { ws.close(); } catch {} } };
 }
 
+/** The same messages through the introduction server, for networks without any
+    direct way. AES-256-GCM, numbered, keys from the link's secret. */
+async function openTunnel({ s, tell, attempt, raw }) {
+  const mine = b64(crypto.getRandomValues(new Uint8Array(32)));
+  const answer = s.next((m) => m.type === 'signal' && m.payload.kind === 'tun' && m.payload.n === attempt && m.payload.h, 8000,
+    'No direct connection is possible from this network, and the computer runs a Hostpocket too old to go around it. Ask the owner to update it.');
+  // The computer speaks as soon as it has answered, while we still work out
+  // the keys: collect from the start.
+  let take = null;
+  const early = [];
+  s.on.add((m) => { const p = m.payload; if (m.type === 'signal' && p.n === attempt && p.d === 'h') take ? take(p) : early.push(p); });
+  tell({ kind: 'tun', r: mine });
+  const theirs = (await answer).payload.h;
+  const base = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode(`${theirs}|${mine}`), info: enc.encode('hostpocket-tunnel-1') }, base, 512));
+  const aes = (k, use) => crypto.subtle.importKey('raw', k, 'AES-GCM', false, [use]);
+  const down = await aes(bits.slice(0, 32), 'decrypt'), up = await aes(bits.slice(32), 'encrypt');
+  const iv = (i) => { const v = new DataView(new ArrayBuffer(12)); v.setUint32(4, Math.floor(i / 2 ** 32)); v.setUint32(8, i % 2 ** 32); return new Uint8Array(v.buffer); };
+  const self = { names: [`tunnel ${theirs}`, `tunnel ${mine}`], onmessage() {}, onend() {} };
+  let got = 0, sent = 0, parts = [], chain = Promise.resolve(), queue = [], pumping = false, over = false;
+  const open = async (p) => {
+    if (p.kind === 't-end') return void (over || (over = true, self.onend()));
+    if (p.kind !== 't' || p.i !== got) return;
+    let plain;
+    try { plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv(got) }, down, Uint8Array.from(atob(p.c), (c) => c.charCodeAt(0)))); } catch { return; }
+    got++;
+    parts.push(plain.slice(1));
+    if (plain[0] === 1) return;
+    const all = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+    let at = 0; for (const x of parts) { all.set(x, at); at += x.length; }
+    parts = [];
+    for (const [c, m] of JSON.parse(new TextDecoder().decode(all))) self.onmessage(c, m);
+  };
+  // From the next turn on, when whoever asked for the tunnel listens to it.
+  setTimeout(() => {
+    take = (p) => { chain = chain.then(() => open(p)).catch(() => {}); };
+    early.splice(0).forEach(take);
+  }, 0);
+  const pump = async () => {
+    pumping = true;
+    while (queue.length && !over) {
+      const bytes = enc.encode(JSON.stringify(queue.splice(0)));
+      for (let i = 0; i < bytes.length && !over; i += 40000) {
+        const piece = new Uint8Array(1 + Math.min(40000, bytes.length - i));
+        piece[0] = i + 40000 < bytes.length ? 1 : 0;
+        piece.set(bytes.subarray(i, i + 40000), 1);
+        const n = sent++;
+        tell({ kind: 't', d: 'r', i: n, c: b64big(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv(n) }, up, piece)) });
+        await new Promise((r) => setTimeout(r, 110)); // the server's limit
+      }
+    }
+    pumping = false;
+  };
+  self.post = (c, m) => { if (over) throw new Error('closed'); queue.push([c, m]); if (!pumping) pump(); };
+  self.close = () => { if (!over) { over = true; try { tell({ kind: 't-end', d: 'r' }); } catch {} } };
+  return self;
+}
+
 /** Connect with the owner's link. Resolves to { info, call, run, close, closed }. */
 export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = globalThis.WebSocket, say = () => {} } = {}) {
   const { id, secret, server } = parseLink(link);
@@ -102,9 +161,11 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
   let gone;
   const closed = new Promise((r) => { gone = r; });
   const waiting = new Map();
+  let onControl = () => {}, lost = () => {}, stopTunnel = () => {};
   const end = (why) => {
     for (const w of waiting.values()) w.no(new Error(why));
     waiting.clear();
+    stopTunnel();
     s.close();
     try { pc.close(); } catch {}
     gone(why);
@@ -112,11 +173,15 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
 
   const early = [];
   let ready = false;
+  // Names this attempt, so others in the room don't react to it.
+  const attempt = b64(crypto.getRandomValues(new Uint8Array(9)));
+  const tell = (p) => s.send({ ...p, n: attempt });
   const addIce = (c) => pc.addIceCandidate(c).catch(() => {});
-  pc.onicecandidate = (e) => { if (e.candidate?.candidate) s.send({ kind: 'ice', candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }); };
+  pc.onicecandidate = (e) => { if (e.candidate?.candidate) tell({ kind: 'ice', candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }); };
   s.on.add(async (m) => {
     if (m.type !== 'signal') return;
     const p = m.payload;
+    if (p.n !== undefined && p.n !== attempt) return;
     if (p.kind === 'answer' && !ready) {
       await pc.setRemoteDescription({ type: 'answer', sdp: p.sdp });
       ready = true;
@@ -127,23 +192,27 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
     }
   });
 
+  // What carries messages: the direct connection, or the tunnel.
+  let post = (channel, m) => (channel === 'control' ? control : agents).send(JSON.stringify(m));
+  let seen = () => [fingerprints(pc.remoteDescription?.sdp), fingerprints(pc.localDescription?.sdp)];
+  let tunnel = false;
+
+  const raw = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`hostpocket-agent|${secret}`)));
   const info = new Promise((ok, no) => {
-    const t = setTimeout(() => no(new Error(ready
-      ? 'The computer answered, but a direct connection is not possible from this network. Try from another one.'
-      : 'The computer did not answer.')), 35000);
+    const t = setTimeout(() => no(new Error(ready ? 'The computer answered, but the connection could not be set up.' : 'The computer did not answer.')), 40000);
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') { no(new Error('The connection failed.')); end('The connection was lost.'); }
+      if (tunnel) return;
+      if (pc.connectionState === 'failed') lost();
+      else if (pc.connectionState === 'closed') end('The connection was lost.');
     };
     let key, challenge, bound;
-    control.onmessage = async (e) => {
-      let m; try { m = JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)); } catch { return; }
+    onControl = async (m) => {
       if (m.t === 'auth-challenge' && !challenge) {
         challenge = m;
-        // The proof covers both ends' certificates: a server in between fails.
-        bound = `${m.nonce}|${fingerprints(pc.remoteDescription?.sdp)}|${fingerprints(pc.localDescription?.sdp)}`;
-        const raw = await crypto.subtle.digest('SHA-256', enc.encode(`hostpocket-agent|${secret}`));
+        // The proof covers both ends' keys: a server in between fails.
+        bound = [m.nonce, ...seen()].join('|');
         key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-        control.send(JSON.stringify({ t: 'auth-proof', b: 2, proof: b64(await crypto.subtle.sign('HMAC', key, enc.encode(`hostpocket-auth-2|remote|${bound}`))) }));
+        post('control', { t: 'auth-proof', b: 2, proof: b64(await crypto.subtle.sign('HMAC', key, enc.encode(`hostpocket-auth-2|remote|${bound}`))) });
       } else if (m.t === 'auth-result') {
         clearTimeout(t);
         if (!m.ok) return no(new Error(m.reason || 'This link is not valid any more.'));
@@ -151,9 +220,24 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
         m.hp === want ? ok(m) : no(new Error('This is not the computer the link was made for.'));
       }
     };
+    // After a fair try for a direct connection (many networks allow none), go
+    // through the server, encrypted with keys only the two ends have.
+    let tried = false;
+    lost = () => { if (!tried && !tunnel) { tried = true; openTunnel({ s, tell, attempt, raw }).then((x) => {
+      tunnel = true; post = x.post; seen = () => x.names; challenge = undefined;
+      x.onmessage = (c, m) => (c === 'control' ? onControl : onAgents)(m);
+      x.onend = () => end('The computer ended the connection.');
+      stopTunnel = x.close;
+      try { pc.close(); } catch {}
+      say('No direct connection here, going through the server');
+    }, (e) => no(e)); } };
+    setTimeout(() => { if (!open) lost(); }, 6000);
   });
-  agents.onmessage = (e) => {
-    let m; try { m = JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)); } catch { return; }
+  let open = false;
+  control.onopen = () => { open = true; };
+  const parse = (f) => (e) => { open = true; let m; try { m = JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)); } catch { return; } f(m); };
+  control.onmessage = parse((m) => onControl(m));
+  const onAgents = (m) => {
     const w = m.t === 'result' && waiting.get(m.id);
     if (!w) return;
     w.parts[m.part] = m.s;
@@ -162,21 +246,25 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
     const r = JSON.parse(w.parts.join(''));
     r.error ? w.no(new Error(r.error)) : w.ok(r);
   };
+  agents.onmessage = parse(onAgents);
 
   let about;
   try {
     await pc.setLocalDescription(await pc.createOffer());
-    s.send({ kind: 'offer', sdp: pc.localDescription.sdp });
+    tell({ kind: 'offer', sdp: pc.localDescription.sdp });
     const { t, ok, hp, ...rest } = await info;
     about = rest;
   } catch (e) { end(e.message); throw e; }
-  control.onclose = agents.onclose = () => end('The computer ended the connection.');
+  control.onclose = agents.onclose = () => { if (!tunnel) end('The computer ended the connection.'); };
+  const beat = setInterval(() => { if (tunnel) post('control', { t: 'ping' }); }, 10000);
+  beat.unref?.();
+  closed.then(() => clearInterval(beat));
 
   let n = 0;
   const call = (name, args = {}) => new Promise((ok, no) => {
     const id = `c${++n}`;
     waiting.set(id, { ok, no, parts: [] });
-    try { agents.send(JSON.stringify({ t: 'call', id, name, args })); } catch { waiting.delete(id); no(new Error('Not connected any more.')); }
+    try { post('agents', { t: 'call', id, name, args }); } catch { waiting.delete(id); no(new Error('Not connected any more.')); }
   });
 
   /** Run a command and follow it, through an approval too, for [upTo] seconds. */
@@ -195,5 +283,5 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
     return { ...r, output, ...(note ? { note } : {}) };
   };
   say('Connected');
-  return { info: about, call, run, closed, close: () => end('Closed.') };
+  return { info: { ...about, ...(tunnel ? { note: 'No direct connection from here, so this goes through the server, encrypted. A little slower.' } : {}) }, call, run, closed, close: () => end('Closed.') };
 }

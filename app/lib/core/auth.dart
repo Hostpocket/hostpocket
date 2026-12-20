@@ -166,7 +166,11 @@ class HostAuth {
     final sigOk = await DeviceIdentity.verify(
         signed, base64Decode(reply['sig'] as String), base64Decode(pubB64));
 
-    if (proofOk && sigOk && !bound && (trust.byKey(pubB64)?.bound ?? false)) {
+    // Through the server only with the proof that rules out the server itself.
+    if (proofOk &&
+        sigOk &&
+        !bound &&
+        (peer.tunnelled || (trust.byKey(pubB64)?.bound ?? false))) {
       peer.send(
           Channels.control,
           ControlMsg.authResult(
@@ -275,7 +279,7 @@ class RemoteAuth {
       parallelism: par,
     );
     final binding = challenge['b'] == 2 ? await peer.binding() : null;
-    if (requireBound && binding == null) {
+    if ((requireBound || peer.tunnelled) && binding == null) {
       return {
         'ok': false,
         'reason': "Couldn't confirm this is your computer. Update Hostpocket "

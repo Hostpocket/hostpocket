@@ -316,8 +316,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   Rect _fittedVideoRect() {
     final fitSz = _fitBox;
-    final vw = engine.renderer.videoWidth.toDouble();
-    final vh = engine.renderer.videoHeight.toDouble();
+    final vw = engine.pictureSize.width;
+    final vh = engine.pictureSize.height;
     if (vw == 0 || vh == 0 || fitSz == Size.zero) {
       return Offset.zero & fitSz;
     }
@@ -422,11 +422,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// Re-fit when the video size or the view changes (rotation, display
   /// switch) — unless the user has zoomed in past the base.
   void _maybeRefit() {
-    final key = '${engine.renderer.videoWidth}x${engine.renderer.videoHeight}'
+    final key = '${engine.pictureSize.width.round()}x${engine.pictureSize.height.round()}'
         '@${_fitSize.width.round()}x${_fitSize.height.round()}';
     if (key == _fitKey) return;
     final videoChanged = _fitKey == null ||
-        !_fitKey!.startsWith('${engine.renderer.videoWidth}x${engine.renderer.videoHeight}@');
+        !_fitKey!.startsWith('${engine.pictureSize.width.round()}x${engine.pictureSize.height.round()}@');
     _fitKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -561,8 +561,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
         // finger exactly. Host injects PIXEL-unit scroll (not wheel notches),
         // killing the old dead-zone / overshoot feel.
         final r = _fittedVideoRect();
-        final vw = engine.renderer.videoWidth.toDouble();
-        final vh = engine.renderer.videoHeight.toDouble();
+        final vw = engine.pictureSize.width;
+        final vh = engine.pictureSize.height;
         if (r.width > 0 && r.height > 0 && vw > 0 && vh > 0) {
           final kx = vw / (r.width * _scale);
           final ky = vh / (r.height * _scale);
@@ -804,7 +804,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
                 if (nf.refit) _pendingRefit = true;
                 _fitSize = nf.size;
                 _followVisibleBottom(nf.refit);
-                if (engine.hasVideo && engine.renderer.videoWidth > 0) {
+                if (engine.hasVideo && engine.pictureSize.width > 0) {
                   _maybeRefit();
                 }
                 return Stack(
@@ -832,7 +832,12 @@ class _ScreenViewerState extends State<ScreenViewer> {
                                     maxWidth: _fitBox.width,
                                     minHeight: _fitBox.height,
                                     maxHeight: _fitBox.height,
-                                    child: RTCVideoView(
+                                    child: engine.still != null
+                                        ? RawImage(
+                                            image: engine.still,
+                                            fit: BoxFit.contain,
+                                            filterQuality: FilterQuality.medium)
+                                        : RTCVideoView(
                                       engine.renderer,
                                       objectFit: RTCVideoViewObjectFit
                                           .RTCVideoViewObjectFitContain,
@@ -1011,7 +1016,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// real size — `hasVideo` alone only means the track was negotiated, and
   /// showing the raw element then is the grey box.
   bool get _hasPicture =>
-      engine.hasVideo && engine.renderer.videoWidth > 0 && _framesFlowing;
+      engine.still != null ||
+      (engine.hasVideo && engine.pictureSize.width > 0 && _framesFlowing);
 
   /// Frames decoded since this view opened (or since the picture was last
   /// lost) — polled from WebRTC stats until the first one lands.

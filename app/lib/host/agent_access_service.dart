@@ -12,6 +12,7 @@ import '../core/agent_access.dart';
 import '../core/auth.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import '../session/tunnel_session.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_job.dart';
 import 'agent_rules.dart';
@@ -50,6 +51,7 @@ class _Pass {
   final jobs = <String, AgentJob>{};
   final calls = <DateTime>[];
   int lastJob = 0;
+  final taken = <String>{};
   (int, int)? shot; // size of the last screenshot it saw
 
   bool get live => !gone && DateTime.now().isBefore(expires);
@@ -262,8 +264,15 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     // The one before keeps working until the newcomer has proved itself, but
     // must not react to the newcomer's connection set-up.
     p.peer?.stopSignaling();
-    final peer = await PeerSession.asHost(s, replay: early);
+    final peer = await PeerSession.asHost(s, replay: early, taken: p.taken);
     await sub.cancel();
+    // Where the agent runs, direct connections are often not possible.
+    unawaited(peer.tunnelAsked.then((asked) async {
+      if (p.peer == peer || peer.isClosed) return;
+      final t = await TunnelSession.forAgent(s, asked, p.key);
+      unawaited(peer.close());
+      await admit(p.id, t);
+    }).catchError((_) {}));
     await admit(p.id, peer);
   }
 

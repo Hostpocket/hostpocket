@@ -145,6 +145,14 @@ class _AgentDashboardState extends State<AgentDashboard> {
                         ],
                       ],
                     ),
+                    if (engine.tunnelled) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                          'No direct connection from this network, so it goes '
+                          'through our server, still encrypted. The screen '
+                          'updates about once a second.',
+                          style: T.body.copyWith(fontSize: 13)),
+                    ],
                     const SizedBox(height: 10),
                     Text(
                       attention > 0

@@ -17,7 +17,8 @@ const [tool = 'help', ...rest] = argv;
 
 /** werift speaks WebRTC in plain JavaScript; adapt the few names that differ. */
 class RTC extends RTCPeerConnection {
-  constructor(c) { super({ iceServers: c.iceServers.slice(0, 1) }); }
+  // HOSTPOCKET_TUNNEL=1: don't try a direct connection first.
+  constructor(c) { super({ iceServers: c.iceServers.slice(0, 1), ...(process.env.HOSTPOCKET_TUNNEL ? { iceTransportPolicy: 'relay' } : {}) }); }
   set onconnectionstatechange(f) { this.connectionStateChange.subscribe(f); }
   set onicecandidate(f) { this.onIceCandidate.subscribe((c) => f({ candidate: c && { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex } })); }
   createDataChannel(label, o) {
@@ -25,6 +26,7 @@ class RTC extends RTCPeerConnection {
     return {
       send: (x) => d.send(x),
       set onmessage(f) { d.onMessage.subscribe((data) => f({ data: typeof data === 'string' ? data : data.toString('utf8') })); },
+      set onopen(f) { d.stateChanged.subscribe((s) => s === 'open' && f()); },
       set onclose(f) { on.close = f; d.stateChanged.subscribe((s) => s === 'closed' && f()); },
     };
   }

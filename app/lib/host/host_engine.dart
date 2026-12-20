@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,7 @@ import '../core/protocol.dart';
 import '../core/telemetry.dart';
 import '../core/trust_store.dart';
 import '../session/peer_session.dart';
+import '../session/tunnel_session.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_access_service.dart';
 import 'agent_service.dart';
@@ -309,6 +311,19 @@ class HostEngine extends ChangeNotifier {
       await earlySub.cancel();
       _candidates.add(peer);
       if (_candidates.length > 4) unawaited(_candidates.first.close());
+      final direct = peer;
+      unawaited(direct.tunnelAsked.then((asked) async {
+        // No direct way between the two networks.
+        if (_peer == direct || direct.isClosed) return;
+        final t = await TunnelSession.asHost(signal, asked);
+        _candidates.add(t);
+        unawaited(direct.close());
+        try {
+          await _runSession(signal, t);
+        } finally {
+          _candidates.remove(t);
+        }
+      }).catchError((_) {}));
       await _runSession(signal, peer);
     } finally {
       _candidates.remove(peer);
@@ -402,6 +417,11 @@ class HostEngine extends ChangeNotifier {
 
     // Screen (Phase 1).
     try {
+      if (peer.tunnelled) {
+        await _syncInputDisplay(0);
+        await _sendHostInfo(peer);
+        _stills(peer);
+      } else {
       final sources = await screen.listScreens();
       // Resume on the display the user last picked (external monitor etc.)
       // — a reconnect used to snap back to display 1, so touches and
@@ -444,6 +464,7 @@ class HostEngine extends ChangeNotifier {
       await _syncInputDisplay(start == null ? null : sources.indexOf(start),
           sourceId: start?.id);
       await _sendHostInfo(peer);
+      }
     } catch (e) {
       // No capture permission yet — session still serves terminal + agents.
       _setStatus('connected (no screen permission): $e');
@@ -558,13 +579,13 @@ class HostEngine extends ChangeNotifier {
         case 'select-display':
           await _selectDisplay(peer, msg['id'] as String?);
         case 'quality':
-          await screen.setQuality(msg['q'] as String? ?? 'auto');
+          if (!peer.tunnelled) await screen.setQuality(msg['q'] as String? ?? 'auto');
         case 'screen-view':
           // Capture only while the phone is actually watching — otherwise
           // stop it so DRM playback (Hotstar/Netflix) works on the Mac.
           final open = msg['open'] == true;
           if (open) _touchActivity();
-          await screen.setPaused(!open);
+          if (!peer.tunnelled) await screen.setPaused(!open);
           HostLog.emit('conn', open
               ? 'screen view OPENED — capture resumed'
               : 'screen view CLOSED — capture paused (DRM ok)');
@@ -618,7 +639,39 @@ class HostEngine extends ChangeNotifier {
     _setStatus('waiting for remote');
   }
 
+  /// No video through a tunnel: while the phone looks at the screen it gets a
+  /// picture about once a second, and only when something changed.
+  void _stills(PeerSession peer) {
+    if (!Platform.isMacOS) return;
+    var busy = false;
+    List<int>? last;
+    final t = Timer.periodic(const Duration(milliseconds: 900), (_) async {
+      if (busy || !_viewing || _peer != peer || peer.isClosed) return;
+      busy = true;
+      try {
+        if (await peer.queued(Channels.control) > 20000) return;
+        final dir = await Directory.systemTemp.createTemp('hp-still');
+        try {
+          final f = '${dir.path}/s.jpg';
+          await Process.run('/usr/sbin/screencapture', ['-x', '-m', '-C', '-t', 'jpg', f]);
+          await Process.run('/usr/bin/sips', ['-Z', '1280', '-s', 'formatOptions', '35', f]);
+          final b = await File(f).readAsBytes();
+          if (last != null && listEquals(last, b)) return;
+          last = b;
+          peer.send(Channels.control, {'t': 'still', 'b': base64Encode(b)});
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      } catch (_) {
+      } finally {
+        busy = false;
+      }
+    });
+    unawaited(peer.done.then((_) => t.cancel()));
+  }
+
   Future<void> _selectDisplay(PeerSession peer, String? id) async {
+    if (peer.tunnelled) return; // the main screen only
     final sources = await screen.listScreens();
     final source = sources.where((s) => s.id == id).firstOrNull;
     if (source == null) return;
@@ -736,7 +789,8 @@ class HostEngine extends ChangeNotifier {
   /// Stop screen capture immediately (user-facing "Stop sharing" control and
   /// automatic teardown on disconnect). Terminal/agent channels stay alive.
   Future<void> stopSharing() async {
-    await screen.stop(pc: _peer?.pc);
+    final p = _peer;
+    await screen.stop(pc: p == null || p.tunnelled ? null : p.pc);
     notifyListeners();
   }
 

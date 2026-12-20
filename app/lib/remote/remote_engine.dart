@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'dart:convert';
 import 'dart:math';
 
@@ -13,6 +14,7 @@ import '../core/platform_bits.dart' show showSystemNotification;
 import '../core/device_identity.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
+import '../session/tunnel_session.dart';
 import 'alerts.dart';
 import '../signaling/signaling_client.dart';
 import 'latency_tuner_io.dart' if (dart.library.js_interop) 'latency_tuner_web.dart';
@@ -268,6 +270,21 @@ class RemoteEngine extends ChangeNotifier {
 
   Timer? _connectWatchdog;
 
+  /// Computers that needed a tunnel last time: less waiting next time.
+  static final _noDirectWay = <String>{};
+
+  /// Connected through the server, because no direct way exists.
+  bool get tunnelled => _peer?.tunnelled ?? false;
+
+  /// Over a tunnel the screen comes as pictures.
+  ui.Image? still;
+
+  /// Size of what the screen view shows, video or picture.
+  Size get pictureSize => switch (still) {
+        final s? => Size(s.width.toDouble(), s.height.toDouble()),
+        null => Size(renderer.videoWidth.toDouble(), renderer.videoHeight.toDouble()),
+      };
+
   /// One full connection attempt: signaling → offer → auth → live.
   /// Throws on transport failure; throws [_AuthRejected] when the host says no.
   /// Bumped for every attempt. An attempt abandoned by the reconnect loop's
@@ -313,11 +330,11 @@ class RemoteEngine extends ChangeNotifier {
       await bailIfStale(signal);
       _signal = signal;
     }
-    final peer = await PeerSession.asRemote(signal);
-    await bailIfStale(signal, peer);
-    _peer = peer;
+    final direct = await PeerSession.asRemote(signal);
+    await bailIfStale(signal, direct);
+    _peer = direct;
 
-    peer.pc.onTrack = (event) {
+    direct.pc.onTrack = (event) {
       RemoteLog.emit(
           'rweb',
           'onTrack: kind=${event.track.kind} id=${event.track.id} '
@@ -328,10 +345,35 @@ class RemoteEngine extends ChangeNotifier {
         notifyListeners();
         // Play frames as they arrive — don't let the browser's jitter buffer
         // sit on 100-200ms of "smoothness" we don't want for a live desktop.
-        unawaited(tuneReceiverLatency(peer.pc));
+        unawaited(tuneReceiverLatency(direct.pc));
       }
     };
-    if (kIsWeb) _startRemoteStats(peer);
+
+    // Some networks (offices, mobile carriers, cloud machines) let no direct
+    // connection through. After a fair try the same session goes through the
+    // server instead, encrypted between the two ends.
+    PeerSession peer = direct;
+    final opened = await Future.any([
+      direct.ready(Channels.control).then((_) => true),
+      direct.connectionState
+          .firstWhere((s) => s == RTCPeerConnectionState.RTCPeerConnectionStateFailed)
+          .then((_) => false, onError: (_) => false),
+      Future<bool>.delayed(
+          Duration(milliseconds: _noDirectWay.contains(hostDeviceId) ? 2500 : 7000),
+          () => false),
+    ]);
+    await bailIfStale(signal, direct);
+    if (!opened && direct.attempt != null) {
+      final t = await TunnelSession.asRemote(signal, direct.attempt!);
+      await bailIfStale(signal, t ?? direct);
+      if (t != null) {
+        _noDirectWay.add(hostDeviceId);
+        _peer = peer = t;
+        unawaited(direct.close());
+      }
+    }
+    still = null;
+    if (kIsWeb && !peer.tunnelled) _startRemoteStats(peer);
 
     // Transport is up once control opens — disarm the first-connect
     // watchdog so it can't kill a healthy session during auth.
@@ -619,6 +661,12 @@ class RemoteEngine extends ChangeNotifier {
             vitals = (msg['vitals'] as Map).cast<String, dynamic>();
           }
           notifyListeners();
+        case 'still' when msg['b'] is String:
+          unawaited(decodeImageFromList(base64Decode(msg['b'] as String)).then((img) {
+            still = img;
+            hasVideo = true;
+            notifyListeners();
+          }).catchError((_) {}));
         case 'notify':
           final text = msg['s'];
           if (text is String && text.isNotEmpty) {
@@ -750,6 +798,10 @@ class RemoteEngine extends ChangeNotifier {
   Future<void> _reportPath(PeerSession peer) async {
     if (_pathReported) return;
     _pathReported = true;
+    if (peer.tunnelled) {
+      Telemetry.connectPath(local: 'tunnel', remote: 'tunnel');
+      return;
+    }
     try {
       await Future<void>.delayed(const Duration(seconds: 1));
       final reports = await peer.pc.getStats();
@@ -1296,7 +1348,7 @@ class RemoteEngine extends ChangeNotifier {
 
   /// (framesDecoded, bytesReceived) for inbound video, or null.
   Future<(int, int)?> videoCounters() async {
-    final pc = _peer?.pc;
+    final pc = tunnelled ? null : _peer?.pc;
     if (pc == null) return null;
     try {
       var frames = 0, bytes = 0;

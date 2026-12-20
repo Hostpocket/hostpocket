@@ -47,6 +47,14 @@ class PeerSession {
 
   /// This phone tells its messages from others' (see [_attempt]).
   bool get named => _attempt != null;
+  String? get attempt => _attempt;
+
+  /// Through the signaling server instead of directly (TunnelSession).
+  bool get tunnelled => false;
+
+  /// The phone couldn't connect directly and asks for a tunnel.
+  final _asked = Completer<Map<String, dynamic>>();
+  Future<Map<String, dynamic>> get tunnelAsked => _asked.future;
 
   bool _mine(Map<String, dynamic> p) {
     final n = p['n'];
@@ -311,6 +319,10 @@ class PeerSession {
           final answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           _say({'kind': 'answer', 'sdp': answer.sdp});
+        case 'tun':
+          if (isHost && p['r'] is String && _attempt != null && !_asked.isCompleted) {
+            _asked.complete(p);
+          }
         case 'answer':
           // Only meaningful while our own offer is outstanding. Duplicate or
           // stray answers (e.g. a second remote joining the room) otherwise
