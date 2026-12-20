@@ -159,6 +159,7 @@ class PeerSession {
       'offerToReceiveAudio': false,
     });
     await pc.setLocalDescription(offer);
+    s._awaitingAnswer = true;
     s._say({'kind': 'offer', 'sdp': offer.sdp});
     final held = s._untilOffer!;
     s._untilOffer = null;
@@ -234,6 +235,9 @@ class PeerSession {
   /// "stable" tens of ms after we sent an offer.
   bool _offerInFlight = false;
 
+  /// Our offer is out and nobody has answered it yet.
+  bool _awaitingAnswer = false;
+
   Completer<void>? _negotiated;
 
   /// Resolves when the answer to our last [renegotiate] offer is applied.
@@ -267,6 +271,7 @@ class PeerSession {
       _log('rtc', 'renegotiate FAILED: $e');
       return;
     }
+    _awaitingAnswer = true;
     _say({'kind': 'offer', 'sdp': offer.sdp});
     final sdp = offer.sdp ?? '';
     _log('rtc', 'offer groups/mids: ${_bundleSummary(sdp)}');
@@ -359,10 +364,11 @@ class PeerSession {
           // Only meaningful while our own offer is outstanding. Duplicate or
           // stray answers (e.g. a second remote joining the room) otherwise
           // throw "wrong state: stable" and kill the session.
-          if (pc.signalingState !=
-              RTCSignalingState.RTCSignalingStateHaveLocalOffer) {
-            return;
-          }
+          // Our own note, NOT pc.signalingState: that is a cached value, and on
+          // a fast network the answer overtakes it. The answer was then thrown
+          // away and the connection never opened.
+          if (!_awaitingAnswer) return;
+          _awaitingAnswer = false;
           // Browsers (Safari/WebKit especially) answer H264 with
           // profile-level-id level 3.1 (…1f) + level-asymmetry-allowed=1.
           // Level 3.1 caps frames at 3600 macroblocks — a Retina screen
