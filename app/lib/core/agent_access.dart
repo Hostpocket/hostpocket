@@ -5,6 +5,13 @@
 /// connects from wherever it lives, with a link the owner made for it.
 library;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
+/// Above zero while an agent moves the mouse or types on this computer.
+/// Hostpocket's own window ignores input then (main.dart), so an agent can't
+/// press Allow for itself or invite another one.
+final agentActing = ValueNotifier<int>(0);
+
 enum AgentLevel {
   look('Look only', 'Reads files and runs harmless checks. Changes nothing.'),
   ask('Ask me first',

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../../features_page.dart';
+import '../alert_banner.dart' show agentsPage;
 import '../../ui/tether_style.dart';
 import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
@@ -219,15 +220,36 @@ class _AgentDashboardState extends State<AgentDashboard> {
                         ),
                       ],
                     ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                      if (engine.hostInfo?['aa'] == true)
+                        ListenableBuilder(
+                          listenable: engine.agents,
+                          builder: (context, _) {
+                            final n = engine.agents.state.asks.length;
+                            return TextButton(
+                              style: TextButton.styleFrom(
+                                  foregroundColor: n > 0 ? T.amber : T.ink,
+                                  minimumSize: const Size(44, 44)),
+                              onPressed: () =>
+                                  _openFeature('agents', agentsPage(engine)),
+                              child: Text(n > 0
+                                  ? 'AI agents ($n waiting)'
+                                  : 'AI agents'),
+                            );
+                          },
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      TextButton(
                         style: TextButton.styleFrom(
                             foregroundColor: T.inkDim,
                             minimumSize: const Size(44, 44)),
                         onPressed: () => showFeatures(context, engine: engine),
                         child: const Text('All features'),
                       ),
+                      ],
                     ),
                   ],
                 ),

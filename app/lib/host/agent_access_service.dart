@@ -79,9 +79,6 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
   Timer? _clock;
   bool _running = false;
 
-  /// Above zero while an agent moves the mouse or types.
-  static final acting = ValueNotifier<int>(0);
-
   AgentState get state => AgentState(
         passes: [
           for (final p in _passes.values)
@@ -680,13 +677,11 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
           throw const AgentSays('The owner said no.');
         }
         _log(p.name, 'Mouse and keyboard: ${steps.map(_say).join(', ')}', 'ok');
-        // Hostpocket's own window ignores clicks and keys meanwhile, so an
-        // agent can't press Allow for itself or invite another one.
-        acting.value++;
+        agentActing.value++;
         try {
           await _act(p, steps);
         } finally {
-          Timer(const Duration(seconds: 1), () => acting.value--);
+          Timer(const Duration(seconds: 1), () => agentActing.value--);
         }
         if (a['look'] == false) return {'done': steps.length};
         await Future<void>.delayed(const Duration(milliseconds: 700));

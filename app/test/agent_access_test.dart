@@ -184,7 +184,7 @@ void main() {
     access.debugShot(id, 1000, 500);
     final acting = access.use(id, 'act', {'look': false, 'steps': [{'click': [500, 250]}, {'type': 'hi'}, {'key': 'cmd+shift+g'}]});
     await Future<void>.delayed(const Duration(milliseconds: 30));
-    expect(AgentAccess.acting.value, 1);
+    expect(agentActing.value, 1);
     await acting;
     expect(shim.did, ['pointerMove 0.5 0.5', 'tap 0.5 0.5 0', 'text hi', 'key g [meta, shift]', 'key g [meta, shift]']);
     await expectLater(access.use(id, 'act', {'steps': [{'click': [5000, 1]}]}), throwsA(isA<AgentSays>()));
@@ -192,7 +192,7 @@ void main() {
     await asked();
     await expectLater(access.use(id, 'act', {'steps': [{'click': [1, 1]}]}), throwsA(isA<AgentSays>()));
     await Future<void>.delayed(const Duration(milliseconds: 1100));
-    expect(AgentAccess.acting.value, 0);
+    expect(agentActing.value, 0);
   });
 
   Future<List<int>> key(String secret) async => (await Sha256().hash(utf8.encode('hostpocket-agent|$secret'))).bytes;

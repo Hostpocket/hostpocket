@@ -12,6 +12,7 @@ import 'signaling/signaling_client.dart';
 import 'remote/connect_page.dart';
 import 'servers/servers_home.dart';
 import 'tether_hub.dart';
+import 'core/agent_access.dart';
 import 'core/live_update.dart';
 import 'core/telemetry.dart';
 import 'core/domain_move.dart';
@@ -101,8 +102,15 @@ class TetherApp extends StatelessWidget {
       theme: T.theme(),
       navigatorKey: _navKey,
       // Connection status floats above EVERY route (see ConnectionOverlay).
-      builder: (context, child) => ConnectionOverlay(
-          navigatorKey: _navKey, child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => ValueListenableBuilder(
+        valueListenable: agentActing,
+        builder: (context, acting, child) => ExcludeFocus(
+          excluding: acting > 0,
+          child: AbsorbPointer(absorbing: acting > 0, child: child),
+        ),
+        child: ConnectionOverlay(
+            navigatorKey: _navKey, child: child ?? const SizedBox.shrink()),
+      ),
       home: const _Root(),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../agents_page.dart';
 import '../ui/tether_style.dart';
 import 'alerts.dart';
 import 'board/agent_board_page.dart';
@@ -13,12 +14,20 @@ import 'remote_engine.dart';
 ({String label, Widget Function(RemoteEngine) page})? alertAction(String kind) =>
     switch (kind) {
       'agent' => (label: 'Answer', page: (e) => AgentBoardPage(engine: e)),
+      'ask' => (label: 'Answer', page: agentsPage),
       'ram' => (label: 'Free memory', page: (e) => ReliefPage(engine: e)),
       'cpu' ||
       'hot' =>
         (label: 'See why', page: (e) => SystemMonitorPage(engine: e)),
       _ => null, // battery, script: nothing to open
     };
+
+/// The AI agents on the computer [e] is connected to.
+Widget agentsPage(RemoteEngine e) => AgentsPage(
+    owner: e.agents,
+    changes: e.agents,
+    state: () => e.agents.state,
+    computer: e.hostInfo?['name'] as String?);
 
 /// The latest [HostAlert], dropped in from the top of whatever screen is open.
 /// One tap goes to the thing that needs attention; flick up to dismiss.
@@ -87,7 +96,8 @@ class _AlertBannerState extends State<AlertBanner> {
   void _keep(HostAlert old, {required HostAlert unless}) {
     // A newer reading of the same thing makes the old one stale. Scripts are
     // each their own message.
-    bool stale(HostAlert w, HostAlert by) => w.kind == by.kind && w.kind != 'script';
+    bool stale(HostAlert w, HostAlert by) =>
+        w.kind == by.kind && w.kind != 'script' && w.kind != 'ask';
     if (stale(old, unless)) return;
     _waiting
       ..removeWhere((w) => stale(w, old) || stale(w, unless))
@@ -171,7 +181,7 @@ class _AlertBannerState extends State<AlertBanner> {
               Row(children: [
               Icon(
                   switch (a.kind) {
-                    'agent' => Icons.chat_bubble_outline_rounded,
+                    'agent' || 'ask' => Icons.chat_bubble_outline_rounded,
                     'ram' => Icons.memory_rounded,
                     'cpu' => Icons.speed_rounded,
                     'hot' => Icons.device_thermostat_rounded,

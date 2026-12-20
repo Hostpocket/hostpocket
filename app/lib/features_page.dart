@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'core/telemetry.dart';
+import 'remote/alert_banner.dart' show agentsPage;
 import 'remote/board/agent_board_page.dart';
 import 'remote/control/control_center_page.dart';
 import 'remote/dock/dock_page.dart';
@@ -102,6 +103,7 @@ class _FeaturesPageState extends State<FeaturesPage> {
       'Relief' => () => go(ReliefPage(engine: e)),
       'Usage' => () => go(UsagePage(engine: e)),
       'Alerts' => () => showAlertsSheet(context),
+      'AI agents' when e.hostInfo?['aa'] == true => () => go(agentsPage(e)),
       _ => null,
     };
   }

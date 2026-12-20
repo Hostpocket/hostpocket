@@ -21,6 +21,7 @@ import '../core/update_check.dart';
 import '../main.dart' show resolveSignalingUrl;
 import '../remote/connect_page.dart';
 import '../servers/servers_home.dart';
+import '../agents_page.dart';
 import '../features_page.dart';
 import '../ui/tether_style.dart';
 import 'cinematic_onboarding.dart';
@@ -522,6 +523,32 @@ class _HostHomePageState extends State<HostHomePage> {
                   ),
               ],
             ),
+          ),
+
+          for (final a in engine.access.state.asks) AskCard(a, owner: engine.access),
+          TCard(
+            label: 'AI agents',
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  switch (engine.access.state.passes) {
+                    [] => 'Let Muse, Claude or Codex work on this computer. You approve what they do.',
+                    final l => '${l.map((p) => p.name).join(', ')}: '
+                        '${l.any((p) => p.online) ? 'connected' : 'invited'}.',
+                  },
+                  style: T.body,
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => AgentsPage(
+                        owner: engine.access,
+                        changes: engine.access,
+                        state: () => engine.access.state))),
+                child: Text(engine.access.state.passes.isEmpty ? 'Invite' : 'Manage'),
+              ),
+            ]),
           ),
 
           TCard(

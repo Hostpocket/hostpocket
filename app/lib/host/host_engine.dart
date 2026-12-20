@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../bridge/input_shim.dart';
+import '../core/agent_access.dart';
 import '../core/auth.dart';
 import '../core/device_identity.dart';
 import '../core/protocol.dart';
@@ -14,6 +15,7 @@ import '../core/telemetry.dart';
 import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../signaling/signaling_client.dart';
+import 'agent_access_service.dart';
 import 'agent_service.dart';
 import 'app_catalog.dart';
 import 'claude_sessions.dart';
@@ -101,6 +103,8 @@ class HostEngine extends ChangeNotifier {
     unawaited(LiveUpdate.initDesktop());
     unawaited(DemoMode.load());
     unawaited(_notify.start());
+    access.addListener(_agentsChanged);
+    unawaited(access.start());
     unawaited(HostLog.start(signalingUrl, identity.deviceId));
     // Shared session code logs through this hook; a direct HostLog import in
     // peer_session.dart would pull dart:io into the web build and crash it.
@@ -173,12 +177,87 @@ class HostEngine extends ChangeNotifier {
   /// pushes content on its own must check this one.
   PeerSession? _authed;
 
-  late final _notify = NotifySocket(deliver: (text) {
+  /// AI agents the owner invited. Own rooms and connections (see AgentAccess).
+  late final access = AgentAccess(
+    server: signalingUrl,
+    logDir: Directory('${Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '.'}/.hostpocket'),
+    reach: AgentReach(
+      shim: inputSink.shim,
+      display: _mainDisplay,
+      sessions: claudeSessions,
+      notify: _tellPhone,
+      about: () async {
+        final v = await controlCenter.vitals();
+        return {
+          'name': DemoMode.on ? 'MacBook' : Platform.localHostname,
+          'os': Platform.operatingSystem,
+          if (v['battery'] != null) 'battery': v['battery'],
+          if (v['battery'] != null) 'charging': v['charging'],
+        };
+      },
+    ),
+  );
+
+  Future<DisplayRect> _mainDisplay() async {
+    try {
+      for (final e in await _displaysChannel.invokeMethod<List<dynamic>>('bounds') ?? const []) {
+        final d = (e as Map).cast<String, dynamic>();
+        if (d['x'] == 0 && d['y'] == 0) {
+          return DisplayRect(0, 0, (d['w'] as num).toInt(), (d['h'] as num).toInt());
+        }
+      }
+    } catch (_) {}
+    return inputSink.display;
+  }
+
+  Set<String> _askedAbout = const {};
+  void _agentsChanged() {
+    final s = access.state, p = _authed;
+    if (p != null && identical(p, _peer)) {
+      p.send(Channels.agents, {'t': 'aa-state', 's': s.toJson()});
+    } else if (Platform.isMacOS) {
+      // No phone to ask: say so on the computer.
+      for (final a in s.asks.where((a) => !_askedAbout.contains(a.id))) {
+        unawaited(Process.run('/usr/bin/osascript', [
+          '-e', 'on run argv', '-e',
+          'display notification (item 2 of argv) with title (item 1 of argv)',
+          '-e', 'end run', '${a.agent} needs your yes', a.detail.split('\n').first,
+        ]).then((_) {}, onError: (_) {}));
+      }
+    }
+    _askedAbout = {for (final a in s.asks) a.id};
+    notifyListeners();
+  }
+
+  /// The owner's phone manages agents too. Only bound after sign-in.
+  void _bindAgentOwner(PeerSession peer) {
+    peer.on(Channels.agents).listen((m) async {
+      if (_authed != peer) return;
+      switch (m['t']) {
+        case 'aa-get':
+          _agentsChanged();
+        case 'aa-create':
+          final link = await access.create(
+              name: '${m['name']}',
+              level: AgentLevel.parse(m['level']),
+              lasts: Duration(hours: (m['hours'] as num? ?? 24).toInt().clamp(1, 168)));
+          peer.send(Channels.agents, {'t': 'aa-link', 'id': m['id'], 'link': link});
+        case 'aa-stop':
+          access.stop('${m['id']}');
+        case 'aa-answer':
+          access.answer('${m['id']}', yes: m['yes'] == true, always: m['always'] == true);
+      }
+    });
+  }
+
+  late final _notify = NotifySocket(deliver: _tellPhone);
+
+  bool _tellPhone(String text) {
     final p = _authed;
     if (p == null || !identical(p, _peer)) return false;
     p.send(Channels.control, {'t': 'notify', 's': text});
     return true;
-  });
+  }
 
   Future<void> _serveSession(SignalingClient signal) async {
     _setStatus('remote connecting…');
@@ -351,6 +430,7 @@ class HostEngine extends ChangeNotifier {
     _files.bind(peer);
     _authed = peer;
     agents.bind(peer);
+    _bindAgentOwner(peer);
     controlCenter.bind(peer);
     appCatalog.onFrontWindow = (r) => _followWindow(peer, r);
     appCatalog.bind(peer);
@@ -641,6 +721,7 @@ class HostEngine extends ChangeNotifier {
   Future<void> stop() async {
     _running = false;
     unawaited(_notify.stop());
+    unawaited(access.shutdown());
     await _peer?.close();
     await _signal?.close();
     await screen.stop();

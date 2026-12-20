@@ -16,6 +16,7 @@ import '../session/peer_session.dart';
 import 'alerts.dart';
 import '../signaling/signaling_client.dart';
 import 'latency_tuner_io.dart' if (dart.library.js_interop) 'latency_tuner_web.dart';
+import 'remote_agents.dart';
 import 'remote_log.dart';
 import '../core/telemetry.dart';
 import 'session_log.dart';
@@ -524,7 +525,15 @@ class RemoteEngine extends ChangeNotifier {
     // Before any message: the agent list can arrive ahead of host-info, and
     // would be compared with the previous computer's agents.
     HostAlerts.instance.useHost(hostDeviceId);
+    agents.clear(); // whatever the last connection showed is out of date
     peer.on(Channels.agents).listen((msg) {
+      if ('${msg['t']}'.startsWith('aa-')) {
+        // A request is a question to the owner, not an alert to switch off.
+        for (final a in agents.receive(msg)) {
+          _raise(HostAlert('ask', '${a.agent} needs your yes', a.detail.split('\n').first));
+        }
+        return;
+      }
       switch (msg['t']) {
         case 'list':
           agentSessions.clear();
@@ -575,6 +584,7 @@ class RemoteEngine extends ChangeNotifier {
     peer.on(Channels.control).listen((msg) {
       switch (msg['t']) {
         case 'host-info':
+          if (msg['aa'] == true && hostInfo?['aa'] != true) agents.refresh();
           hostInfo = msg;
           if (msg['vitals'] is Map) {
             vitals = (msg['vitals'] as Map).cast<String, dynamic>();
@@ -1354,6 +1364,9 @@ class RemoteEngine extends ChangeNotifier {
     phase = p;
     notifyListeners();
   }
+
+  /// AI agents invited to the connected computer.
+  late final agents = RemoteAgents(() => _peer);
 
   /// Latest threshold alert for the overlay banner (null = none showing).
   final alert = ValueNotifier<HostAlert?>(null);

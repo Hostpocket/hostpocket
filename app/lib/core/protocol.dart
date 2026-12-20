@@ -201,6 +201,7 @@ abstract final class ControlMsg {
         'displays': displays,
         'files': true, // accepts files on Channels.files
         'in': true, // accepts input events on Channels.control too
+        'aa': true, // AI agents can be invited (aa-* on Channels.agents)
         if (vitals != null) 'vitals': vitals,
       };
 
