@@ -139,6 +139,7 @@ await step('the link works: status and a command', async () => {
 await step('a change asks the owner, with what a yes means', async () => {
   if (!link) throw new Error('no link');
   const going = agent('run', `touch ${out}/agent.txt`);
+  await press(/^answer/i, BUTTON, 20000);
   await find(null, /allow runs exactly this command/i, 20000); await shot('7-request');
   await press(/^allow$/i);
   const r = await going; if (!fs.existsSync(`${out}/agent.txt`)) throw new Error(r.slice(0, 300));
