@@ -152,7 +152,7 @@ page('index.html', 'Hostpocket: your computer, on your phone',
 <section id="privacy">
   <h2>Nobody in the middle</h2>
   {named([
-    ('Straight between your devices', '<p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two and then has nothing to see. <a href="/how-it-works">How it works</a></p>'),
+    ('Straight between your devices', '<p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two. If a network blocks direct connections, it carries the encrypted traffic too, without being able to read it. <a href="/how-it-works">How it works</a></p>'),
     ('You approve every device', '<p>A new phone needs your password and a yes on the computer. The password is checked between the two devices and is never sent to a server.</p>'),
     ('You can check', f'<p>All of it is <a href="https://github.com/ggaryaman12/tether">open source</a>, and you can run the server yourself. We count anonymous use, such as which features get opened. You can turn that off.</p>'),
   ])}
@@ -173,7 +173,7 @@ page('index.html', 'Hostpocket: your computer, on your phone',
   {manual('Windows says it protected your PC?', ['Choose More info, then Run anyway. The app isn’t signed with a paid Windows certificate yet.', 'If the firewall asks, choose Allow. Hostpocket talks to your phone directly.'])}
   {manual('Installing the Android app', ['Open the downloaded file and allow installs from your browser when Android asks.', 'Scan the code on the computer from inside the app.'])}
   </div>
-  <p>Linux computers, sound and strict office networks are <a href="/compare#limits">not covered yet</a>.</p>
+  <p>Linux computers and sound are <a href="/compare#limits">not covered yet</a>.</p>
 </section>
 ''', home=True)
 
@@ -240,7 +240,7 @@ page('agents.html', 'Let Muse, Claude or Codex use your computer',
 <h2>Before you invite one</h2>
 {named([
   ('The link is the key', '<p>Whoever has it can do what you chose. Send it to your agent only. It ends by itself after an hour, a day or a week, and Stop ends it at once.</p>'),
-  ('Its maker sees what it sees', '<p>The connection to your computer is direct and encrypted, and nothing passes through us. But what an agent reads goes to the company that runs it. Keep it out of folders you would not show them.</p>'),
+  ('Its maker sees what it sees', '<p>The connection to your computer is encrypted end to end, so we can’t read it. But what an agent reads goes to the company that runs it. Keep it out of folders you would not show them.</p>'),
   ('Agents can be fooled', '<p>A web page or a file can contain text meant to trick an agent. That is why changing things asks you first, with the exact command on your screen. Read it before you allow it.</p>'),
   ('Sending messages', '<p>It can use your apps once you allow the mouse and keyboard. Ask it to check the text and the person with you before it sends anything.</p>'),
   ('Mac for now', '<p>The computer needs to be a Mac that is awake and running Hostpocket.</p>'),
@@ -256,13 +256,13 @@ CHAPTERS = [
      'The notes are WebRTC session descriptions and network candidates, sent over a secure WebSocket. The server is open source, and you can run your own.'),
     ('They check each other', 'Both work out an answer from your password and this exact connection, then compare. The password itself is never sent. A new phone also needs a yes on the computer.',
      'Argon2id makes guessing slow. The answer covers both ends’ encryption certificates, so a server in the middle would be caught. Five wrong tries lock pairing for ten minutes.'),
-    ('Then they talk directly', 'The phone and the computer connect straight to each other. Nothing you see, type or send passes through our server.',
-     'A WebRTC connection with DTLS and SRTP. The keys exist only on your two devices. Some mobile carriers and offices block direct connections, and there is no detour yet.'),
+    ('Then they talk directly', 'The phone and the computer connect straight to each other. If a network won’t allow that, our server passes the locked messages along. It has no key to them.',
+     'WebRTC with DTLS and SRTP, or, through the server, X25519 and AES-256-GCM. Either way the keys exist only on your two devices.'),
     ('After that it is a video call with your computer', 'The screen comes to you as video. Your taps go back on a faster lane of their own, so they don’t wait for the picture.',
      'Hardware H.264 video. Pointer moves may be dropped, because a late one is worse than a lost one. Keys, terminal and files always arrive, in order.'),
 ]
 KNOWS = named([
-    ('What our server can see', '<p>The computer ID, the two internet addresses, and when they connected. It needs those to introduce them.</p>'),
+    ('What our server can see', '<p>The computer ID, the two internet addresses, when they connected and, when it has to pass messages along, how much.</p>'),
     ('What it can’t', '<p>Your screen, what you type, your files, your terminal, your password.</p>'),
     ('What stays on your computer', '<p>The list of phones you approved, and a scrambled form of your password that can check it but not reveal it.</p>'),
     ('What we count', f'<p>Anonymous use, such as which features get opened and whether connecting worked. Never content. You can turn it off under Usage in the app. <a href="{SOURCE}/blob/main/docs/ANALYTICS-PLAN.md">Exactly what is counted</a></p>'),
@@ -270,7 +270,7 @@ KNOWS = named([
 ])
 steps = ''.join(f'<li class="chapter"><div><h2>{t}</h2><p>{b}</p><p class="src">{d}</p></div></li>' for t, b, d in CHAPTERS)
 page('how-it-works.html', 'How Hostpocket connects your phone and your computer',
-     'How your phone finds your computer, why nothing passes through our server, how the password is checked without being sent, and what the server can and can’t see.',
+     'How your phone finds your computer, why our server can’t read anything, how the password is checked without being sent, and what the server can and can’t see.',
      '/how-it-works', f'''
 <h1>How it works</h1>
 <p class="lead">Your phone and your computer, talking directly. Here is how they find each other, and who can see what.</p>
@@ -313,7 +313,7 @@ OTHERS = named([
 LIMITS = named([
     ('Linux', '<p>You can control other computers from Linux, but it can’t share its own screen yet.</p>'),
     ('Windows', '<p>In beta. Screen and control work; some Mac extras are missing.</p>'),
-    ('Strict networks', '<p>The two devices connect directly. Some mobile carriers and offices block that, and there is no relay to fall back on yet.</p>'),
+    ('Strict networks', '<p>The two devices connect directly when they can. Where a network blocks that, it goes through our server, encrypted. That is slower, and the screen updates about once a second.</p>'),
     ('Sound', '<p>The computer’s audio isn’t sent to your phone.</p>'),
     ('App stores', '<p>On iPhone and iPad it’s a web app you add to the Home Screen. Android also has an APK.</p>'),
 ])
@@ -340,7 +340,7 @@ page('compare.html', 'Which remote desktop should you use? Hostpocket compared',
 
 D20, D19, D18, D12, D9 = [(f'2026-12-{n:02}', f'{n} December 2026') for n in (20, 19, 18, 12, 9)]
 LOG = [
-    ('0.26.1', D20, ['Nobody can push your phone off the computer any more without signing in first.', 'After a lost connection the terminal carries on exactly where it was. Nothing is missing, nothing shows twice.', 'Windows: Monitor with processor, memory and the biggest programs, and alerts for both.', 'A phone that was replaced by another one no longer takes the connection back by itself.', 'More time to approve a new phone while it reconnects.']),
+    ('0.26.1', D20, ['Works on networks that allow no direct connection, such as many offices, mobile carriers and cloud machines. It then goes through our server, encrypted so the server can’t read it. Update the computer app to get this.', 'Clear reasons when connecting fails: computer off, wrong password, or network.', 'Nobody can push your phone off the computer any more without signing in first.', 'After a lost connection the terminal carries on exactly where it was. Nothing is missing, nothing shows twice.', 'Windows: Monitor with processor, memory and the biggest programs, and alerts for both.', 'A phone that was replaced by another one no longer takes the connection back by itself.', 'More time to approve a new phone while it reconnects.']),
     ('0.26.0', D20, ['Invite an AI agent to work on your computer: Muse, Claude, Codex or any other. You choose whether it may only look, asks you first, or works freely, and you can stop it at any moment. <a href="/agents">How to set it up</a>', 'Macs with an Apple chip now download about 14 MB instead of 42.']),
     ('0.25.3', D20, ['Signing in is now tied to the encrypted connection itself, and the computer proves who it is too. Not even our own server could stand in between. Update both the computer app and reload the web app to get it.', 'Typing and clicks no longer get lost on a weak network.', 'Copy text from the terminal: press and hold it, then tap Copy.', 'Choose the terminal’s text size.', 'A list of everything Hostpocket does, in the app and on this site. Tap one to open it.', 'A program that prints nonstop no longer clogs the phone. The terminal skips ahead to the latest screen.', 'Alerts stack, so a new one no longer replaces the last.', 'The installer checks that the app really comes from us, and keeps your old version until the new one opens.', 'If the web app is slow to load, it offers a reload.']),
     ('0.25.2', D19, ['The phone terminal now has Esc, arrows, Tab and Ctrl in the web app, and Ctrl works with typed letters.', 'Send a photo or file to your computer. It lands in <code>~/Hostpocket</code> and its path is typed at the prompt.', '<code>hostpocket notify "build done"</code> alerts your phone from any script on a Mac.', 'An alert when an agent needs your answer. One tap takes you to it.', 'If your computer is off, the app says so in about 4 seconds, not a minute. Connecting now has a Cancel button.', 'Several files can be sent one after another.', 'Closing a terminal asks first if you typed in it.', 'Programs that report their status with OSC 7501 show up on the agent board.', 'Scanning a code that uses a different server now asks first.']),

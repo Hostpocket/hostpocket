@@ -195,7 +195,8 @@ class Telemetry {
   /// to a fixed enum code, so no content ever leaves the device.
   static void errorFromReason(String? reason) {
     final r = (reason ?? '').toLowerCase();
-    final code = r.contains('password') || r.contains('auth')
+    final code = r.contains('password') ||
+            r.contains('credential') || r.contains('auth')
         ? 'auth_failed'
         : r.contains('denied') || r.contains('reject') || r.contains('declin')
             ? 'host_denied'

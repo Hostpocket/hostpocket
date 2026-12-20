@@ -35,7 +35,7 @@ cloud. So I built the remote desktop I wanted to use from a phone.
   CPU/RAM/battery, a memory "relief" button, and a board of your running
   Claude Code / Codex sessions with their state (thinking / running a tool /
   needs you).
-- **No account, no cloud in the middle.** WebRTC peer-to-peer, end to end
+- **No account, nobody reading along.** WebRTC peer-to-peer, end to end
   encrypted. The signaling server only introduces the devices and is
   self-hostable.
 - **Nothing to install on the phone.** It's a web app (PWA); scan the QR on
@@ -143,7 +143,8 @@ phone (browser/PWA) ──── WebRTC, DTLS-SRTP, peer-to-peer ────►
 
 - Screen, input and terminal travel **directly between your devices**,
   encrypted end to end. The signaling server only introduces the two
-  devices and never sees content.
+  devices. Where a network allows no direct connection it passes the
+  encrypted messages along, without the keys to read them.
 - Pairing: device ID + master password (verified with Argon2id + HMAC;
   the password never crosses the wire) + approval of every new device on
   the computer. The proof covers both ends' encryption certificates, so a

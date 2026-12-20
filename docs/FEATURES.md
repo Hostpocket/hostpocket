@@ -1,6 +1,6 @@
 # What Hostpocket does
 
-46 features. Generated from [`features.json`](features.json) by `web/scripts/pages.py`;
+47 features. Generated from [`features.json`](features.json) by `web/scripts/pages.py`;
 the same list is on <https://hostpocket.vercel.app/features> and in the app.
 
 ## Your screen, under your thumb
@@ -85,6 +85,7 @@ Alerts arrive while the phone is connected. A locked iPhone pauses web apps, so 
 | **Pair with the camera** | Point the phone's own camera at the code on the computer. No app store. | On the computer, click the QR button. | Mac, Windows |
 | **Several computers** | Saved computers are one tap away, each with its own server and password. | Tap a name on the connect screen to switch. | Mac, Windows |
 | **From computer to computer** | Control one computer from another, with its own mouse and keyboard. | In the computer app, Connect to another computer. | Mac, Windows |
+| **Works on strict networks** | When an office, a mobile carrier or a cloud machine allows no direct connection, it goes through our server instead, encrypted so the server can't read it. Slower, and the screen updates about once a second. The screen as pictures works on a Mac. | Nothing to do. The dashboard says when it happens. | Mac, Windows |
 | **Comes back by itself** | Change from Wi-Fi to mobile data and it reconnects. If the computer is off, it says so in seconds. | Turn Wi-Fi off while connected. | Mac, Windows |
 | **Start at login** | Hostpocket opens when you log in, so the computer can always be reached. | Turn it on in the computer app. | Mac, Windows |
 | **Updates itself** | The computer app updates on its own. The web app is always current. | Nothing to do. | Mac, Windows |

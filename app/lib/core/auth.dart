@@ -180,7 +180,7 @@ class HostAuth {
     if (!proofOk || !sigOk) {
       _recordFailure();
       peer.send(Channels.control,
-          ControlMsg.authResult(ok: false, reason: 'bad credentials'));
+          ControlMsg.authResult(ok: false, reason: 'wrong password'));
       return HostAuthResult(ok: false);
     }
 

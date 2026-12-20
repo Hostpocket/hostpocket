@@ -51,6 +51,8 @@ class FakePeer implements PeerSession {
       ? Future.value(_Channel())
       : Completer<RTCDataChannel>().future;
   @override
+  bool get tunnelled => false;
+  @override
   Future<void> get done => _done.future;
   @override
   Future<void> close() async {

@@ -104,7 +104,7 @@ class _OnboardingFlowState extends State<OnboardingFlow>
           eyebrow: 'PRIVACY',
           title: 'PRIVATE BY\nCONSTRUCTION',
           body:
-              'End-to-end encrypted, peer-to-peer. Our server only introduces your devices, then steps aside. It can never see your screen.',
+              'End-to-end encrypted between your two devices. Our server introduces them and, if a network blocks direct connections, passes the locked messages along. It can never see your screen.',
           scene: TetherScene(TetherSceneState.sealed, animate: !_reduced),
         ),
         _Beat(

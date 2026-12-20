@@ -258,6 +258,8 @@ class RemoteEngine extends ChangeNotifier {
       // RECONNECT with a human reason, never a raw exception string.
       offlineReason = e is _HostAbsent
           ? _HostAbsent.message
+          : e is _NoWay
+          ? _NoWay.message
           : e is TimeoutException
           ? "Couldn't reach the computer. Is it awake and online?"
           : 'Connection failed. Check both devices are online.';
@@ -370,6 +372,8 @@ class RemoteEngine extends ChangeNotifier {
         _noDirectWay.add(hostDeviceId);
         _peer = peer = t;
         unawaited(direct.close());
+      } else if (direct.answered) {
+        throw const _NoWay();
       }
     }
     still = null;
@@ -562,6 +566,7 @@ class RemoteEngine extends ChangeNotifier {
         return;
       } catch (e) {
         if (e is _HostAbsent) offlineReason = _HostAbsent.message;
+        if (e is _NoWay) offlineReason = _NoWay.message;
         // timeout() doesn't stop the attempt: make it stale, so whatever it
         // still opens is closed instead of connecting after we gave up.
         _attemptSeq++;
@@ -1555,6 +1560,15 @@ class RemoteEngine extends ChangeNotifier {
     await _signal?.close();
     await renderer.dispose();
   }
+}
+
+/// It answered, but nothing gets through directly, and it is too old to go
+/// through the server instead.
+class _NoWay implements Exception {
+  const _NoWay();
+  static const message =
+      'Your computer answered, but this network allows no direct connection. '
+      'Update Hostpocket on the computer, it can go around that now.';
 }
 
 class _HostAbsent implements Exception {

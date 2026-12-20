@@ -535,7 +535,13 @@ class _ConnectPageState extends State<ConnectPage> {
         case RemotePhase.failed:
           setState(() {
             _busy = false;
-            _error = engine.failureReason;
+            _error = switch (engine.failureReason) {
+              // What computers before 0.26.1 say.
+              'bad credentials' || 'wrong password' =>
+                'Your computer answered, but the password is wrong.',
+              'device rejected' => 'The computer did not approve this device.',
+              final r => r,
+            };
           });
           Telemetry.errorFromReason(engine.failureReason);
         case RemotePhase.offline:
@@ -640,7 +646,7 @@ class _ConnectPageState extends State<ConnectPage> {
                 const SizedBox(height: 12),
                 Text('REACH YOUR\nMACHINE', style: T.display(context)),
                 const SizedBox(height: 8),
-                Text('Direct, end-to-end encrypted. No cloud in the middle.',
+                Text('Encrypted from this device to your computer. Nobody in between can read it.',
                     style: T.body),
                 const SizedBox(height: 6),
                 Wrap(spacing: 16, children: [
@@ -774,7 +780,7 @@ class _ConnectPageState extends State<ConnectPage> {
                   decoration: const InputDecoration(
                     labelText: 'Master password',
                     helperText:
-                        'Verified peer-to-peer; never sent to a server.',
+                        'Checked between your two devices; never sent to a server.',
                   ),
                   onSubmitted: (_) => _connect(),
                 ),
@@ -869,7 +875,7 @@ class _ConnectPageState extends State<ConnectPage> {
                       labelText: 'Signaling server',
                       hintText: 'Built-in (leave empty)',
                       helperText:
-                          'Only introduces your devices — never sees your data.',
+                          'Introduces your devices. It can’t read your data.',
                     ),
                   ),
               ],

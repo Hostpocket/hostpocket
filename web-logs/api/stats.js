@@ -244,7 +244,7 @@ export default async function handler(req, res) {
       case 'update_installed': inc(updates, `${p.from_version} → ${p.to_version}`); break;
       case 'connect_path': {
         // host = same network · srflx/prflx = direct through NAT · relay = TURN
-        const kind = (p.local === 'relay' || p.remote === 'relay') ? 'relay'
+        const kind = p.local === 'tunnel' ? 'through our server (no direct way)' : (p.local === 'relay' || p.remote === 'relay') ? 'relay'
           : (p.local === 'host' && p.remote === 'host') ? 'same network'
           : 'direct over internet';
         inc(conn.paths, kind);
