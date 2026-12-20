@@ -32,6 +32,13 @@ void main() {
     final host = await PeerSession.asHost(hostSignal);
     final remote = await PeerSession.asRemote(
         await SignalingClient.connect(server, room, 'remote'));
+    final clock = Stopwatch()..start();
+    for (final (name, p) in [('host', host), ('remote', remote)]) {
+      p.connectionState.listen((s) {
+        // ignore: avoid_print
+        print('$name ${clock.elapsedMilliseconds} ms: ${s.name}');
+      });
+    }
     final hostSide =
         HostAuth(trust: trust, onApprovalNeeded: (name, pub) async => true)
             .run(host);
