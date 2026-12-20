@@ -204,13 +204,16 @@ class _Pill extends StatelessWidget {
               leading,
               const SizedBox(width: 10),
               Flexible(
-                child: Text(text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: T.ink,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600)),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: T.ink,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600)),
+                ),
               ),
               if (actions.isNotEmpty) const SizedBox(width: 8),
               ...actions,
@@ -234,23 +237,26 @@ class _PillButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(left: 4),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 34),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: filled ? T.ink : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: filled ? T.ink : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(label,
+                style: TextStyle(
+                    color: color,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1)),
           ),
-          child: Text(label,
-              style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1)),
         ),
       ),
     );

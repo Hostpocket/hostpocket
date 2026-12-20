@@ -20,6 +20,7 @@ import 'remote/alerts.dart';
 import 'core/version_gate.dart';
 import 'core/update_check.dart';
 import 'ui/tether_style.dart';
+import 'ui/web_semantics.dart';
 import 'remote/connection_overlay.dart';
 
 /// Default signaling server. Override at build time:
@@ -57,6 +58,7 @@ bool get isDesktop =>
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  webSemantics.initialize();
   // Crash reporting (anonymous: error type + our own file:line only). Keeps
   // Flutter's default reporting too.
   final defaultOnError = FlutterError.onError;
@@ -101,6 +103,7 @@ class TetherApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: T.theme(),
       navigatorKey: _navKey,
+      navigatorObservers: [webSemantics],
       // Connection status floats above EVERY route (see ConnectionOverlay).
       builder: (context, child) => ValueListenableBuilder(
         valueListenable: agentActing,
