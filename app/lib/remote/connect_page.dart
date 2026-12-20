@@ -633,6 +633,8 @@ class _ConnectPageState extends State<ConnectPage> {
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => markBrowserFields(
+        const {'Computer ID': 'username', 'Master password': 'current-password'}));
     final pending = _engine?.phase == RemotePhase.pendingApproval;
     return Scaffold(
       backgroundColor: T.bg,
@@ -915,17 +917,6 @@ class _ConnectPageState extends State<ConnectPage> {
                     child: Text(_error!, style: T.body.copyWith(color: T.danger)),
                   ),
                 ],
-                if (kIsWeb)
-                  ValueListenableBuilder<bool>(
-                    valueListenable: webSemantics.userEnabled,
-                    builder: (_, enabled, __) => SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Keep accessibility on during live video',
-                          style: T.body),
-                      value: enabled,
-                      onChanged: webSemantics.setUserEnabled,
-                    ),
-                  ),
                 const SizedBox(height: 22),
                 if (!_showServer)
                   Align(

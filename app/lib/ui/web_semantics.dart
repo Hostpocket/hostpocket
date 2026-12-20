@@ -12,6 +12,11 @@ final webSemantics = WebSemanticsController();
 
 String? browserFieldValue(String label) => platform.browserFieldValue(label);
 
+/// Tells password managers what each field is: label -> autocomplete value.
+/// Flutter does so only while a field has the focus.
+void markBrowserFields(Map<String, String> fields) =>
+    platform.markBrowserFields(fields);
+
 class WebSemanticsController extends NavigatorObserver
     with WidgetsBindingObserver {
   WebSemanticsController({this.isWeb = kIsWeb, bool? requested})

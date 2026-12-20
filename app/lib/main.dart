@@ -156,7 +156,12 @@ class _RootState extends State<_Root> {
     if (isHostPlatform) {
       _hostEngine = await host.startHostIfSupported(signaling);
     }
-    if (mounted) setState(() => _showOnboarding = !done);
+    // A browser agent starts with an empty browser every time and has no use
+    // for a film: straight to the fields.
+    if (mounted) {
+      setState(() =>
+          _showOnboarding = !done && !(kIsWeb && webSemantics.requested));
+    }
     // Arrivals that skip onboarding (e.g. a QR pairing link) must still get
     // the one-time analytics notice (review #5). No-op once shown.
     if (done) {
