@@ -1,3 +1,4 @@
+import 'dart:ffi' show Abi;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -19,8 +20,15 @@ import 'update_check.dart';
 ///    confirm, installed in place.
 ///  - iOS: forbidden by the OS — see docs/ONBOARDING-UPDATES-PLAN.md.
 class LiveUpdate {
-  static const _feedUrl =
-      'https://raw.githubusercontent.com/ggaryaman12/tether-releases/main/appcast.xml';
+  static const _feeds =
+      'https://raw.githubusercontent.com/ggaryaman12/tether-releases/main';
+
+  /// Macs with an Apple chip get a build without the Intel half: a third of
+  /// the download. Its own feed, because older versions read the shared one
+  /// on both kinds of Mac.
+  static String get _feedUrl => Abi.current() == Abi.macosArm64
+      ? '$_feeds/appcast-arm64.xml'
+      : '$_feeds/appcast.xml';
 
   /// Call once at startup on desktop hosts. Fail-silent: an update system
   /// must never break the app.

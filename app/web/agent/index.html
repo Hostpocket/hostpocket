@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Hostpocket for AI agents: not connected</title>
+<link rel="icon" href="../favicon.png">
+<style>
+:root { color-scheme: dark; --ink: #f4f2ee; --soft: #b4b2ae; --line: #2a2a31; --on: #62e88b; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 56rem; padding: 1.5rem 1.25rem 4rem; background: #070709; color: var(--ink); font: 1rem/1.6 -apple-system, "Segoe UI", system-ui, sans-serif; }
+h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .25rem; }
+h2 { font-size: 1.125rem; margin: 2.25rem 0 .5rem; }
+p { max-width: 66ch; margin: .5rem 0; }
+#status { font-weight: 600; }
+#status.on { color: var(--on); }
+label { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
+textarea, input { width: 100%; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: #131318; color: var(--ink); font: .9375rem/1.5 ui-monospace, Menlo, Consolas, monospace; }
+textarea { min-height: 4.5rem; resize: vertical; }
+button { min-height: 2.75rem; margin: .75rem .5rem 0 0; padding: 0 1.1rem; border: 0; border-radius: 10px; background: #2a2a32; color: var(--ink); font: 600 .9375rem system-ui, sans-serif; cursor: pointer; }
+button.go { background: var(--ink); color: #070709; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; background: #101014; font: .875rem/1.55 ui-monospace, Menlo, Consolas, monospace; }
+#output { min-height: 6rem; }
+img { max-width: 100%; border: 1px solid var(--line); border-radius: 10px; cursor: crosshair; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; }
+.soft { color: var(--soft); }
+</style>
+</head>
+<body>
+<h1>Hostpocket for AI agents</h1>
+<p id="status" role="status">Starting…</p>
+<p id="about" class="soft">This page lets an AI agent use a computer whose owner invited it. It connects straight to that computer, encrypted end to end.</p>
+
+<form id="form">
+  <label for="command">Command to run on the computer</label>
+  <textarea id="command" name="command" spellcheck="false" autocapitalize="off" placeholder="git status"></textarea>
+  <label for="cwd">Folder (empty means the home folder)</label>
+  <input id="cwd" name="cwd" spellcheck="false" autocapitalize="off" placeholder="~/code/my-app">
+  <button class="go" id="run" type="submit" disabled>Run command</button>
+  <button type="button" id="stop" disabled>Stop command</button>
+  <button type="button" data-tool="status" disabled>Computer status</button>
+  <button type="button" data-tool="sessions" disabled>Claude Code sessions</button>
+  <button type="button" data-tool="screenshot" disabled>Take screenshot</button>
+</form>
+
+<h2 id="result">Result</h2>
+<p id="state" role="status" class="soft">Nothing yet.</p>
+<pre id="output" tabindex="0" aria-labelledby="result"></pre>
+<div id="screen"></div>
+
+<h2>The same from JavaScript</h2>
+<p>If you can run JavaScript on this page, that is faster than the form. Everything is on <code>hostpocket</code> and returns a promise with plain data:</p>
+<pre>await hostpocket.ready
+await hostpocket.status()
+await hostpocket.run("git status", { cwd: "~/code/app" })   // waits up to 45 s
+await hostpocket.job({ id: "j1", since: 0, wait: 50 })      // follow a long one
+await hostpocket.read({ path: "~/code/app/README.md" })
+await hostpocket.sessions()
+await hostpocket.tell({ session: "title", text: "message for Claude Code" })
+await hostpocket.screenshot()                              // shown on this page
+await hostpocket.act({ steps: [{ click: [400, 300] }, { type: "hello" }, { key: "enter" }] })
+await hostpocket.ask({ question: "Shall I send it?" })</pre>
+
+<h2>Guide</h2>
+<pre id="guide"></pre>
+<h2>All tools</h2>
+<pre id="tools"></pre>
+<p class="soft">In a terminal: <code>curl -fsSL https://hostpocket-app.vercel.app/agent/hostpocket.mjs -o hostpocket.mjs</code>, then <code>node hostpocket.mjs '&lt;link&gt;' guide</code>. With <code>mcp</code> instead of <code>guide</code> it is an MCP server.</p>
+
+<script type="module">
+import { connect, GUIDE, TOOLS } from './client.js';
+const $ = (id) => document.getElementById(id);
+$('guide').textContent = GUIDE;
+$('tools').textContent = TOOLS.map((t) => `${t.name}(${Object.entries(t.args).map(([k, v]) => v[2] ? k : `${k}?`).join(', ')})\n  ${t.text}`).join('\n');
+
+const KEY = 'hostpocket.link';
+let link = location.hash.length > 10 ? location.href : '';
+try { link ||= sessionStorage.getItem(KEY) || ''; if (link) sessionStorage.setItem(KEY, link); } catch {}
+// Out of the address bar, so a screenshot or the history doesn't hold it.
+if (location.hash) history.replaceState(null, '', location.pathname);
+
+let c = null, current = null;
+const buttons = [...document.querySelectorAll('button')];
+const status = (t, on = false) => { $('status').textContent = t; $('status').className = on ? 'on' : ''; document.title = `Hostpocket for AI agents: ${on ? 'connected' : t}`; buttons.forEach((b) => { b.disabled = !on || (b.id === 'stop' && !current); }); };
+const state = (t) => { $('state').textContent = t; };
+const show = (v) => { $('output').textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); };
+
+async function open() {
+  if (!link) { status('No link. Open this page with the whole link the owner gave you, including the part after #.'); throw new Error('No link'); }
+  c = await connect(link, { say: (t) => status(`${t}…`) });
+  const i = c.info;
+  status(`Connected to ${i.name}`, true);
+  $('about').textContent = `System: ${i.os}. You may: ${i.levelText} Until ${new Date(i.until).toLocaleString()}.`;
+  c.closed.then((why) => { c = null; current = null; status(`Disconnected. ${why} Reload the page to connect again.`); });
+  return c;
+}
+let opening = null;
+const get = async () => c ?? (opening ??= open().finally(() => { opening = null; }));
+
+const api = { tools: TOOLS, guide: GUIDE };
+for (const t of TOOLS) api[t.name] = async (args = {}) => {
+  const first = Object.keys(t.args)[0];
+  const r = await (await get()).call(t.name, typeof args === 'object' && args !== null ? args : { [first]: args });
+  if (r.jpeg) {
+    const img = new Image(); img.src = `data:image/jpeg;base64,${r.jpeg}`; img.alt = `Screen of the computer, ${r.width} by ${r.height}. In front: ${r.front}`;
+    img.width = r.width; img.height = r.height; img.style.height = 'auto';
+    $('screen').replaceChildren(img);
+    delete r.jpeg; r.shown = 'The picture is on this page under Result.';
+  }
+  show(r); state(`${t.name} finished.`);
+  return r;
+};
+api.run = async (command, { cwd, upTo = 45 } = {}) => {
+  let text = '';
+  state('Starting…'); show('');
+  const r = await (await get()).run(command, { cwd, upTo, progress: (s, more) => {
+    current = s.state === 'running' || s.state === 'waiting for approval' ? s.job : null; $('stop').disabled = !current;
+    text += more; show(text);
+    state(s.state === 'waiting for approval' ? `Job ${s.job}: waiting for the owner to allow it. This page updates by itself.` : `Job ${s.job}: ${s.state}${s.exit === undefined ? '' : `, exit code ${s.exit}`} after ${s.seconds} seconds.`);
+  } });
+  show(r.output);
+  return r;
+};
+window.hostpocket = api;
+
+const fail = (e) => { state(`Error: ${e.message}`); };
+$('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const cmd = $('command').value.trim();
+  if (cmd) api.run(cmd, { cwd: $('cwd').value.trim(), upTo: 7200 }).catch(fail);
+});
+$('command').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('form').requestSubmit(); });
+$('stop').addEventListener('click', () => current && api.stop({ id: current }).catch(fail));
+document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => { state('Working…'); $('screen').replaceChildren(); api[b.dataset.tool]().catch(fail); }));
+api.ready = get().then((x) => x.info);
+api.ready.catch((e) => status(link ? e.message : $('status').textContent));
+</script>
+</body>
+</html>
