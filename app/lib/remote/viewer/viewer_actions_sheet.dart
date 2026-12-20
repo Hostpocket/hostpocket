@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/protocol.dart';
@@ -302,17 +301,6 @@ class _ViewerActionsSheetState extends State<ViewerActionsSheet> {
                           'Switch window', () => _go(_ActionPage.windowApps)),
                       _button('Send keys', () => _go(_ActionPage.keys)),
                       _button('Paste text', () => _go(_ActionPage.text)),
-                      if (kIsWeb)
-                        ValueListenableBuilder<bool>(
-                          valueListenable: webSemantics.userEnabled,
-                          builder: (_, enabled, __) => SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                                'Keep accessibility on during live video'),
-                            value: enabled,
-                            onChanged: webSemantics.setUserEnabled,
-                          ),
-                        ),
                     ],
                     if (_page == _ActionPage.apps ||
                         _page == _ActionPage.windowApps)

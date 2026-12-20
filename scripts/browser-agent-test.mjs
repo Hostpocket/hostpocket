@@ -65,19 +65,36 @@ const fill = async (name, text) => {
 const type = async (text) => { await cmd('Input.insertText', { text }); await sleep(300); };
 
 let failed = 0;
+/** Back to the dashboard, so one failure doesn't take the rest with it. */
+const home = async () => {
+  for (let i = 0; i < 6; i++) {
+    const t = await tree();
+    if (t.some((x) => fits(x, BUTTON, /^terminal/i)) || t.some((x) => fits(x, FIELD, /computer id/i))) return;
+    const b = t.find((x) => fits(x, BUTTON, /^(close|end|back|go back|dismiss|scrim)/i));
+    if (!b) return;
+    await press(b.name, BUTTON, 1000).catch(() => {});
+  }
+};
 const step = async (name, f) => {
   const t = Date.now();
-  try { const r = await f(); console.log(`ok    ${name} (${Date.now() - t} ms)${r ? `: ${r}` : ''}`); } catch (e) { failed++; console.log(`FAIL  ${name}: ${e.message}`); await shot(`fail-${failed}`); }
+  try { const r = await f();  console.log(`ok    ${name} (${Date.now() - t} ms)${r ? `: ${r}` : ''}`); } catch (e) { failed++; console.log(`FAIL  ${name}: ${e.message}`); await shot(`fail-${failed}`); await home(); }
 };
 
-const open = async () => {
+const open = async (address = url) => {
   for (const d of ['Page', 'Runtime', 'DOM', 'Accessibility']) await cmd(`${d}.enable`);
   await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  await cmd('Page.navigate', { url });
+  await cmd('Page.navigate', { url: address });
 };
+const textMode = `${url}${url.includes('?') ? '&' : '?'}a11y=1`;
 await open();
 
 const skip = async () => { for (let i = 0; i < 12; i++) { const t = await tree(); if (t.some((x) => fits(x, FIELD, /computer id/i))) return; const b = t.find((x) => BUTTON.includes(x.role) && /skip|get started|next|continue|got it/i.test(x.name)); if (b) await press(b.name); else await sleep(1000); } };
+await step('text mode is off for people, and easy to find for an agent', async () => {
+  await find(['link'], /text mode/i, 20000); await sleep(5000);
+  const fields = (await tree()).filter((x) => FIELD.includes(x.role));
+  if (fields.length) throw new Error('fields without text mode: typing in the terminal would break');
+  await open(textMode);
+});
 await step('the page has fields with names', async () => { await skip(); await find(FIELD, /computer id/i, 30000); await find(FIELD, /master password/i); await shot('1-start'); });
 await step('fields can be filled without focusing them', async () => `${await fill(/computer id/i, id)}; ${await fill(/master password/i, password)}`);
 await step('connect by name', async () => { await press(/^connect$/i); await find(BUTTON, /^terminal/i, 40000); await shot('2-dashboard'); });
@@ -86,21 +103,24 @@ await step('every button on the dashboard has a name', async () => {
   if (bare.length) throw new Error(`${bare.length} without a name`);
   return t.filter((x) => x.role === 'button').map((x) => x.name).join(' | ').slice(0, 600);
 });
-await step('terminal by name, a command runs', async () => {
-  await press(/^terminal/i); await sleep(2500);
-  await type(`echo made-by-agent > ${out}/proof.txt\r`);
-  for (let i = 0; i < 20 && !fs.existsSync(`${out}/proof.txt`); i++) await sleep(300);
-  await shot('3-terminal');
-  if (!fs.existsSync(`${out}/proof.txt`)) throw new Error('the command did not run');
-  await press(/^back/i);
-});
+/** Run something in the terminal and read what it printed. */
+const runs = async (word) => {
+  await press(/^terminal/i); await find(FIELD, /^command/i);
+  await fill(/^command/i, `echo $((6*7))-${word} | tee ${out}/${word}.txt`); await press(/^run$/i);
+  await find(null, new RegExp(`Terminal output[^]*42-${word}`));
+  if (!fs.existsSync(`${out}/${word}.txt`)) throw new Error('the command did not run');
+  await shot(`terminal-${word}`);
+  await press(/^back/i); await sleep(500);
+  const close = (await tree()).find((x) => fits(x, BUTTON, /^(close|end|leave)/i)); if (close) await press(close.name);
+  await find(BUTTON, /^screen/i);
+};
+await step('terminal: write a command, read its output', () => runs('one'));
 await step('screen: every button has a name, Actions opens', async () => {
   await press(/^screen/i); await sleep(3500); await shot('4-screen');
   const bare = (await tree()).filter((x) => x.role === 'button' && !x.name);
   if (bare.length) throw new Error(`${bare.length} without a name`);
   await press(/^actions/i); await find(null, /open an app/i); await find(null, /send keys/i); await find(null, /paste text/i); await shot('5-actions');
-  await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(800);
-  await press(/^back/i);
+  await press(/^close actions/i); await press(/^(go )?back/i);
 });
 let link;
 await step('an invitation can be read as text', async () => {
@@ -124,21 +144,15 @@ await step('a change asks the owner, with what a yes means', async () => {
   const r = await going; if (!fs.existsSync(`${out}/agent.txt`)) throw new Error(r.slice(0, 300));
 });
 // A second device: another browser profile, so another identity.
-const runs = async (word) => {
-  await press(/^terminal/i); await sleep(2500);
-  await type(`echo ${word} > ${out}/${word}.txt\r`);
-  for (let i = 0; i < 25 && !fs.existsSync(`${out}/${word}.txt`); i++) await sleep(300);
-  if (!fs.existsSync(`${out}/${word}.txt`)) throw new Error(`the ${word} command did not run`);
-  await press(/^back/i);
-};
+await home();
 await step('a second device signs in and the first stays connected', async () => {
   const first = cmd;
-  for (let i = 0; i < 4 && !(await tree()).some((x) => fits(x, BUTTON, /^terminal/i)); i++) await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }).then(() => sleep(600)).then(() => press(/^(back|go back)/i, BUTTON, 1500).catch(() => {}));
-  const context = (await cmd('Target.createBrowserContext')).result.browserContextId;
-  const made = (await cmd('Target.createTarget', { url: 'about:blank', browserContextId: context })).result.targetId;
+  const browser = await tab((await (await fetch('http://127.0.0.1:9351/json/version')).json()).webSocketDebuggerUrl);
+  const context = (await browser('Target.createBrowserContext')).result.browserContextId;
+  const made = (await browser('Target.createTarget', { url: 'about:blank', browserContextId: context })).result.targetId;
   cmd = await tab(`ws://127.0.0.1:9351/devtools/page/${made}`);
   const second = cmd;
-  await open(); await skip();
+  await open(textMode); await skip();
   await fill(/computer id/i, id); await fill(/master password/i, password);
   await press(/^connect$/i); await find(BUTTON, /^terminal/i, 40000);
   await runs('second');

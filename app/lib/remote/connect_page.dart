@@ -917,6 +917,19 @@ class _ConnectPageState extends State<ConnectPage> {
                     child: Text(_error!, style: T.body.copyWith(color: T.danger)),
                   ),
                 ],
+                if (kIsWeb)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                          foregroundColor: T.inkDim,
+                          minimumSize: const Size(44, 48)),
+                      onPressed: () => TextMode.choose(!TextMode.on),
+                      child: Text(TextMode.on
+                          ? 'Turn off text mode'
+                          : 'Text mode for browser agents and screen readers'),
+                    ),
+                  ),
                 const SizedBox(height: 22),
                 if (!_showServer)
                   Align(

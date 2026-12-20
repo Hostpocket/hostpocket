@@ -1,89 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tether/remote/terminal/terminal_text_mode.dart';
 import 'package:tether/ui/web_semantics.dart';
+import 'package:xterm/xterm.dart';
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('off outside a browser', () {
+    TextMode.start();
+    expect(TextMode.on, isFalse);
+  });
 
-  for (final requested in [false, true]) {
-    testWidgets('live viewer and covering routes, requested=$requested',
-        (t) async {
-      final semantics =
-          WebSemanticsController(isWeb: true, requested: requested);
-      semantics.initialize();
-      final nav = GlobalKey<NavigatorState>();
-      late Route<dynamic> viewer;
-      await t.pumpWidget(MaterialApp(
-        navigatorKey: nav,
-        navigatorObservers: [semantics],
-        home: Builder(builder: (context) {
-          viewer = ModalRoute.of(context)!;
-          return const Scaffold(body: Text('Viewer'));
-        }),
-      ));
-      await t.pump();
-      expect(semantics.holdingSemantics, isTrue, reason: 'before video');
-      semantics.setViewerLive(viewer, true);
-      expect(semantics.holdingSemantics, requested);
-
-      showModalBottomSheet<void>(
-          context: nav.currentContext!, builder: (_) => const Text('Actions'));
-      await t.pumpAndSettle();
-      expect(semantics.holdingSemantics, isTrue, reason: 'sheet is accessible');
-      nav.currentState!.pop();
-      await t.pumpAndSettle();
-      expect(semantics.holdingSemantics, requested);
-
-      nav.currentState!.push(MaterialPageRoute<void>(
-          builder: (_) => const Scaffold(body: Text('Normal page'))));
-      await t.pumpAndSettle();
-      expect(semantics.holdingSemantics, isTrue);
-      nav.currentState!.pop();
-      await t.pumpAndSettle();
-
-      semantics.setUserEnabled(true);
-      expect(semantics.holdingSemantics, isTrue);
-      semantics.setUserEnabled(false);
-      expect(semantics.holdingSemantics, requested);
-      semantics.setViewerLive(viewer, false);
-      expect(semantics.holdingSemantics, isTrue, reason: 'connection lost');
-      await t.pumpWidget(const SizedBox());
-      semantics.dispose();
-      expect(semantics.holdingSemantics, isFalse);
-    });
-  }
-
-  testWidgets('saved accessibility choice survives a new controller',
-      (t) async {
-    SharedPreferences.setMockInitialValues({
-      WebSemanticsController.preferenceKey: true,
-    });
-    final semantics = WebSemanticsController(isWeb: true, requested: false);
-    semantics.initialize();
+  testWidgets('the terminal can be read as text, and follows along', (t) async {
+    final handle = t.ensureSemantics();
+    final terminal = Terminal(maxLines: 1000)..resize(40, 10);
+    for (var i = 0; i < 100; i++) {
+      terminal.write('line $i\r\n');
+    }
+    expect(terminalText(terminal), contains('line 99'));
+    expect(terminalText(terminal), isNot(contains('line 9\n')), reason: 'only the end');
+    await t.pumpWidget(MaterialApp(
+        home: TerminalAsText(terminal: terminal, child: const SizedBox.expand())));
+    terminal.write('\x1b[32mdone\x1b[0m');
+    await t.pump(const Duration(milliseconds: 400));
     await t.pump();
-    expect(semantics.userEnabled.value, isTrue);
-    semantics.dispose();
+    final node = t.getSemantics(find.byType(TerminalAsText));
+    expect(node.label, startsWith('Terminal output\n'));
+    expect(node.label, endsWith('done'), reason: 'no colour codes');
+    await t.pumpWidget(const SizedBox());
+    handle.dispose();
   });
 
-  testWidgets('native builds do not acquire an extra handle', (t) async {
-    final semantics = WebSemanticsController(isWeb: false, requested: true);
-    semantics.initialize();
-    expect(semantics.holdingSemantics, isFalse);
-    semantics.dispose();
-  });
-
-  testWidgets('releasing the viewer handle preserves platform accessibility',
+  testWidgets('a command goes out with Enter, and the field is ready again',
       (t) async {
-    final platformHandle = t.ensureSemantics();
-    final semantics = WebSemanticsController(isWeb: true, requested: false);
-    semantics.initialize();
-    final route = MaterialPageRoute<void>(builder: (_) => const SizedBox());
-    semantics.didPush(route, null);
-    semantics.setViewerLive(route, true);
-    expect(semantics.holdingSemantics, isFalse);
-    expect(t.binding.semanticsEnabled, isTrue);
-    semantics.dispose();
-    platformHandle.dispose();
+    final sent = <String>[];
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: TerminalCommandField(onText: sent.add))));
+    await t.enterText(find.byType(TextField), 'git status');
+    await t.tap(find.text('Run'));
+    await t.pump();
+    await t.enterText(find.byType(TextField), 'ls');
+    await t.testTextInput.receiveAction(TextInputAction.send);
+    await t.pump();
+    expect(sent, ['git status\r', 'ls\r']);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '');
   });
 }

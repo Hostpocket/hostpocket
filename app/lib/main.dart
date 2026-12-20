@@ -58,7 +58,7 @@ bool get isDesktop =>
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  webSemantics.initialize();
+  TextMode.start();
   // Crash reporting (anonymous: error type + our own file:line only). Keeps
   // Flutter's default reporting too.
   final defaultOnError = FlutterError.onError;
@@ -103,7 +103,6 @@ class TetherApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: T.theme(),
       navigatorKey: _navKey,
-      navigatorObservers: [webSemantics],
       // Connection status floats above EVERY route (see ConnectionOverlay).
       builder: (context, child) => ValueListenableBuilder(
         valueListenable: agentActing,
@@ -160,7 +159,7 @@ class _RootState extends State<_Root> {
     // for a film: straight to the fields.
     if (mounted) {
       setState(() =>
-          _showOnboarding = !done && !(kIsWeb && webSemantics.requested));
+          _showOnboarding = !done && !TextMode.on);
     }
     // Arrivals that skip onboarding (e.g. a QR pairing link) must still get
     // the one-time analytics notice (review #5). No-op once shown.

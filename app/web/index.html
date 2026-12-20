@@ -37,6 +37,16 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body style="background:#070709;">
+  <!-- The page is painted, so there is nothing to read in it until text mode is
+       on. First thing a screen reader or a browser agent finds. -->
+  <a id="textmode" href="?a11y=1" style="position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;">Text mode for browser agents and screen readers</a>
+  <script>
+    (function(){
+      var a=document.getElementById('textmode'),u=new URL(location.href);
+      if(u.searchParams.get('a11y')==='1'||navigator.webdriver)return a.remove();
+      u.searchParams.set('a11y','1');a.href=u.href;
+    })();
+  </script>
   <div id="loading" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#070709;z-index:9999;">
     <div style="color:#62E88B;font-family:-apple-system,system-ui,sans-serif;font-weight:800;letter-spacing:3px;font-size:22px;">HOSTPOCKET</div>
     <div id="slow" role="status" style="display:none;position:absolute;left:24px;right:24px;bottom:15vh;text-align:center;color:#A6A6AF;font:15px/1.5 -apple-system,system-ui,sans-serif;">

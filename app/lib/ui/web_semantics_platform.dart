@@ -1,4 +1,6 @@
-bool get browserRequestsSemantics => false;
+bool get textModeWanted => false;
+
+void chooseTextMode(bool on) {}
 
 String? browserFieldValue(String label) => null;
 

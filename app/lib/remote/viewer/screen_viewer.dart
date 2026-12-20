@@ -45,13 +45,6 @@ enum _TouchMode { touch, cursor, drag }
 
 class _ScreenViewerState extends State<ScreenViewer> {
   RemoteEngine get engine => widget.engine;
-  Route<dynamic>? _viewerRoute;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _viewerRoute = ModalRoute.of(context);
-  }
 
   // --- zoom/pan state -------------------------------------------------------
   double _scale = 1.0;
@@ -298,8 +291,6 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   @override
   void dispose() {
-    final route = _viewerRoute;
-    if (route != null) webSemantics.setViewerLive(route, false);
     _releaseRotation();
     if (!kIsWeb && !_desktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -779,14 +770,6 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final route = _viewerRoute;
-      if (mounted && route != null) {
-        webSemantics.setViewerLive(route,
-            engine.phase == RemotePhase.connected &&
-            engine.still == null && _hasPicture);
-      }
-    });
     // The soft keyboard (and the key bar) OVERLAY the video instead of
     // shrinking it. Shrinking changed the view size, which re-ran the fit and
     // threw away the user's zoom/pan (Android Chrome resizes the page for the
@@ -1012,7 +995,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         runSpacing: 8,
                         children: [
                           if (!_desktop) _modePill(),
-                          if (!_desktop) _keyboardButton(),
+                          // In text mode its hidden input gets nothing:
+                          // Actions has fields that work.
+                          if (!_desktop && !TextMode.on) _keyboardButton(),
                           _glassChip(
                             label: 'Actions',
                             onTap: () {

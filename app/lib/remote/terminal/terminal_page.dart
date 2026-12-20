@@ -16,11 +16,13 @@ import '../../core/telemetry.dart';
 import '../../core/utf8_stream.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/tether_style.dart';
+import '../../ui/web_semantics.dart';
 import '../files/file_sender.dart';
 import '../files/send_strip.dart';
 import '../remote_engine.dart';
 import 'copy_pill.dart';
 import 'terminal_keys.dart';
+import 'terminal_text_mode.dart';
 
 const _anchor = 1024;
 
@@ -483,10 +485,7 @@ class _TerminalPageState extends State<TerminalPage> {
                           },
                           child: Stack(children: [
                             Positioned.fill(
-                                child: Semantics(
-                              container: true,
-                              label: 'Terminal. Typing sends text to the computer',
-                              child: TerminalView(
+                                child: _asText(TerminalView(
                               terminal,
                               controller: _selection,
                               theme: _theme,
@@ -494,7 +493,7 @@ class _TerminalPageState extends State<TerminalPage> {
                               padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                               key: _view,
                               focusNode: _termFocus,
-                              autofocus: true,
+                              autofocus: !TextMode.on,
                               // Soft keyboards don't send a delete key event when the hidden
                               // input is empty; deleteDetection keeps a sentinel char so the
                               // phone's own Backspace reaches the PTY.
@@ -517,7 +516,9 @@ class _TerminalPageState extends State<TerminalPage> {
                   waiting: _queue.length,
                   onClose: _closeFile,
                   onRetry: _retryFile),
-              if (_touch)
+              if (TextMode.on)
+                TerminalCommandField(onText: (t) => _raw(utf8.encode(t))),
+              if (_touch || TextMode.on)
                 TerminalKeyBar(
                   onBytes: _raw,
                   ctrl: _ctrl,
@@ -763,6 +764,13 @@ class _TerminalPageState extends State<TerminalPage> {
         ..requestKeyboard();
     }
   }
+
+  Widget _asText(TerminalView view) => TextMode.on
+      ? TerminalAsText(terminal: terminal, child: view)
+      : Semantics(
+          container: true,
+          label: 'Terminal. Typing sends text to the computer',
+          child: view);
 
   void _raw(List<int> bytes) {
     if (_ctrl) setState(() => _ctrl = false);
