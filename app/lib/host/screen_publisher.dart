@@ -25,9 +25,10 @@ class ScreenPublisher {
   /// ScreenCaptureKit/DXGI session that blocks DRM playback on the host.
   final _liveStreams = <MediaStream>{};
 
-  List<DesktopCapturerSource>? _screens;
-  String? _screensKey;
-  Future<List<DesktopCapturerSource>>? _screensInFlight;
+  // Shared by all devices: listing is far too expensive to do for each.
+  static List<DesktopCapturerSource>? _screens;
+  static String? _screensKey;
+  static Future<List<DesktopCapturerSource>>? _screensInFlight;
 
   static const _displaysChannel = MethodChannel('tether/displays');
 

@@ -445,68 +445,6 @@ class HostEngine extends ChangeNotifier {
     _showConnected();
     final screen = device.screen;
 
-    // Screen (Phase 1).
-    try {
-      if (peer.tunnelled) {
-        await _syncInputDisplay(device, 0);
-        await _sendHostInfo(device);
-        _stills(device);
-      } else {
-      final sources = await screen.listScreens();
-      // Resume on the display the user last picked (external monitor etc.)
-      // — a reconnect used to snap back to display 1, so touches and
-      // gestures silently landed on the wrong screen.
-      final start = sources.where((x) => x.id == _lastDisplayId).firstOrNull ??
-          (sources.isNotEmpty ? sources.first : null);
-      // Remember what we actually stream, so following a window to another
-      // monitor knows when it's already on the right one.
-      if (start != null) _lastDisplayId = start.id;
-      await screen.publish(peer.pc, source: start);
-      if (!_devices.contains(device)) {
-        await screen.stop(); // it left while the capture was starting
-        return;
-      }
-      // EXPLICIT renegotiation. The track above was added after the initial
-      // offer/answer, so its m-line has never been negotiated — without this
-      // the encoder never starts (framesEncoded=0) and the remote's screen
-      // stays black even though data channels work.
-      await peer.renegotiate();
-      // Encoder tuning must wait until the answer is applied: setParameters
-      // on an un-negotiated sender wedges the native encoder.
-      unawaited(peer.negotiationComplete
-          .timeout(const Duration(seconds: 8))
-          .then((_) => screen.setQuality('auto'))
-          .then((_) => Future<void>.delayed(const Duration(milliseconds: 300)))
-          .then((_) async {
-        // The video m-line is negotiated and the remote has bound onTrack —
-        // the capture's job for the handshake is done. Unless the phone is
-        // already watching, stop it: otherwise the Mac encodes its full
-        // screen at 60fps for the whole session while the phone sits on the
-        // dashboard. Resume (screen-view open) re-acquires via replaceTrack,
-        // no renegotiation.
-        if (_devices.contains(device) && !device.viewing) {
-          await screen.setPaused(true);
-          HostLog.emit('screen', 'idle after negotiation — capture paused');
-          notifyListeners(); // clears the red "Screen is being shared" row
-        }
-      }).catchError((_) {}));
-      // Capture stays live through the initial negotiation so the remote
-      // actually receives the video track (onTrack). The remote then sends
-      // screen-view=false right away when it isn't watching, which pauses
-      // capture (via replaceTrack(null)) so DRM playback works — without ever
-      // dropping the negotiated track.
-      await _syncInputDisplay(device, start == null ? null : sources.indexOf(start),
-          sourceId: start?.id);
-      await _sendHostInfo(device);
-      }
-    } catch (e) {
-      // No capture permission yet — session still serves terminal + agents.
-      _setStatus('connected (no screen permission): $e');
-      try {
-        await _sendHostInfo(device); // name, OS and file support still matter
-      } catch (_) {}
-    }
-
     // Input (Phase 2), terminal (Phase 3), agents (Phase 4).
     inputSink.bind(peer, display: () => device.display ?? inputSink.display);
     terminals.bind(peer);
@@ -628,6 +566,83 @@ class HostEngine extends ChangeNotifier {
               ControlMsg.pong(msg['seq'] as int, msg['ts'] as int));
       }
     });
+
+    // Last, and nothing waits for it: starting a capture can take long or
+    // hang, and the terminal and everything else must work all the same.
+    await _sendHostInfo(device);
+    await _startScreen(device);
+  }
+
+  Future<void> _startScreen(_Device device) async {
+    final peer = device.peer, screen = device.screen;
+    try {
+      if (peer.tunnelled) {
+        await _syncInputDisplay(device, 0);
+        await _sendHostInfo(device);
+        _stills(device);
+      } else {
+      final sources = await screen.listScreens();
+      // Resume on the display the user last picked (external monitor etc.)
+      // — a reconnect used to snap back to display 1, so touches and
+      // gestures silently landed on the wrong screen.
+      final start = sources.where((x) => x.id == _lastDisplayId).firstOrNull ??
+          (sources.isNotEmpty ? sources.first : null);
+      // Remember what we actually stream, so following a window to another
+      // monitor knows when it's already on the right one.
+      if (start != null) _lastDisplayId = start.id;
+      final capture = screen.publish(peer.pc, source: start);
+      await capture.timeout(const Duration(seconds: 10), onTimeout: () {
+        // Should it still come, it is of no use any more.
+        unawaited(capture.then((_) => screen.stop()).catchError((_) {}));
+        throw TimeoutException('screen capture did not start');
+      });
+      if (!_devices.contains(device)) {
+        await screen.stop(); // it left while the capture was starting
+        return;
+      }
+      // EXPLICIT renegotiation. The track above was added after the initial
+      // offer/answer, so its m-line has never been negotiated — without this
+      // the encoder never starts (framesEncoded=0) and the remote's screen
+      // stays black even though data channels work.
+      await peer.renegotiate();
+      // Encoder tuning must wait until the answer is applied: setParameters
+      // on an un-negotiated sender wedges the native encoder.
+      unawaited(peer.negotiationComplete
+          .timeout(const Duration(seconds: 8))
+          .then((_) => screen.setQuality('auto'))
+          .then((_) => Future<void>.delayed(const Duration(milliseconds: 300)))
+          .then((_) async {
+        // The video m-line is negotiated and the remote has bound onTrack —
+        // the capture's job for the handshake is done. Unless the phone is
+        // already watching, stop it: otherwise the Mac encodes its full
+        // screen at 60fps for the whole session while the phone sits on the
+        // dashboard. Resume (screen-view open) re-acquires via replaceTrack,
+        // no renegotiation.
+        if (_devices.contains(device) && !device.viewing) {
+          await screen.setPaused(true);
+          HostLog.emit('screen', 'idle after negotiation — capture paused');
+          notifyListeners(); // clears the red "Screen is being shared" row
+        }
+      }).catchError((_) {}));
+      // Capture stays live through the initial negotiation so the remote
+      // actually receives the video track (onTrack). The remote then sends
+      // screen-view=false right away when it isn't watching, which pauses
+      // capture (via replaceTrack(null)) so DRM playback works — without ever
+      // dropping the negotiated track.
+      await _syncInputDisplay(device, start == null ? null : sources.indexOf(start),
+          sourceId: start?.id);
+      await _sendHostInfo(device);
+      }
+    } catch (e) {
+      // No capture permission yet, or no second capture possible: pictures
+      // instead of video. Terminal and agents don't need either.
+      HostLog.emit('screen', 'no video for ${device.name}: $e');
+      if (!_devices.contains(device)) return;
+      _setStatus('connected (no screen permission): $e');
+      if (!screen.hasPermission) return;
+      await _syncInputDisplay(device, 0);
+      _stills(device);
+    }
   }
 
   /// Announce host metadata: name, OS, and the display list with the one
@@ -637,6 +652,7 @@ class HostEngine extends ChangeNotifier {
     final peer = device.peer, screen = device.screen;
     var sources = await screen
         .listScreens()
+        .timeout(const Duration(seconds: 4))
         .onError((_, __) => const []); // no screen permission
     final currentId = screen.currentSource?.id;
     peer.send(

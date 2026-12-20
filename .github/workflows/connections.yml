@@ -70,8 +70,8 @@ jobs:
           mkdir -p /tmp/hp
           (cd app && flutter test integration_test/full_host_test.dart -d macos --dart-define=HP_DIR=/tmp/hp --dart-define=TETHER_SIGNALING=ws://127.0.0.1:8971/ws --dart-define=TETHER_NO_TELEMETRY=true > /tmp/hp/host.log 2>&1 &)
           for i in $(seq 1 900); do [ -s /tmp/hp/id ] && break; sleep 1; done
-          node scripts/browser-agent-test.mjs "http://127.0.0.1:8769/?team=1" "$(cat /tmp/hp/id)" qa-password /tmp/hp/shots; code=$?
-          touch /tmp/hp/stop; tail -20 /tmp/hp/host.log; exit $code
+          node scripts/browser-agent-test.mjs "http://127.0.0.1:8769/?team=1" "$(cat /tmp/hp/id)" qa-password /tmp/hp/shots || code=$?
+          touch /tmp/hp/stop; echo "computer side:"; tail -40 /tmp/hp/host.log; exit ${code:-0}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -6,6 +6,7 @@ import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../../features_page.dart';
 import '../alert_banner.dart' show agentsPage;
+import '../../ui/readable_text.dart';
 import '../../ui/tether_style.dart';
 import '../board/agent_board_page.dart';
 import '../control/control_center_page.dart';
@@ -516,7 +517,7 @@ class _AgentCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: T.line),
                   ),
-                  child: SelectableText(
+                  child: ReadableText(
                     session.pendingPrompt!,
                     style: T.mono.copyWith(fontSize: 12, height: 1.5),
                   ),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'core/agent_access.dart';
 import 'core/telemetry.dart';
+import 'ui/readable_text.dart';
 import 'ui/tether_style.dart';
 
 /// AI agents that may use the computer: who is in, what they ask, what they
@@ -201,7 +202,7 @@ class AskCard extends StatelessWidget {
                   color: T.bg, borderRadius: BorderRadius.circular(10)),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(12),
-                child: SelectableText(a.detail,
+                child: ReadableText(a.detail,
                     style: T.mono.copyWith(
                         fontSize: 14, height: 1.45, letterSpacing: 0)),
               ),
@@ -358,7 +359,7 @@ class _InviteState extends State<_Invite> {
         decoration: BoxDecoration(
             color: T.bg, borderRadius: BorderRadius.circular(10)),
         padding: const EdgeInsets.all(12),
-        child: SelectableText(text,
+        child: ReadableText(text,
             style: T.mono.copyWith(fontSize: 14, height: 1.45, letterSpacing: 0)),
       ),
       const SizedBox(height: 6),

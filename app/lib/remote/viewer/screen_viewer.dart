@@ -739,6 +739,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
         onPointerUp: _onStylusUp,
         onPointerCancel: _onStylusCancel,
         child: GestureDetector(
+          // Touches need a place on the picture: not a button.
+          excludeFromSemantics: true,
           behavior: HitTestBehavior.opaque,
           onScaleStart: _onScaleStart,
           onScaleUpdate: _onScaleUpdate,

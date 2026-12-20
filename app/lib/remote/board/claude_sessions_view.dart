@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../ui/readable_text.dart';
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
 import '../terminal/terminal_page.dart';
@@ -244,9 +245,9 @@ class _AskDetails extends StatelessWidget {
               ? ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 140),
                   child: SingleChildScrollView(
-                      child: SelectableText(what,
+                      child: ReadableText(what,
                           style: T.mono.copyWith(fontSize: 12, height: 1.45))))
-              : SelectableText(what,
+              : ReadableText(what,
                   style: T.mono.copyWith(fontSize: 12, height: 1.45)),
         ),
       if (where != null) ...[
@@ -556,7 +557,7 @@ class _Item extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: T.line),
         ),
-        child: SelectableText(text,
+        child: ReadableText(text,
             style: T.bodyInk.copyWith(fontSize: 13.5, height: 1.4)),
       ),
     );

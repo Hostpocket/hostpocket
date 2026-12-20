@@ -118,7 +118,7 @@ await step('terminal: write a command, read its output', () => runs('one'));
 await step('screen: every button has a name, Actions opens', async () => {
   await press(/^screen/i); await sleep(3500); await shot('4-screen');
   const bare = (await tree()).filter((x) => x.role === 'button' && !x.name);
-  if (bare.length) throw new Error(`${bare.length} without a name`);
+  if (bare.length) throw new Error(`without a name: ${(await Promise.all(bare.map(async (x) => (await cmd('DOM.getOuterHTML', { backendNodeId: x.node })).result?.outerHTML?.slice(0, 400)))).join(' || ')}`);
   await press(/^actions/i); await find(null, /open an app/i); await find(null, /send keys/i); await find(null, /paste text/i); await shot('5-actions');
   await press(/^close actions/i); await press(/^(go )?back$/i);
 });

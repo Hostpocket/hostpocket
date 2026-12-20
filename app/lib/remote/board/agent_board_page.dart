@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
+import '../../ui/readable_text.dart';
 import '../../ui/tether_style.dart';
 import '../remote_engine.dart';
 import 'claude_sessions_view.dart';
@@ -348,7 +349,7 @@ class _AgentBoardPageState extends State<AgentBoardPage> {
         decoration: BoxDecoration(
             color: Colors.black.withValues(alpha: 0.28),
             borderRadius: BorderRadius.circular(8)),
-        child: SelectableText(prompt,
+        child: ReadableText(prompt,
             style: T.mono.copyWith(fontSize: 12, height: 1.45)),
       ),
       if (where != null && where.isNotEmpty) ...[
