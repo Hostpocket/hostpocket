@@ -413,33 +413,38 @@ class ControlCenterService {
 
   // --- real-time system monitor (streamed only while the screen is open) -----
 
+  /// Devices with the monitor open.
+  final _sysmonFor = <PeerSession>{};
+
   void _setSysmon(PeerSession peer, bool on) {
-    _sysmon?.cancel();
-    _sysmon = null;
-    if (!on) return;
-    // Push a frame immediately, then every 2s while the monitor is open.
+    void stop() {
+      _sysmonFor.remove(peer);
+      if (_sysmonFor.isEmpty) {
+        _sysmon?.cancel();
+        _sysmon = null;
+      }
+    }
+
+    if (!on) return stop();
+    // Dropped with the monitor open: stop sampling. (It used to run for the
+    // rest of the app's life.)
+    if (_sysmonFor.add(peer)) peer.done.then((_) => stop());
+    // A frame right away, then one every 3 s while a monitor is open.
     unawaited(_sysmonFrame().then(
         (f) => peer.send(Channels.control, ControlMsg.ccSysmonFrame(f))));
     var busy = false;
-    _sysmon = Timer.periodic(const Duration(seconds: 3), (_) async {
+    _sysmon ??= Timer.periodic(const Duration(seconds: 3), (_) async {
       // A frame is ~10 shell-outs; never stack them if one runs long.
       if (busy) return;
       busy = true;
       try {
-        peer.send(Channels.control,
-            ControlMsg.ccSysmonFrame(await _sysmonFrame()));
+        final f = await _sysmonFrame();
+        for (final p in {..._sysmonFor}) {
+          p.send(Channels.control, ControlMsg.ccSysmonFrame(f));
+        }
       } catch (_) {
       } finally {
         busy = false;
-      }
-    });
-    // Phone dropped with the monitor open → stop sampling. (It used to run
-    // for the rest of the app's life.)
-    final t = _sysmon;
-    peer.done.then((_) {
-      if (identical(_sysmon, t)) {
-        _sysmon?.cancel();
-        _sysmon = null;
       }
     });
   }

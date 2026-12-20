@@ -17,11 +17,15 @@ const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=9351', `-
   '--host-resolver-rules=MAP hostpocket-stats.vercel.app ~NOTFOUND', 'about:blank'], { stdio: 'ignore' });
 let target;
 for (let i = 0; i < 80 && !target; i++) { await sleep(250); try { target = (await (await fetch('http://127.0.0.1:9351/json')).json()).find((t) => t.type === 'page'); } catch {} }
-const ws = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((r) => { ws.onopen = r; });
-let n = 0; const wait = {}; const errors = [];
-ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) wait[m.id]?.(m); else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); };
-const cmd = (method, params = {}) => new Promise((r) => { wait[++n] = r; ws.send(JSON.stringify({ id: n, method, params })); });
+const errors = [];
+const tab = async (address) => {
+  const ws = new WebSocket(address);
+  await new Promise((r) => { ws.onopen = r; });
+  let n = 0; const wait = {};
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) wait[m.id]?.(m); else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); };
+  return (method, params = {}) => new Promise((r) => { wait[++n] = r; ws.send(JSON.stringify({ id: n, method, params })); });
+};
+let cmd = await tab(target.webSocketDebuggerUrl); // the tab in use
 const shot = async (name) => fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64'));
 
 /** Everything with a role and a name, as an agent sees it. */
@@ -66,9 +70,12 @@ const step = async (name, f) => {
   try { const r = await f(); console.log(`ok    ${name} (${Date.now() - t} ms)${r ? `: ${r}` : ''}`); } catch (e) { failed++; console.log(`FAIL  ${name}: ${e.message}`); await shot(`fail-${failed}`); }
 };
 
-for (const d of ['Page', 'Runtime', 'DOM', 'Accessibility']) await cmd(`${d}.enable`);
-await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-await cmd('Page.navigate', { url });
+const open = async () => {
+  for (const d of ['Page', 'Runtime', 'DOM', 'Accessibility']) await cmd(`${d}.enable`);
+  await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await cmd('Page.navigate', { url });
+};
+await open();
 
 const skip = async () => { for (let i = 0; i < 12; i++) { const t = await tree(); if (t.some((x) => fits(x, FIELD, /computer id/i))) return; const b = t.find((x) => BUTTON.includes(x.role) && /skip|get started|next|continue|got it/i.test(x.name)); if (b) await press(b.name); else await sleep(1000); } };
 await step('the page has fields with names', async () => { await skip(); await find(FIELD, /computer id/i, 30000); await find(FIELD, /master password/i); await shot('1-start'); });
@@ -115,6 +122,32 @@ await step('a change asks the owner, with what a yes means', async () => {
   await find(null, /allow runs exactly this command/i, 20000); await shot('7-request');
   await press(/^allow$/i);
   const r = await going; if (!fs.existsSync(`${out}/agent.txt`)) throw new Error(r.slice(0, 300));
+});
+// A second device: another browser profile, so another identity.
+const runs = async (word) => {
+  await press(/^terminal/i); await sleep(2500);
+  await type(`echo ${word} > ${out}/${word}.txt\r`);
+  for (let i = 0; i < 25 && !fs.existsSync(`${out}/${word}.txt`); i++) await sleep(300);
+  if (!fs.existsSync(`${out}/${word}.txt`)) throw new Error(`the ${word} command did not run`);
+  await press(/^back/i);
+};
+await step('a second device signs in and the first stays connected', async () => {
+  const first = cmd;
+  for (let i = 0; i < 4 && !(await tree()).some((x) => fits(x, BUTTON, /^terminal/i)); i++) await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }).then(() => sleep(600)).then(() => press(/^(back|go back)/i, BUTTON, 1500).catch(() => {}));
+  const context = (await cmd('Target.createBrowserContext')).result.browserContextId;
+  const made = (await cmd('Target.createTarget', { url: 'about:blank', browserContextId: context })).result.targetId;
+  cmd = await tab(`ws://127.0.0.1:9351/devtools/page/${made}`);
+  const second = cmd;
+  await open(); await skip();
+  await fill(/computer id/i, id); await fill(/master password/i, password);
+  await press(/^connect$/i); await find(BUTTON, /^terminal/i, 40000);
+  await runs('second');
+  cmd = first; await runs('first');
+  cmd = second; await press(/^screen/i); await sleep(3000); await shot('8-second-screen');
+  cmd = first; await press(/^screen/i); await sleep(3000); await shot('9-first-screen');
+  const lost = (await tree()).find((x) => /another device|reconnect/i.test(x.name));
+  if (lost) throw new Error(`the first device says: ${lost.name}`);
+  return (fs.existsSync(`${out}/../status`) && fs.readFileSync(`${out}/../status`, 'utf8')) || '';
 });
 console.log(errors.length ? `page errors: ${errors.slice(0, 3).join(' / ')}` : 'no page errors');
 console.log(failed ? `${failed} steps failed` : 'all steps passed');

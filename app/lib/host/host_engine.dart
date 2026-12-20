@@ -56,7 +56,6 @@ class HostEngine extends ChangeNotifier {
   late TrustStore trust;
   final terminals = TerminalService();
   late final AgentService agents = AgentService(terminals);
-  final screen = ScreenPublisher();
   late final InputSink inputSink =
       InputSink(createInputShim(), onActivity: _touchActivity);
   late final ControlCenterService controlCenter =
@@ -69,17 +68,14 @@ class HostEngine extends ChangeNotifier {
   final claudeSessions = ClaudeSessions();
 
   SignalingClient? _signal;
-  PeerSession? _peer;
-  bool _running = false;
-  Timer? _disconnectGrace;
-  Timer? _vitalsTimer;
-  Timer? _clipTimer;
-  Timer? _pressureTimer;
 
-  /// True while the phone's live screen view is open for the current
-  /// session. Capture (ScreenCaptureKit + VideoToolbox H.264 at Retina res)
-  /// is the single heaviest thing Tether does — it runs only while this is set.
-  bool _viewing = false;
+  /// Signed-in devices, oldest first. They all see the same terminals and
+  /// sessions; each has its own screen stream, so one can watch a monitor the
+  /// other doesn't.
+  final _devices = <_Device>[];
+  static const maxDevices = 4;
+  bool _running = false;
+  Timer? _clipTimer;
 
   /// Display the phone last switched to; survives reconnects.
   String? _lastDisplayId;
@@ -92,7 +88,15 @@ class HostEngine extends ChangeNotifier {
 
   String status = 'stopped';
   ApprovalRequest? pendingApproval;
-  String? connectedDeviceName;
+
+  /// "Aryaman's iPhone", "iPhone and iPad"; null when nobody is connected.
+  String? get connectedDeviceName {
+    final n = [for (final d in _devices) d.name];
+    if (n.isEmpty) return null;
+    return n.length == 1
+        ? n.single
+        : '${n.take(n.length - 1).join(', ')} and ${n.last}';
+  }
 
   /// True while the WebSocket to the signaling server is up — the host is
   /// discoverable from the internet. Drives the SERVER dot in the UI.
@@ -178,10 +182,6 @@ class HostEngine extends ChangeNotifier {
 
   final _files = FileInbox();
 
-  /// The phone that passed auth. [_peer] is set before auth, so anything that
-  /// pushes content on its own must check this one.
-  PeerSession? _authed;
-
   /// AI agents the owner invited. Own rooms and connections (see AgentAccess).
   late final access = AgentAccess(
     server: signalingUrl,
@@ -222,9 +222,11 @@ class HostEngine extends ChangeNotifier {
 
   Set<String> _askedAbout = const {};
   void _agentsChanged() {
-    final s = access.state, p = _authed;
-    if (p != null && identical(p, _peer)) {
-      p.send(Channels.agents, {'t': 'aa-state', 's': s.toJson()});
+    final s = access.state;
+    if (_devices.isNotEmpty) {
+      for (final d in _devices) {
+        d.peer.send(Channels.agents, {'t': 'aa-state', 's': s.toJson()});
+      }
     } else if (Platform.isMacOS) {
       // No phone to ask: say so on the computer.
       for (final a in s.asks.where((a) => !_askedAbout.contains(a.id))) {
@@ -242,7 +244,7 @@ class HostEngine extends ChangeNotifier {
   /// The owner's phone manages agents too. Only bound after sign-in.
   void _bindAgentOwner(PeerSession peer) {
     peer.on(Channels.agents).listen((m) async {
-      if (_authed != peer) return;
+      if (!_devices.any((d) => d.peer == peer)) return;
       switch (m['t']) {
         case 'aa-get':
           _agentsChanged();
@@ -263,10 +265,10 @@ class HostEngine extends ChangeNotifier {
   late final _notify = NotifySocket(deliver: _tellPhone);
 
   bool _tellPhone(String text) {
-    final p = _authed;
-    if (p == null || !identical(p, _peer)) return false;
-    p.send(Channels.control, {'t': 'notify', 's': text});
-    return true;
+    for (final d in _devices) {
+      d.peer.send(Channels.control, {'t': 'notify', 's': text});
+    }
+    return _devices.isNotEmpty;
   }
 
   /// Connected, but not signed in yet. At most a few at a time.
@@ -274,32 +276,60 @@ class HostEngine extends ChangeNotifier {
   final _taken = <String>{};
   Future<void> _handover = Future.value();
 
-  /// [peer] has signed in: it takes the place of whoever was connected.
-  Future<void> _promote(PeerSession peer) =>
-      _handover = _handover.then((_) async {
-        _candidates.remove(peer);
-        if (peer.isClosed) return;
-        final old = _peer;
-        _disconnectGrace?.cancel();
-        _disconnectGrace = null;
-        _peer = peer;
-        if (old == null || old.isClosed) return;
-        // Tell the old device it was taken over, so it parks instead of
-        // auto-reconnecting and kicking this one off (two devices used to
-        // ping-pong the single host slot forever).
-        try {
-          old.send(Channels.control, {'t': 'replaced'});
-        } catch (_) {}
-        Timer(const Duration(milliseconds: 150),
-            () => unawaited(old.close().catchError((_) {})));
-        terminals.unbind(old);
-        try {
-          await screen.stop();
-        } catch (_) {}
+  /// [device] has signed in. Others stay, except its own earlier connection
+  /// (a second tab, or a reconnect) and, beyond [maxDevices], the oldest.
+  Future<void> _admit(_Device device) => _handover = _handover.then((_) async {
+        _candidates.remove(device.peer);
+        if (device.peer.isClosed) return;
+        for (final old in devicesToReplace(
+            [for (final d in _devices) d.key], device.key, maxDevices)
+            .map((i) => _devices[i]).toList()) {
+          // Tell it, so it parks instead of reconnecting and throwing this
+          // one out again, forever.
+          try {
+            old.peer.send(Channels.control, {'t': 'replaced'});
+          } catch (_) {}
+          Timer(const Duration(milliseconds: 150),
+              () => unawaited(old.peer.close().catchError((_) {})));
+          _drop(old);
+        }
+        _devices.add(device);
       });
 
+  /// Which of [now] (device keys, oldest first) make way for [arriving].
+  @visibleForTesting
+  static List<int> devicesToReplace(
+      List<String> now, String arriving, int most) {
+    final same = [
+      for (final (i, k) in now.indexed)
+        if (k == arriving) i
+    ];
+    final over = now.length - same.length + 1 - most;
+    return [
+      ...same,
+      ...[
+        for (final (i, k) in now.indexed)
+          if (k != arriving) i
+      ].take(over < 0 ? 0 : over),
+    ]..sort();
+  }
+
+  /// This device is gone: end its screen stream and forget it.
+  void _drop(_Device d) {
+    if (!_devices.remove(d)) return;
+    d.stopTimers();
+    terminals.unbind(d.peer);
+    unawaited(d.screen.stop().catchError((_) {}));
+    if (_devices.isEmpty) _clipTimer?.cancel();
+    _showConnected();
+  }
+
+  void _showConnected() => _setStatus(_devices.isEmpty
+      ? 'waiting for remote'
+      : 'connected: $connectedDeviceName');
+
   Future<void> _serveSession(SignalingClient signal) async {
-    if (_peer == null) _setStatus('remote connecting…');
+    if (_devices.isEmpty) _setStatus('remote connecting…');
     // The remote fires its offer the moment it joins — often while we're
     // still tearing down the previous session below. Capture everything
     // from the first instant and replay it into the new session, or the
@@ -308,10 +338,10 @@ class HostEngine extends ChangeNotifier {
     final earlySub = signal.signals.listen(early.add);
     PeerSession? peer;
     try {
-      // The phone in use stays connected until the newcomer has signed in:
-      // knowing a computer's ID must not be enough to throw its owner out.
       // Phones from before 0.26.1 can't tell the newcomer's messages apart.
-      if (_peer case final p? when !p.named) p.stopSignaling();
+      for (final d in _devices) {
+        if (!d.peer.named) d.peer.stopSignaling();
+      }
       peer = await PeerSession.asHost(signal, replay: early, taken: _taken);
       await earlySub.cancel();
       _candidates.add(peer);
@@ -319,7 +349,7 @@ class HostEngine extends ChangeNotifier {
       final direct = peer;
       unawaited(direct.tunnelAsked.then((asked) async {
         // No direct way between the two networks.
-        if (_peer == direct || direct.isClosed) return;
+        if (_devices.any((d) => d.peer == direct) || direct.isClosed) return;
         final t = await TunnelSession.asHost(signal, asked);
         _candidates.add(t);
         unawaited(direct.close());
@@ -338,32 +368,25 @@ class HostEngine extends ChangeNotifier {
 
   Future<void> _runSession(SignalingClient signal, PeerSession peer) async {
 
+    final device = _Device(peer);
     peer.connectionState.listen((st) {
       // Shows up in /tmp/tether-host.log when launched from a terminal —
       // the only visibility we have into release-build session churn.
       debugPrint('[tether-host] pc state: $st');
-      if (_peer != peer) return; // not signed in yet, or replaced
+      if (!_devices.contains(device)) return; // not signed in yet, or gone
       switch (st) {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
           // Recovered from a blip — cancel any pending teardown.
-          _disconnectGrace?.cancel();
-          _disconnectGrace = null;
-          if (connectedDeviceName == null && _peer == peer) {
-            _setStatus('connected');
-          }
+          device.grace?.cancel();
+          device.grace = null;
         case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
           // Transient by definition (ICE can and does recover, especially on
           // cellular). Tearing down capture here is what used to blank the
           // screen for good after a 1-second wobble. Give it time.
-          _disconnectGrace ??= Timer(const Duration(seconds: 15), () {
-            _disconnectGrace = null;
-            if (_peer == peer) _teardownRemote();
-          });
+          device.grace ??= Timer(const Duration(seconds: 15), () => _drop(device));
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
         case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
-          _disconnectGrace?.cancel();
-          _disconnectGrace = null;
-          if (_peer == peer) _teardownRemote();
+          _drop(device);
         default:
           break;
       }
@@ -396,36 +419,38 @@ class HostEngine extends ChangeNotifier {
       // Timeout or channel death mid-handshake — reap this session so the
       // next connect starts clean.
       await peer.close();
-      if (_peer == null) _setStatus('auth timed out — waiting for remote');
+      if (_devices.isEmpty) _setStatus('auth timed out — waiting for remote');
       return;
     }
     if (!result.ok) {
       await peer.close();
-      if (_peer == null) _setStatus('auth failed — waiting for remote');
+      if (_devices.isEmpty) _setStatus('auth failed — waiting for remote');
       return;
     }
     // Track the phone's screen view from the very first message: a phone
     // that RECONNECTS while watching re-sends screen-view=open right after
     // auth — before the full control handler below is registered — and the
     // post-negotiation auto-pause must see it.
-    _viewing = false;
     peer
         .on(Channels.control)
         .where((m) => m['t'] == 'screen-view')
-        .listen((m) => _viewing = m['open'] == true);
+        .listen((m) => device.viewing = m['open'] == true);
 
-    await _promote(peer);
-    if (_peer != peer) return; // gone, or someone newer signed in meanwhile
-
-    connectedDeviceName = result.deviceName;
-    _setStatus('connected: ${result.deviceName}');
+    device
+      ..name = result.deviceName ?? 'A device'
+      ..key = result.devicePubKeyB64 ?? '${identityHashCode(peer)}';
+    await _admit(device);
+    if (!_devices.contains(device)) return; // gone meanwhile
+    unawaited(peer.done.then((_) => _drop(device)));
+    _showConnected();
+    final screen = device.screen;
 
     // Screen (Phase 1).
     try {
       if (peer.tunnelled) {
-        await _syncInputDisplay(0);
-        await _sendHostInfo(peer);
-        _stills(peer);
+        await _syncInputDisplay(device, 0);
+        await _sendHostInfo(device);
+        _stills(device);
       } else {
       final sources = await screen.listScreens();
       // Resume on the display the user last picked (external monitor etc.)
@@ -437,6 +462,10 @@ class HostEngine extends ChangeNotifier {
       // monitor knows when it's already on the right one.
       if (start != null) _lastDisplayId = start.id;
       await screen.publish(peer.pc, source: start);
+      if (!_devices.contains(device)) {
+        await screen.stop(); // it left while the capture was starting
+        return;
+      }
       // EXPLICIT renegotiation. The track above was added after the initial
       // offer/answer, so its m-line has never been negotiated — without this
       // the encoder never starts (framesEncoded=0) and the remote's screen
@@ -455,7 +484,7 @@ class HostEngine extends ChangeNotifier {
         // screen at 60fps for the whole session while the phone sits on the
         // dashboard. Resume (screen-view open) re-acquires via replaceTrack,
         // no renegotiation.
-        if (_peer == peer && !_viewing) {
+        if (_devices.contains(device) && !device.viewing) {
           await screen.setPaused(true);
           HostLog.emit('screen', 'idle after negotiation — capture paused');
           notifyListeners(); // clears the red "Screen is being shared" row
@@ -466,34 +495,35 @@ class HostEngine extends ChangeNotifier {
       // screen-view=false right away when it isn't watching, which pauses
       // capture (via replaceTrack(null)) so DRM playback works — without ever
       // dropping the negotiated track.
-      await _syncInputDisplay(start == null ? null : sources.indexOf(start),
+      await _syncInputDisplay(device, start == null ? null : sources.indexOf(start),
           sourceId: start?.id);
-      await _sendHostInfo(peer);
+      await _sendHostInfo(device);
       }
     } catch (e) {
       // No capture permission yet — session still serves terminal + agents.
       _setStatus('connected (no screen permission): $e');
       try {
-        await _sendHostInfo(peer); // name, OS and file support still matter
+        await _sendHostInfo(device); // name, OS and file support still matter
       } catch (_) {}
     }
 
     // Input (Phase 2), terminal (Phase 3), agents (Phase 4).
-    inputSink.bind(peer);
+    inputSink.bind(peer, display: () => device.display ?? inputSink.display);
     terminals.bind(peer);
     _files.bind(peer);
-    _authed = peer;
     agents.bind(peer);
     _bindAgentOwner(peer);
     controlCenter.bind(peer);
-    appCatalog.onFrontWindow = (r) => _followWindow(peer, r);
+    // The newest device's own choice of window decides which monitor it sees.
+    appCatalog.onFrontWindow = (r) => _devices.isEmpty
+        ? Future.value(true)
+        : _followWindow(_devices.last, r);
     appCatalog.bind(peer);
     claudeSessions.bind(peer);
 
     // Live vitals (battery, awake) to the dashboard every 30s while connected.
-    _vitalsTimer?.cancel();
-    _vitalsTimer = Timer.periodic(const Duration(seconds: 30), (t) async {
-      if (_peer != peer) {
+    device.vitals = Timer.periodic(const Duration(seconds: 30), (t) async {
+      if (!_devices.contains(device)) {
         t.cancel();
         return;
       }
@@ -506,10 +536,9 @@ class HostEngine extends ChangeNotifier {
     // Memory pressure watch: one cheap sysctl every 10s; the phone hears
     // about a change immediately (drives its Relief "danger" orb) instead of
     // on the next 30s vitals tick.
-    _pressureTimer?.cancel();
     String? lastPressure;
-    _pressureTimer = Timer.periodic(const Duration(seconds: 10), (t) async {
-      if (_peer != peer) {
+    device.pressure = Timer.periodic(const Duration(seconds: 10), (t) async {
+      if (!_devices.contains(device)) {
         t.cancel();
         return;
       }
@@ -526,22 +555,14 @@ class HostEngine extends ChangeNotifier {
       }
     });
 
-    // Both timers die with the session, not just when a newer one starts.
-    peer.done.then((_) {
-      if (_peer == peer || _peer == null) {
-        _vitalsTimer?.cancel();
-        _clipTimer?.cancel();
-        _pressureTimer?.cancel();
-      }
-    });
-
     // Clipboard sync (Mac -> phone): watch the host clipboard while connected
     // and push changes to the phone. Cheap pbpaste poll; only while paired.
+    // One watcher for all devices.
     _clipTimer?.cancel();
     _lastClip = null;
     int? lastCount;
     _clipTimer = Timer.periodic(const Duration(milliseconds: 1200), (t) async {
-      if (_peer != peer) {
+      if (_devices.isEmpty) {
         t.cancel();
         return;
       }
@@ -560,7 +581,9 @@ class HostEngine extends ChangeNotifier {
       if (clip != null && clip.isNotEmpty && clip != _lastClip) {
         _lastClip = clip;
         try {
-          peer.send(Channels.control, ControlMsg.clipboard(clip));
+          for (final d in _devices) {
+            d.peer.send(Channels.control, ControlMsg.clipboard(clip));
+          }
         } catch (_) {}
       }
     });
@@ -580,9 +603,14 @@ class HostEngine extends ChangeNotifier {
           if (text != null && text.isNotEmpty && text != _lastClip) {
             _lastClip = text;
             await controlCenter.setClipboard(text);
+            for (final d in _devices) {
+              if (d != device) {
+                d.peer.send(Channels.control, ControlMsg.clipboard(text));
+              }
+            }
           }
         case 'select-display':
-          await _selectDisplay(peer, msg['id'] as String?);
+          await _selectDisplay(device, msg['id'] as String?);
         case 'quality':
           if (!peer.tunnelled) await screen.setQuality(msg['q'] as String? ?? 'auto');
         case 'screen-view':
@@ -594,7 +622,7 @@ class HostEngine extends ChangeNotifier {
           HostLog.emit('conn', open
               ? 'screen view OPENED — capture resumed'
               : 'screen view CLOSED — capture paused (DRM ok)');
-          _setStatus(open ? 'connected — screen live' : 'connected');
+          _showConnected();
         case 'ping':
           peer.send(Channels.control,
               ControlMsg.pong(msg['seq'] as int, msg['ts'] as int));
@@ -605,7 +633,8 @@ class HostEngine extends ChangeNotifier {
   /// Announce host metadata: name, OS, and the display list with the one
   /// currently being captured flagged (`current`) so the remote picker can
   /// highlight it.
-  Future<void> _sendHostInfo(PeerSession peer) async {
+  Future<void> _sendHostInfo(_Device device) async {
+    final peer = device.peer, screen = device.screen;
     var sources = await screen
         .listScreens()
         .onError((_, __) => const []); // no screen permission
@@ -629,29 +658,15 @@ class HostEngine extends ChangeNotifier {
     );
   }
 
-  /// The remote is truly gone (Failed/Closed, or Disconnected past the grace
-  /// window): tear down capture so DRM playback unblocks and the host UI
-  /// returns to "waiting". The signaling loop stays up for the next connect.
-  void _teardownRemote() {
-    connectedDeviceName = null;
-    _vitalsTimer?.cancel();
-    _clipTimer?.cancel();
-    _pressureTimer?.cancel();
-    final p = _peer;
-    _authed = null;
-    if (p != null) terminals.unbind(p);
-    unawaited(stopSharing());
-    _setStatus('waiting for remote');
-  }
-
   /// No video through a tunnel: while the phone looks at the screen it gets a
   /// picture about once a second, and only when something changed.
-  void _stills(PeerSession peer) {
+  void _stills(_Device device) {
     if (!Platform.isMacOS) return;
+    final peer = device.peer;
     var busy = false;
     List<int>? last;
     final t = Timer.periodic(const Duration(milliseconds: 900), (_) async {
-      if (busy || !_viewing || _peer != peer || peer.isClosed) return;
+      if (busy || !device.viewing || !_devices.contains(device)) return;
       busy = true;
       try {
         if (await peer.queued(Channels.control) > 20000) return;
@@ -675,24 +690,26 @@ class HostEngine extends ChangeNotifier {
     unawaited(peer.done.then((_) => t.cancel()));
   }
 
-  Future<void> _selectDisplay(PeerSession peer, String? id) async {
+  Future<void> _selectDisplay(_Device device, String? id) async {
+    final peer = device.peer, screen = device.screen;
     if (peer.tunnelled) return; // the main screen only
     final sources = await screen.listScreens();
     final source = sources.where((s) => s.id == id).firstOrNull;
     if (source == null) return;
     _lastDisplayId = source.id;
     await screen.selectDisplay(peer.pc, source);
-    await _syncInputDisplay(sources.indexOf(source), sourceId: source.id);
+    await _syncInputDisplay(device, sources.indexOf(source), sourceId: source.id);
     // Re-announce so the remote's picker highlights the live screen.
-    await _sendHostInfo(peer);
+    await _sendHostInfo(device);
   }
 
   /// An app/window was just brought forward from the phone. If the phone is
   /// watching the screen and that window sits on a different monitor
   /// (external display etc.), switch the stream there so the user sees it.
   /// Returns false when monitor geometry is unavailable.
-  Future<bool> _followWindow(PeerSession peer, List<int> r) async {
-    if (!sharing || screen.paused) return true;
+  Future<bool> _followWindow(_Device device, List<int> r) async {
+    final screen = device.screen;
+    if (!screen.active || screen.paused) return true;
     try {
       final raw = await _displaysChannel.invokeMethod<List<dynamic>>('bounds');
       final list = [
@@ -732,9 +749,9 @@ class HostEngine extends ChangeNotifier {
             '${best['id']} (sources: ${sources.map((s) => s.id).join(',')})');
         return true;
       }
-      if (source.id != _lastDisplayId) {
+      if (source.id != screen.currentSource?.id) {
         HostLog.emit('dock', 'following window to display ${source.id}');
-        await _selectDisplay(peer, source.id);
+        await _selectDisplay(device, source.id);
       }
       return true;
     } catch (e) {
@@ -753,7 +770,8 @@ class HostEngine extends ChangeNotifier {
   static const _displaysChannel = MethodChannel('tether/displays');
   static const _pasteboardChannel = MethodChannel('tether/pasteboard');
 
-  Future<void> _syncInputDisplay(int? sourceIndex, {String? sourceId}) async {
+  Future<void> _syncInputDisplay(_Device device, int? sourceIndex,
+      {String? sourceId}) async {
     if (sourceIndex == null) return;
     try {
       final raw = await _displaysChannel.invokeMethod<List<dynamic>>('bounds');
@@ -769,7 +787,7 @@ class HostEngine extends ChangeNotifier {
         }
       }
       match ??= list[sourceIndex < list.length ? sourceIndex : 0];
-      inputSink.display = DisplayRect(
+      inputSink.display = device.display = DisplayRect(
         (match['x'] as num).toInt(),
         (match['y'] as num).toInt(),
         (match['w'] as num).toInt(),
@@ -784,18 +802,21 @@ class HostEngine extends ChangeNotifier {
       final d = displays[sourceIndex < displays.length ? sourceIndex : 0];
       final w = (d.size.width / d.devicePixelRatio).round();
       final h = (d.size.height / d.devicePixelRatio).round();
-      if (w > 0 && h > 0) inputSink.display = DisplayRect(0, 0, w, h);
+      if (w > 0 && h > 0) {
+        inputSink.display = device.display = DisplayRect(0, 0, w, h);
+      }
     }
   }
 
   /// Whether the screen is being captured right now.
-  bool get sharing => screen.active;
+  bool get sharing => _devices.any((d) => d.screen.active);
 
   /// Stop screen capture immediately (user-facing "Stop sharing" control and
   /// automatic teardown on disconnect). Terminal/agent channels stay alive.
   Future<void> stopSharing() async {
-    final p = _peer;
-    await screen.stop(pc: p == null || p.tunnelled ? null : p.pc);
+    for (final d in [..._devices]) {
+      await d.screen.stop(pc: d.peer.tunnelled ? null : d.peer.pc);
+    }
     notifyListeners();
   }
 
@@ -809,11 +830,38 @@ class HostEngine extends ChangeNotifier {
     _running = false;
     unawaited(_notify.stop());
     unawaited(access.shutdown());
-    await _peer?.close();
+    for (final d in [..._devices]) {
+      _drop(d);
+      await d.peer.close();
+    }
     await _signal?.close();
-    await screen.stop();
     agents.dispose();
     await controlCenter.dispose(); // restore normal sleep if we disabled it
     _setStatus('stopped');
+  }
+}
+
+/// One signed-in phone, tablet or browser.
+class _Device {
+  _Device(this.peer);
+  final PeerSession peer;
+  String name = 'A device';
+
+  /// Its public key: the same device signing in again takes its own place.
+  String key = '';
+  final screen = ScreenPublisher();
+
+  /// The monitor it looks at; its touches land there.
+  DisplayRect? display;
+
+  /// True while its screen view is open. Capture is the single heaviest
+  /// thing Hostpocket does, so it runs only then.
+  bool viewing = false;
+  Timer? grace, vitals, pressure;
+
+  void stopTimers() {
+    grace?.cancel();
+    vitals?.cancel();
+    pressure?.cancel();
   }
 }

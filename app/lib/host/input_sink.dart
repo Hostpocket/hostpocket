@@ -15,7 +15,10 @@ class InputSink {
   /// Bounds of the display currently being streamed (logical coordinates).
   DisplayRect display = const DisplayRect(0, 0, 1920, 1080);
 
-  void bind(PeerSession peer) {
+  /// [display]: the monitor this device looks at, when devices differ.
+  void bind(PeerSession peer, {DisplayRect Function()? display}) {
+    void apply(Map<String, dynamic> m) =>
+        this.apply(m, on: display?.call());
     peer.on(Channels.input).listen(apply);
     // What must not get lost (keys, text, clicks) comes over the reliable
     // channel; see RemoteEngine.sendInput.
@@ -26,7 +29,8 @@ class InputSink {
     });
   }
 
-  Future<void> apply(Map<String, dynamic> msg) async {
+  Future<void> apply(Map<String, dynamic> msg, {DisplayRect? on}) async {
+    final display = on ?? this.display;
     onActivity?.call();
     switch (msg['t']) {
       case 'ptr':

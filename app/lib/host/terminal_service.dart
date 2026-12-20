@@ -111,7 +111,10 @@ class PtySession {
 /// `terminal` data channel, applies resize/kill/attach from the remote.
 class TerminalService {
   final _sessions = <String, PtySession>{};
-  final _attached = <String>{}; // session ids currently streamed to the remote
+  /// Session id -> devices it is streamed to. One closing a terminal must not
+  /// stop it on another.
+  final _attached = <String, Set<PeerSession>>{};
+  bool _watched(String id) => _attached[id]?.isNotEmpty ?? false;
   final _peers = <PeerSession>[]; // bound peers, for piping new sessions
   final _piped = <String>{}; // 'peerHash:sid' already wired (avoid dupes)
   final _changed = StreamController<PtySession>.broadcast();
@@ -178,7 +181,7 @@ class TerminalService {
     // and mark this id attached BEFORE `launch` (agents channel) spawns it. If
     // so, the TUI already rendered its first frame into a socket nobody was
     // reading yet — force a repaint once it's up so the phone isn't blank.
-    if (_attached.contains(id)) {
+    if (_watched(id)) {
       _log('spawn: $id is pre-attached — scheduling repaint');
       Future.delayed(const Duration(milliseconds: 700), () {
         if (_sessions.containsKey(id)) {
@@ -187,7 +190,7 @@ class TerminalService {
         }
       });
     }
-    _log('spawn: $id cmd="$cmd" attached=${_attached.contains(id)} peers=${_peers.length}');
+    _log('spawn: $id cmd="$cmd" attached=${_watched(id)} peers=${_peers.length}');
     return session;
   }
 
@@ -203,7 +206,7 @@ class TerminalService {
   void _replay(String id) {
     final s = _sessions[id];
     if (s == null) return;
-    for (final peer in _peers) {
+    for (final peer in _attached[id] ?? const <PeerSession>{}) {
       peer.send(Channels.terminal, _recent(s));
     }
   }
@@ -260,12 +263,12 @@ class TerminalService {
             cols: msg['cols'] as int? ?? 80,
             rows: msg['rows'] as int? ?? 24,
           );
-          _attached.add(s.id);
+          (_attached[s.id] ??= {}).add(peer);
         case 'attach':
           // Mark attached even if the session doesn't exist YET (a freshly
           // launched agent may spawn a beat later); when it appears its
           // output pipes through because the id is already in _attached.
-          _attached.add(sid!);
+          (_attached[sid!] ??= {}).add(peer);
           final s = _sessions[sid];
           _log('attach: $sid exists=${s != null} tailLen=${s?.tail.length ?? 0}');
           if (s != null) {
@@ -282,7 +285,7 @@ class TerminalService {
             _nudge(s);
           }
         case 'detach':
-          _attached.remove(sid);
+          _attached[sid]?.remove(peer);
         case 'data':
           write(sid!, base64Decode(msg['b'] as String));
         case 'resize':
@@ -306,7 +309,7 @@ class TerminalService {
           TerminalMsg.data(s.id, base64Encode(data), at: at)),
       queued: () => peer.queued(Channels.terminal),
       catchUp: () {
-        if (!_attached.contains(s.id) || !_peers.contains(peer)) return;
+        if (!(_attached[s.id]?.contains(peer) ?? false)) return;
         peer.send(
             Channels.terminal,
             _recent(
@@ -319,7 +322,7 @@ class TerminalService {
     peer.done.then((_) => flow.close());
     final sub = s.output.stream.listen((piece) {
       at = piece.$2;
-      if (_attached.contains(s.id) && _peers.contains(peer)) flow.add(piece.$1);
+      if (_attached[s.id]?.contains(peer) ?? false) flow.add(piece.$1);
     });
     (_subs[peer] ??= []).add(sub);
     s.pty.exitCode.then((code) {
@@ -346,6 +349,9 @@ class TerminalService {
   /// Drop a peer on disconnect so we stop piping to a dead socket.
   void unbind(PeerSession peer) {
     _peers.remove(peer);
+    for (final w in _attached.values) {
+      w.remove(peer);
+    }
     for (final sub in _subs.remove(peer) ?? const <StreamSubscription>[]) {
       sub.cancel();
     }
