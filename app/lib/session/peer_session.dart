@@ -45,6 +45,9 @@ class PeerSession {
   /// Attempts some session on this computer already answers.
   Set<String> _taken = {};
 
+  /// Serves an app that sends no attempt names.
+  bool _unnamed = false;
+
   /// This phone tells its messages from others' (see [_attempt]).
   bool get named => _attempt != null;
   String? get attempt => _attempt;
@@ -59,7 +62,13 @@ class PeerSession {
   bool _mine(Map<String, dynamic> p) {
     final n = p['n'];
     if (_attempt != null) return n == _attempt || (n == null && !isHost);
-    if (n is! String) return true;
+    if (n is! String) {
+      // An app from before names. Two sessions can be waiting for an offer
+      // when two devices arrive together: only one may answer it.
+      if (!isHost || p['kind'] != 'offer' || _unnamed) return true;
+      return _unnamed = _taken.add('sdp ${p['sdp'].hashCode}');
+    }
+    if (_unnamed) return false;
     if (!isHost || p['kind'] != 'offer' || !_taken.add(n)) return false;
     _attempt = n;
     return true;

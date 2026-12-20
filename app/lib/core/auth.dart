@@ -306,7 +306,8 @@ class RemoteAuth {
     final result = await peer
         .on(Channels.control)
         .firstWhere((m) => m['t'] == 'auth-result' && m['pending'] != true)
-        .timeout(const Duration(minutes: 3));
+        // A little longer than the computer waits, so its answer gets here.
+        .timeout(const Duration(minutes: 3, seconds: 15));
     if (result['ok'] == true && binding != null) {
       final hp = result['hp'];
       final expected =

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tether/core/auth.dart';
@@ -94,4 +95,29 @@ void main() {
     await silent.close();
     await signal.close();
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  // Only one of two waiting sessions may answer an app that sends no names:
+  // it used to take the first answer and wait for the other's sign-in.
+  testWidgets('an old app gets one answer when two devices arrive together',
+      (_) async {
+    final server = Uri.parse(const String.fromEnvironment('TETHER_SIGNALING'));
+    final room = 'THR-OLD-${DateTime.now().millisecondsSinceEpoch}';
+    final host = await SignalingClient.connect(server, room, 'host');
+    final taken = <String>{};
+    final a = await PeerSession.asHost(host, taken: taken);
+    final b = await PeerSession.asHost(host, taken: taken);
+    final old = await SignalingClient.connect(server, room, 'remote');
+    final kinds = <Object?>[];
+    old.signals.listen((p) => kinds.add(p['kind']));
+    final pc = await createPeerConnection({});
+    await pc.createDataChannel('control', RTCDataChannelInit());
+    final offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    old.sendSignal({'kind': 'offer', 'sdp': offer.sdp});
+    await Future<void>.delayed(const Duration(seconds: 3));
+    expect(kinds.where((k) => k == 'answer'), hasLength(1));
+    for (final close in [a.close, b.close, pc.close, old.close, host.close]) {
+      await close();
+    }
+  }, timeout: const Timeout(Duration(minutes: 1)));
 }

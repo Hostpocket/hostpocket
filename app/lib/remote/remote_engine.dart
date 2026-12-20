@@ -260,6 +260,8 @@ class RemoteEngine extends ChangeNotifier {
           ? _HostAbsent.message
           : e is _NoWay
           ? _NoWay.message
+          : _transportUp
+          ? unfinishedSignIn
           : e is TimeoutException
           ? "Couldn't reach the computer. Is it awake and online?"
           : 'Connection failed. Check both devices are online.';
@@ -514,14 +516,28 @@ class RemoteEngine extends ChangeNotifier {
 
   /// First connection gave up. If the computer answered but the direct link
   /// never opened, the network between them blocks P2P: the case a relay
-  /// would fix. No answer at all means the computer is off or asleep.
+  /// now goes around. No answer at all means the computer is off or asleep.
   void _reportFirstFailure() {
     if (everConnected || _failReported) return;
     _failReported = true;
-    Telemetry.error(_hostAnswered && !_transportUp
-        ? 'ice_failed'
-        : 'host_offline');
+    Telemetry.error(firstFailureCode(
+        answered: _hostAnswered, linkOpened: _transportUp));
   }
+
+  /// [linkOpened] but still no session: signing in did not finish, usually
+  /// because nobody approved this device on the computer.
+  @visibleForTesting
+  static String firstFailureCode(
+          {required bool answered, required bool linkOpened}) =>
+      linkOpened
+          ? 'timeout'
+          : answered
+              ? 'ice_failed'
+              : 'host_offline';
+
+  static const unfinishedSignIn =
+      'Your computer answered, but signing in did not finish. If this device '
+      'is new, click Approve on the computer, then connect again.';
 
   Future<void> _teardownTransport() async {
     if (_peer?.answered ?? false) _hostAnswered = true;

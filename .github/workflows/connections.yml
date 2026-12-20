@@ -1,0 +1,40 @@
+# Real connections between two ends on a Mac, through a signaling server that
+# runs only here: sign-in, a second device arriving, and the encrypted tunnel.
+name: connections
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.7
+          cache: true
+      - name: Build the signaling server
+        run: cargo build --manifest-path signaling/Cargo.toml --target-dir /tmp/relay
+      - name: Test
+        working-directory: app
+        env:
+          PORT: 8971
+          TETHER_BIND: 127.0.0.1
+        run: |
+          /tmp/relay/debug/tether-signaling &
+          sleep 2
+          flutter pub get
+          failed=0
+          for t in auth two_phones tunnel; do
+            flutter test integration_test/${t}_test.dart -d macos \
+              --dart-define=TETHER_SIGNALING=ws://127.0.0.1:8971/ws \
+              --dart-define=TETHER_NO_TELEMETRY=true || failed=1
+          done
+          exit $failed
