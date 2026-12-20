@@ -2,6 +2,7 @@
 //   PORT=8971 tether-signaling &
 //   flutter test integration_test/auth_test.dart -d macos \
 //     --dart-define=TETHER_SIGNALING=ws://127.0.0.1:8971
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -44,7 +45,21 @@ void main() {
             .run(host);
     final auth =
         RemoteAuth(identity: await DeviceIdentity.load(), deviceName: 'QA');
+    final stuck = Timer(const Duration(seconds: 8), () async {
+      for (final (name, p) in [('host', host), ('remote', remote)]) {
+        for (final r in await p.pc.getStats()) {
+          if (!const {'candidate-pair', 'local-candidate', 'remote-candidate', 'transport'}.contains(r.type)) continue;
+          final v = r.values;
+          // ignore: avoid_print
+          print('$name ${r.type} ${r.id} ${[
+            for (final k in const ['state', 'nominated', 'candidateType', 'address', 'ip', 'port', 'protocol', 'localCandidateId', 'remoteCandidateId', 'requestsSent', 'responsesReceived', 'requestsReceived', 'responsesSent', 'dtlsState', 'iceState', 'bytesSent', 'bytesReceived'])
+              if (v[k] != null) '$k=${v[k]}'
+          ].join(' ')}');
+        }
+      }
+    });
     final result = await auth.run(remote, 'pw');
+    stuck.cancel();
 
     final a = (await host.binding())!;
     final b = (await remote.binding())!;
