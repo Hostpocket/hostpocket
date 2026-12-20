@@ -39,3 +39,42 @@ jobs:
               --dart-define=TETHER_NO_TELEMETRY=true || failed=1
           done
           exit $failed
+
+  # The web app used the way a browser agent uses it, by role and name only,
+  # against the whole computer side.
+  browser-agent:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.7
+          cache: true
+      - name: Build the signaling server and the web app
+        run: |
+          cargo build --manifest-path signaling/Cargo.toml --target-dir /tmp/relay
+          cd app && flutter pub get && flutter build web --release --dart-define=TETHER_SIGNALING=ws://127.0.0.1:8971/ws --dart-define=TETHER_NO_TELEMETRY=true
+      - name: Test
+        env:
+          PORT: 8971
+          TETHER_BIND: 127.0.0.1
+        run: |
+          /tmp/relay/debug/tether-signaling > /tmp/relay.log 2>&1 &
+          (cd app/build/web && python3 -m http.server 8769 --bind 127.0.0.1 > /dev/null 2>&1 &)
+          mkdir -p /tmp/hp
+          (cd app && flutter test integration_test/full_host_test.dart -d macos --dart-define=HP_DIR=/tmp/hp --dart-define=TETHER_SIGNALING=ws://127.0.0.1:8971/ws --dart-define=TETHER_NO_TELEMETRY=true > /tmp/hp/host.log 2>&1 &)
+          for i in $(seq 1 900); do [ -s /tmp/hp/id ] && break; sleep 1; done
+          node scripts/browser-agent-test.mjs "http://127.0.0.1:8769/?team=1" "$(cat /tmp/hp/id)" qa-password /tmp/hp/shots; code=$?
+          touch /tmp/hp/stop; tail -20 /tmp/hp/host.log; exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-agent
+          path: /tmp/hp/shots
+          if-no-files-found: ignore
