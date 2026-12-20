@@ -76,7 +76,9 @@ footer a { padding-block: 0.4rem; }
 
 /* The story: one green stage that stays put while the words scroll over it. */
 .story { position: relative; background: var(--signal); color: var(--bg); }
-.story .scene { position: sticky; top: 0; height: 100vh; height: 100svh; margin-bottom: -100vh; margin-bottom: -100svh; opacity: 0; transition: opacity 0.6s; }
+/* The track ends where the story ends, so the scene can't follow further. */
+.track { position: absolute; inset: 0; }
+.story .scene { position: sticky; top: 0; height: 100vh; height: 100svh; opacity: 0; transition: opacity 0.6s; }
 .in3d .story .scene { opacity: 1; }
 .scene canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; }
 .act { position: relative; pointer-events: none; }
@@ -243,3 +245,4 @@ html:not(.in3d) .tale #pause { display: none; }
 }
 @media print { .scene, #pause { display: none; } }
 html:not(.in3d) .try { display: none; }
+@media (min-width: 56.01rem) { .in3d .hero h1 { max-width: min(7.5em, 41vw); } }

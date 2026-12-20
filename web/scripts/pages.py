@@ -80,7 +80,7 @@ page('index.html', 'Hostpocket: your computer, on your phone',
      'Touch your computer’s screen, open apps, run a terminal and answer your coding agents from your phone. Free, open source, encrypted, no account. For Mac and Windows.',
      '/', f'''
 <div class="story" id="top">
-  <div class="scene" aria-hidden="true"></div>
+  <div class="track"><div class="scene" aria-hidden="true"></div></div>
   <div class="act hero">
     %HEADER%
     <div class="hero-in">
