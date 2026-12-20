@@ -32,7 +32,7 @@ use axum::{
 use dashmap::DashMap;
 use futures_util::{sink::SinkExt, stream::StreamExt};
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tracing::{info, warn};
 
 /// Max inbound frame size. SDP + ICE payloads are small; anything bigger is abuse.
@@ -41,7 +41,10 @@ const MAX_FRAME_BYTES: usize = 64 * 1024;
 const RATE_LIMIT_MSGS: u32 = 120;
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(10);
 /// Max peers per room (one host + one remote is the normal case; allow a spare).
-const MAX_PEERS_PER_ROOM: usize = 4;
+const MAX_PEERS_PER_ROOM: usize = 6;
+/// When a room is full, a remote that joined this long ago and never sent
+/// anything makes way. Otherwise a few silent sockets could keep the owner out.
+const IDLE_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -70,9 +73,13 @@ enum PeerRole {
 
 struct Peer {
     id: u64,
-    #[allow(dead_code)] // will drive host/remote-specific routing in later phases
     role: PeerRole,
     tx: mpsc::UnboundedSender<String>,
+    joined: Instant,
+    /// Has sent at least one signal.
+    spoke: bool,
+    /// Tells its socket to close.
+    leave: Arc<Notify>,
 }
 
 #[derive(Default)]
@@ -131,7 +138,13 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     let mut window_start = Instant::now();
     let mut window_count: u32 = 0;
 
-    while let Some(Ok(msg)) = ws_rx.next().await {
+    let leave = Arc::new(Notify::new());
+
+    loop {
+        let msg = tokio::select! {
+            m = ws_rx.next() => match m { Some(Ok(m)) => m, _ => break },
+            _ = leave.notified() => break,
+        };
         let text = match msg {
             Message::Text(t) => t,
             Message::Close(_) => break,
@@ -163,6 +176,16 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 }
                 let mut entry = state.rooms.entry(room.clone()).or_default();
                 if entry.len() >= MAX_PEERS_PER_ROOM {
+                    let idle = entry.iter().position(|p| {
+                        matches!(p.role, PeerRole::Remote) && !p.spoke && p.joined.elapsed() > IDLE_GRACE
+                    });
+                    if let Some(i) = idle {
+                        let gone = entry.remove(i);
+                        send_to(&gone.tx, &ServerMsg::Error { message: "idle" });
+                        gone.leave.notify_one();
+                    }
+                }
+                if entry.len() >= MAX_PEERS_PER_ROOM {
                     send_to(&tx, &ServerMsg::Error { message: "room full" });
                     continue;
                 }
@@ -171,7 +194,14 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 for p in entry.iter() {
                     send_to(&p.tx, &ServerMsg::PeerJoined { role });
                 }
-                entry.push(Peer { id: peer_id, role, tx: tx.clone() });
+                entry.push(Peer {
+                    id: peer_id,
+                    role,
+                    tx: tx.clone(),
+                    joined: Instant::now(),
+                    spoke: false,
+                    leave: leave.clone(),
+                });
                 drop(entry);
                 joined_room = Some(room.clone());
                 send_to(&tx, &ServerMsg::Joined { room: &room, peers: existing });
@@ -182,7 +212,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     send_to(&tx, &ServerMsg::Error { message: "join a room first" });
                     continue;
                 };
-                if let Some(entry) = state.rooms.get(room) {
+                if let Some(mut entry) = state.rooms.get_mut(room) {
+                    if let Some(me) = entry.iter_mut().find(|p| p.id == peer_id) {
+                        me.spoke = true;
+                    }
                     for p in entry.iter().filter(|p| p.id != peer_id) {
                         send_to(&p.tx, &ServerMsg::Signal { payload: payload.clone() });
                     }

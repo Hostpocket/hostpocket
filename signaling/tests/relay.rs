@@ -93,3 +93,56 @@ async fn rejects_signal_before_join() {
     let err = recv_json(&mut ws).await;
     assert_eq!(err["type"], "error");
 }
+
+async fn join(addr: std::net::SocketAddr, room: &str, role: &str) -> (Ws, Value) {
+    let mut ws = connect(addr).await;
+    send(&mut ws, json!({"type": "join", "room": room, "role": role})).await;
+    let ack = recv_json(&mut ws).await;
+    (ws, ack)
+}
+
+/// Silent strangers can't keep the owner out, and whoever talks stays.
+#[tokio::test]
+async fn idle_remotes_make_way_when_the_room_is_full() {
+    let (addr, _server) = tether_signaling::serve(([127, 0, 0, 1], 0).into())
+        .await
+        .expect("server start");
+    let (_host, _) = join(addr, "FULL", "host").await;
+    let (mut phone, _) = join(addr, "FULL", "remote").await;
+    send(&mut phone, json!({"type": "signal", "payload": {"kind": "offer"}})).await;
+    let mut idle = vec![];
+    for _ in 0..4 {
+        let (ws, ack) = join(addr, "FULL", "remote").await;
+        assert_eq!(ack["type"], "joined");
+        idle.push(ws);
+    }
+    // Full, and everyone is new: refused, nobody thrown out.
+    let (_, ack) = join(addr, "FULL", "remote").await;
+    assert_eq!(ack["message"], "room full");
+
+    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    let (mut owner, ack) = join(addr, "FULL", "remote").await;
+    assert_eq!(ack["type"], "joined", "an idle one made way");
+    send(&mut owner, json!({"type": "signal", "payload": {"kind": "offer", "n": "owner"}})).await;
+
+    // The phone that had spoken is still there and hears the newcomer.
+    let mut heard = false;
+    for _ in 0..20 {
+        let m = recv_json(&mut phone).await;
+        if m["payload"]["n"] == "owner" {
+            heard = true;
+            break;
+        }
+    }
+    assert!(heard);
+    // The oldest idle one was told, and its connection closed.
+    let mut told = false;
+    while let Ok(Some(Ok(m))) =
+        tokio::time::timeout(std::time::Duration::from_secs(3), idle[0].next()).await
+    {
+        if let Message::Text(t) = m {
+            told |= t.contains("idle");
+        }
+    }
+    assert!(told);
+}
