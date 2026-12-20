@@ -70,7 +70,7 @@ const home = async () => {
   for (let i = 0; i < 6; i++) {
     const t = await tree();
     if (t.some((x) => fits(x, BUTTON, /^terminal/i)) || t.some((x) => fits(x, FIELD, /computer id/i))) return;
-    const b = t.find((x) => fits(x, BUTTON, /^(close|end|back|go back|dismiss|scrim)/i));
+    const b = t.find((x) => fits(x, BUTTON, /^(close.*|end|back|go back|dismiss|scrim)$/i));
     if (!b) return;
     await press(b.name, BUTTON, 1000).catch(() => {});
   }
@@ -110,7 +110,7 @@ const runs = async (word) => {
   await find(null, new RegExp(`Terminal output[^]*42-${word}`));
   if (!fs.existsSync(`${out}/${word}.txt`)) throw new Error('the command did not run');
   await shot(`terminal-${word}`);
-  await press(/^back/i); await sleep(500);
+  await press(/^back$/i); await sleep(500);
   const close = (await tree()).find((x) => fits(x, BUTTON, /^(close|end|leave)/i)); if (close) await press(close.name);
   await find(BUTTON, /^screen/i);
 };
@@ -120,7 +120,7 @@ await step('screen: every button has a name, Actions opens', async () => {
   const bare = (await tree()).filter((x) => x.role === 'button' && !x.name);
   if (bare.length) throw new Error(`${bare.length} without a name`);
   await press(/^actions/i); await find(null, /open an app/i); await find(null, /send keys/i); await find(null, /paste text/i); await shot('5-actions');
-  await press(/^close actions/i); await press(/^(go )?back/i);
+  await press(/^close actions/i); await press(/^(go )?back$/i);
 });
 let link;
 await step('an invitation can be read as text', async () => {
