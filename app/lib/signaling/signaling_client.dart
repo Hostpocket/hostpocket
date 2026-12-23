@@ -60,14 +60,17 @@ class SignalingClient {
   static Future<SignalingClient> connect(
     Uri serverUrl,
     String room,
-    String role,
-  ) async {
+    String role, {
+    bool legacyFallback = true,
+  }) async {
     try {
       return await _connectOnce(serverUrl, room, role);
     } on SignalingRejected {
       rethrow; // real server answered; falling back can't help
     } catch (_) {
-      if (serverUrl.toString() == kDefaultSignalingUrl) {
+      // Not when other servers are tried anyway: the legacy one is the same
+      // machine, and waiting for it twice only delays the next server.
+      if (legacyFallback && serverUrl.toString() == kDefaultSignalingUrl) {
         return _connectOnce(Uri.parse(kLegacySignalingUrl), room, role);
       }
       rethrow;
@@ -91,7 +94,13 @@ class SignalingClient {
         ? WebSocketChannel.connect(target)
         : IOWebSocketChannel.connect(target,
             pingInterval: const Duration(seconds: 25));
-    await ws.ready;
+    // A server that is gone may never answer at all: don't wait forever.
+    try {
+      await ws.ready.timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      unawaited(ws.sink.close().catchError((_) {}));
+      rethrow;
+    }
     final client = SignalingClient._(ws);
     // Subscribe BEFORE sending join — the ack can beat a later listener.
     final ackFuture = client.messages.first.timeout(

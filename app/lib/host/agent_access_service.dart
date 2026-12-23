@@ -13,6 +13,7 @@ import '../core/auth.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
 import '../session/tunnel_session.dart';
+import '../signaling/servers.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_job.dart';
 import 'agent_rules.dart';
@@ -53,7 +54,7 @@ class _Pass {
   final List<int> key;
   final DateTime expires;
   DateTime? lastSeen;
-  SignalingClient? signal;
+  final signals = <Uri, SignalingClient>{};
   PeerSession? peer;
   bool gone = false;
   final yesTo = <String>{};
@@ -61,6 +62,7 @@ class _Pass {
   final calls = <DateTime>[];
   int lastJob = 0;
   final taken = <String>{};
+  final listening = <Uri>{};
   (int, int)? shot; // size of the last screenshot it saw
 
   bool get live => !gone && DateTime.now().isBefore(expires);
@@ -122,6 +124,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         if (p.live) _open(p);
       }
     } catch (_) {/* damaged: nobody gets in, the owner makes a new link */}
+    Servers.changed.addListener(_serversChanged);
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       for (final p in _passes.values.where((p) => !p.live).toList()) {
         _close(p, 'Time is up');
@@ -133,6 +136,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
   Future<void> shutdown() async {
     _running = false;
     _clock?.cancel();
+    Servers.changed.removeListener(_serversChanged);
     for (final p in _passes.values.toList()) {
       _close(p, null, forget: false);
     }
@@ -156,7 +160,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     _log(p.name, 'Invited (${level.label.toLowerCase()})', 'ok');
     await _save();
     notifyListeners();
-    final custom = server.toString() != kDefaultSignalingUrl
+    final custom = !Servers.isPublic(server)
         ? '.${base64Url.encode(utf8.encode('$server')).replaceAll('=', '')}'
         : '';
     return '$site#$id.$secret$custom';
@@ -176,9 +180,16 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     notifyListeners();
   }
 
+  void _serversChanged() {
+    if (!_running) return;
+    for (final p in _passes.values.where((p) => p.live)) {
+      _listen(p);
+    }
+  }
+
   void _open(_Pass p) {
     _passes[p.id] = p;
-    if (_running) unawaited(_listen(p));
+    if (_running) _listen(p);
   }
 
   void _close(_Pass p, String? why, {bool forget = true}) {
@@ -191,7 +202,9 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       a.$2.complete((false, false));
     }
     unawaited(p.peer?.close());
-    unawaited(p.signal?.close().catchError((_) {}));
+    for (final s in [...p.signals.values]) {
+      unawaited(s.close().catchError((_) {}));
+    }
     p.peer = null;
     if (!forget) return;
     _passes.remove(p.id);
@@ -249,11 +262,26 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
 
   // --- connection ------------------------------------------------------------------
 
-  Future<void> _listen(_Pass p) async {
-    while (_running && p.live) {
+  /// On every public server, like the computer itself: an agent's network
+  /// may reach only some of them.
+  void _listen(_Pass p) {
+    final want = Servers.isPublic(server) ? Servers.all : [server];
+    for (final u in want) {
+      if (!p.listening.add(u)) continue;
+      unawaited(_listenOn(p, u).whenComplete(() => p.listening.remove(u)));
+    }
+  }
+
+  Future<void> _listenOn(_Pass p, Uri u) async {
+    bool wanted() =>
+        _running &&
+        p.live &&
+        (!Servers.isPublic(server) || Servers.all.contains(u));
+    while (wanted()) {
       try {
-        final s = p.signal =
-            await SignalingClient.connect(server, 'HP-AGENT-${p.id}', 'host');
+        final s = p.signals[u] = await SignalingClient.connect(
+            u, 'HP-AGENT-${p.id}', 'host',
+            legacyFallback: !Servers.isPublic(server) || Servers.all.length == 1);
         await for (final m in s.messages) {
           if (!p.live) break;
           if (m['type'] == 'peer-joined') {
@@ -261,10 +289,10 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
           }
         }
       } catch (_) {}
-      if (_running && p.live) {
-        await Future<void>.delayed(const Duration(seconds: 4));
-      }
+      p.signals.remove(u);
+      if (wanted()) await Future<void>.delayed(const Duration(seconds: 4));
     }
+    await p.signals.remove(u)?.close().catchError((_) {});
   }
 
   Future<void> _meet(_Pass p, SignalingClient s) async {

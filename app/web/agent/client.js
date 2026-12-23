@@ -2,7 +2,18 @@
 // Works in a browser and in Node (agent/cli.mjs passes in WebRTC there).
 // Straight to the computer, encrypted end to end; no gateway reads along.
 
-const DEFAULT_SERVER = 'wss://52-66-24-29.sslip.io/tether/ws';
+const DEFAULT_SERVERS = ['wss://52-66-24-29.sslip.io/tether/ws'];
+const SITE = typeof location !== 'undefined' && /^https?:/.test(location.origin) ? location.origin : 'https://hostpocket-app.vercel.app';
+
+/** The public introduction servers, from the same list the apps use. */
+async function publicServers() {
+  try {
+    const r = await fetch(`${SITE}/servers.json`, { signal: AbortSignal.timeout(6000) });
+    const l = ((await r.json()).servers ?? []).filter((u) => typeof u === 'string' && /^wss:\/\/[^/]/.test(u));
+    if (l.length) return l.slice(0, 6);
+  } catch {}
+  return DEFAULT_SERVERS;
+}
 
 export const TOOLS = [
   { name: 'status', text: 'What this computer is, what you may do, until when, and your jobs.', args: {} },
@@ -65,7 +76,7 @@ const b64big = (buf) => { const u = new Uint8Array(buf); let t = ''; for (let i 
 export function parseLink(link) {
   const m = /#?([a-z0-9]{15})\.([a-z0-9]{40})(?:\.([A-Za-z0-9_-]+))?\s*$/.exec(String(link).trim());
   if (!m) throw new Error('That is not a Hostpocket link. It looks like https://hostpocket-app.vercel.app/agent/#… and the owner makes it under AI agents.');
-  let server = DEFAULT_SERVER;
+  let server = null; // the public servers
   if (m[3]) {
     server = atob(m[3].replace(/-/g, '+').replace(/_/g, '/'));
     if (!/^wss?:\/\//.test(server)) throw new Error('That link has a server address that is not valid.');
@@ -91,7 +102,7 @@ async function join(server, room, WS) {
     on.add(f);
   });
   await new Promise((ok, no) => {
-    const t = setTimeout(() => no(new Error('The introduction server did not answer.')), 12000);
+    const t = setTimeout(() => { try { ws.close(); } catch {} no(new Error('The introduction server did not answer.')); }, 12000);
     ws.onopen = () => { clearTimeout(t); ok(); };
     ws.onerror = () => { clearTimeout(t); no(new Error('Could not reach the introduction server. Is this network blocking WebSockets?')); };
   });
@@ -162,10 +173,26 @@ async function openTunnel({ s, tell, attempt, raw }) {
 
 /** Connect with the owner's link. Resolves to { info, call, run, close, closed }. */
 export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = globalThis.WebSocket, say = () => {} } = {}) {
-  const { id, secret, server } = parseLink(link);
+  let { id, secret, server } = parseLink(link);
   const room = `HP-AGENT-${id}`;
   say('Looking for the computer');
-  let s = await join(server, room, WS);
+  let s;
+  if (server) s = await join(server, room, WS);
+  else {
+    // The computer is on all of them: take the first where it is.
+    let first, error;
+    for (const u of await publicServers()) {
+      try {
+        const x = await join(u, room, WS);
+        if (x.peers > 0) { first?.s.close(); s = x; server = u; break; }
+        if (first) x.close(); else first = { s: x, u };
+      } catch (e) { error = e; }
+    }
+    if (!s) {
+      if (!first) throw error;
+      ({ s, u: server } = first);
+    }
+  }
   if (s.peers === 0) {
     // It answers only those who arrive after it.
     const came = s.next((m) => m.type === 'peer-joined' && m.role === 'host', 20000, 'The computer is not there. Either it is asleep, Hostpocket is closed, or this access has ended. Ask the owner.');

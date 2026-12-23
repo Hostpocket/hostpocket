@@ -20,6 +20,7 @@ import 'remote/alerts.dart';
 import 'core/version_gate.dart';
 import 'core/update_check.dart';
 import 'ui/tether_style.dart';
+import 'signaling/servers.dart';
 import 'ui/web_semantics.dart';
 import 'remote/connection_overlay.dart';
 
@@ -149,6 +150,7 @@ class _RootState extends State<_Root> {
           .timeout(const Duration(seconds: 3));
       done = prefs.getBool('tether.onboarded.v2') ?? false;
     } catch (_) {}
+    await Servers.load();
     final signaling = await resolveSignalingUrl()
         .catchError((_) => Uri.parse(defaultSignalingUrl));
     _signaling = signaling;

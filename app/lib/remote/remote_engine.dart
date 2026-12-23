@@ -16,6 +16,7 @@ import '../core/protocol.dart';
 import '../session/peer_session.dart';
 import '../session/tunnel_session.dart';
 import 'alerts.dart';
+import '../signaling/servers.dart';
 import '../signaling/signaling_client.dart';
 import 'latency_tuner_io.dart' if (dart.library.js_interop) 'latency_tuner_web.dart';
 import 'remote_agents.dart';
@@ -296,6 +297,25 @@ class RemoteEngine extends ChangeNotifier {
   /// it closes what it built instead of becoming a second live session.
   int _attemptSeq = 0;
 
+  /// The server to meet the computer on. With the public servers, the first
+  /// where the computer is: if one is down, another brings them together.
+  Future<(SignalingClient, Uri)> _join() async {
+    if (!Servers.isPublic(signalingUrl)) {
+      return (
+        await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote'),
+        signalingUrl
+      );
+    }
+    final (s, u) = await Servers.pick(
+        Servers.order,
+        (u) => SignalingClient.connect(u, hostDeviceId, 'remote',
+            legacyFallback: Servers.all.length == 1),
+        (s) => s.peersOnJoin != 0,
+        (s) => s.close());
+    if (s.peersOnJoin != 0) Servers.worked(u);
+    return (s, u);
+  }
+
   Future<void> _establish() async {
     final my = ++_attemptSeq;
     Future<void> bailIfStale(SignalingClient s, [PeerSession? p]) async {
@@ -309,8 +329,7 @@ class RemoteEngine extends ChangeNotifier {
       throw StateError('superseded attempt');
     }
 
-    var signal =
-        await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote');
+    var (signal, server) = await _join();
     await bailIfStale(signal);
     _signal = signal;
     if (signal.peersOnJoin == 0) {
@@ -329,8 +348,7 @@ class RemoteEngine extends ChangeNotifier {
       await bailIfStale(signal);
       await signal.close();
       if (!came) throw const _HostAbsent();
-      signal =
-          await SignalingClient.connect(signalingUrl, hostDeviceId, 'remote');
+      signal = await SignalingClient.connect(server, hostDeviceId, 'remote');
       await bailIfStale(signal);
       _signal = signal;
     }

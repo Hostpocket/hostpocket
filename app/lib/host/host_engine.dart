@@ -16,6 +16,7 @@ import '../core/telemetry.dart';
 import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../session/tunnel_session.dart';
+import '../signaling/servers.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_access_service.dart';
 import 'agent_service.dart';
@@ -67,7 +68,12 @@ class HostEngine extends ChangeNotifier {
   /// Board: Claude Code sessions, shared (tmux) sessions, live transcripts.
   final claudeSessions = ClaudeSessions();
 
-  SignalingClient? _signal;
+  /// One connection per introduction server: with the public servers the
+  /// computer is on all of them, so a phone finds it on any that works.
+  final _signals = <Uri, SignalingClient>{};
+  final _up = <Uri, bool>{};
+  final _looping = <Uri>{};
+  Timer? _wakeTimer;
 
   /// Signed-in devices, oldest first. They all see the same terminals and
   /// sessions; each has its own screen stream, so one can watch a monitor the
@@ -100,7 +106,7 @@ class HostEngine extends ChangeNotifier {
 
   /// True while the WebSocket to the signaling server is up — the host is
   /// discoverable from the internet. Drives the SERVER dot in the UI.
-  bool serverOnline = false;
+  bool get serverOnline => _up.values.any((x) => x);
 
   bool _reportedOnline = false; // telemetry: host_online once per launch
 
@@ -119,26 +125,61 @@ class HostEngine extends ChangeNotifier {
     // peer_session.dart would pull dart:io into the web build and crash it.
     PeerSession.logger = HostLog.emit;
     _setStatus('waiting for remote');
-    unawaited(_loop());
+    _startLoops();
+    if (Servers.isPublic(signalingUrl)) {
+      Servers.changed.addListener(_startLoops);
+      // A free server sleeps after 15 minutes without a request.
+      void wake() {
+        for (final u in Servers.all) {
+          unawaited(Servers.wake(u));
+        }
+      }
+      wake();
+      _wakeTimer = Timer.periodic(const Duration(minutes: 9), (_) {
+        wake();
+        unawaited(Servers.refresh());
+      });
+    }
   }
 
-  Future<void> _loop() async {
+  void _startLoops() {
+    if (!_running) return;
+    final want = Servers.isPublic(signalingUrl) ? Servers.all : [signalingUrl];
+    for (final u in want) {
+      if (_looping.add(u)) unawaited(_loop(u));
+    }
+  }
+
+  /// [u] isn't in the list any more: stop using it.
+  bool _dropped(Uri u) =>
+      Servers.isPublic(signalingUrl) && !Servers.all.contains(u) && u != signalingUrl;
+
+  /// What the status line says about the servers: only bad news when none
+  /// of them works.
+  void _serverTrouble(Uri u, String text) {
+    _up[u] = false;
+    if (!serverOnline) _setStatus(text);
+  }
+
+  Future<void> _loop(Uri server) async {
     var lastConnectedAt = DateTime.fromMillisecondsSinceEpoch(0);
-    while (_running) {
+    while (_running && !_dropped(server)) {
+      var soon = false; // it was up a good while: back at once
       try {
-        final signal =
-            await SignalingClient.connect(signalingUrl, identity.deviceId, 'host');
-        _signal = signal;
-        serverOnline = true;
+        final signal = await SignalingClient.connect(
+            server, identity.deviceId, 'host',
+            legacyFallback: !Servers.isPublic(signalingUrl) || Servers.all.length == 1);
+        _signals[server] = signal;
+        _up[server] = true;
         if (!_reportedOnline) {
           _reportedOnline = true;
           Telemetry.hostOnline(Platform.operatingSystem);
         }
         lastConnectedAt = DateTime.now();
-        _setStatus('waiting for remote');
+        if (_devices.isEmpty) _setStatus('waiting for remote');
 
         await for (final msg in signal.messages) {
-          if (!_running) break;
+          if (!_running || _dropped(server)) break;
           switch (msg['type']) {
             case 'peer-joined':
               // NEVER await here: a session that hangs (ICE that never comes
@@ -158,26 +199,33 @@ class HostEngine extends ChangeNotifier {
         // the red state when drops come fast (a genuinely unstable path).
         final upFor = DateTime.now().difference(lastConnectedAt);
         if (upFor < const Duration(seconds: 10)) {
-          serverOnline = false;
-          _setStatus('signaling unstable (dropped after ${upFor.inSeconds}s) — retrying');
+          _serverTrouble(server,
+              'signaling unstable (dropped after ${upFor.inSeconds}s) — retrying');
         } else {
-          _setStatus('signaling dropped — reconnecting');
+          soon = true;
+          _up[server] = false;
+          if (!serverOnline) _setStatus('signaling dropped — reconnecting');
         }
         notifyListeners();
       } on SignalingRejected catch (e) {
-        serverOnline = false;
-        _setStatus('$e — retrying'); // e.g. "signaling rejected: room full"
+        _serverTrouble(server, '$e — retrying'); // e.g. "room full"
       } catch (e) {
-        serverOnline = false;
         // Trim noisy socket exceptions to their first line.
         final msg = '$e'.split('\n').first;
-        _setStatus('signaling offline ($msg) — retrying');
+        _serverTrouble(server, 'signaling offline ($msg) — retrying');
       }
+      _signals.remove(server);
       if (_running) {
-        await Future.delayed(
-            serverOnline ? const Duration(milliseconds: 400) : const Duration(seconds: 3));
+        await Future.delayed(soon
+            ? const Duration(milliseconds: 400)
+            : const Duration(seconds: 3));
       }
     }
+    // Taken off the list.
+    _looping.remove(server);
+    _up.remove(server);
+    await _signals.remove(server)?.close();
+    notifyListeners();
   }
 
   final _files = FileInbox();
@@ -850,7 +898,11 @@ class HostEngine extends ChangeNotifier {
       _drop(d);
       await d.peer.close();
     }
-    await _signal?.close();
+    _wakeTimer?.cancel();
+    Servers.changed.removeListener(_startLoops);
+    for (final s in [..._signals.values]) {
+      await s.close();
+    }
     agents.dispose();
     await controlCenter.dispose(); // restore normal sleep if we disabled it
     _setStatus('stopped');
