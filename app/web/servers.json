@@ -1,6 +1,7 @@
 {
   "about": "Introduction servers the Hostpocket apps use, in order. A computer stays on all of them; a phone uses the first that has its computer. Change this file to add or drop one: no app release needed. wss:// only.",
   "servers": [
+    "wss://hostpocket-signal.onrender.com/ws",
     "wss://52-66-24-29.sslip.io/tether/ws"
   ]
 }
