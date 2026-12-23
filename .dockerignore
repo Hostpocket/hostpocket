@@ -1,0 +1,10 @@
+# Only the Rust workspace is needed to build the signaling server.
+*
+!Cargo.toml
+!Cargo.lock
+!core/Cargo.toml
+!core/src
+!core/build.rs
+!signaling
+!loopback-test
+**/target

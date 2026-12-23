@@ -1,0 +1,19 @@
+# Free backup introduction (signaling) server on Render.
+# One click: https://render.com/deploy?repo=https://github.com/ggaryaman12/tether
+# It only introduces devices to each other; it can't read their traffic.
+# Free instances sleep after 15 minutes without traffic. Every Hostpocket
+# computer calls /healthz every few minutes, and .github/workflows/keepalive.yml
+# does too, so it stays awake.
+services:
+  - type: web
+    name: hostpocket-signal
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./signaling/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: RUST_LOG
+        value: tether_signaling=info

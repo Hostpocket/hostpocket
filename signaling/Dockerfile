@@ -4,6 +4,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY core ./core
 COPY signaling ./signaling
+# Workspace member: cargo needs it present even though it isn't built.
+COPY loopback-test ./loopback-test
 RUN cargo build --release -p tether-signaling
 
 # Runtime stage
