@@ -16,6 +16,8 @@ import '../core/telemetry.dart';
 import '../core/trust_store.dart';
 import '../session/peer_session.dart';
 import '../session/tunnel_session.dart';
+import 'package:window_manager/window_manager.dart';
+import 'overlay_mode.dart';
 import '../signaling/servers.dart';
 import '../signaling/signaling_client.dart';
 import 'agent_access_service.dart';
@@ -448,6 +450,7 @@ class HostEngine extends ChangeNotifier {
         final mine = ApprovalRequest(name, pub, completer);
         pendingApproval = mine;
         notifyListeners();
+        unawaited(_showApproval(name));
         // Nobody is waiting for the answer any more once the phone has gone.
         unawaited(peer.done.then((_) {
           if (!completer.isCompleted) completer.complete(false);
@@ -690,6 +693,28 @@ class HostEngine extends ChangeNotifier {
       if (!screen.hasPermission) return;
       await _syncInputDisplay(device, 0);
       _stills(device);
+    }
+  }
+
+  /// A device waits for a yes. The card is in the main window, which may be
+  /// hidden, behind others, or shrunk to the floating icon: bring it forward,
+  /// and say so where the owner looks anyway.
+  Future<void> _showApproval(String name) async {
+    try {
+      await OverlayMode.exit();
+      await windowManager.show();
+      await windowManager.focus();
+    } catch (_) {}
+    if (Platform.isMacOS) {
+      try {
+        await Process.run('/usr/bin/osascript', [
+          '-e', 'on run argv',
+          '-e', 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"',
+          '-e', 'end run',
+          'Hostpocket: approve $name?',
+          'A new device wants to connect. Approve or deny it in the Hostpocket window.',
+        ]);
+      } catch (_) {}
     }
   }
 
