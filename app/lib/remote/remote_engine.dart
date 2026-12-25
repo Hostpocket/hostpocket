@@ -374,14 +374,29 @@ class RemoteEngine extends ChangeNotifier {
     // Some networks (offices, mobile carriers, cloud machines) let no direct
     // connection through. After a fair try the same session goes through the
     // server instead, encrypted between the two ends.
+    //
+    // "Open" means the computer's sign-in question got here: some networks let
+    // the link come up and then carry nothing at all (seen from a cloud
+    // browser: handshake done, not one byte after).
     PeerSession peer = direct;
+    final challenge = direct
+        .on(Channels.control)
+        .firstWhere((m) => m['t'] == 'auth-challenge');
+    unawaited(challenge.then((_) {}, onError: (_) {}));
+    unawaited(direct.ready(Channels.control).then((_) {
+      if (_peer == direct) _connectWatchdog?.cancel(); // it is getting there
+    }, onError: (_) {}));
+    Map<String, dynamic>? asked;
     final opened = await Future.any([
-      direct.ready(Channels.control).then((_) => true),
+      challenge.then((m) {
+        asked = m;
+        return true;
+      }),
       direct.connectionState
           .firstWhere((s) => s == RTCPeerConnectionState.RTCPeerConnectionStateFailed)
           .then((_) => false, onError: (_) => false),
       Future<bool>.delayed(
-          Duration(milliseconds: _noDirectWay.contains(hostDeviceId) ? 2500 : 7000),
+          Duration(milliseconds: _noDirectWay.contains(hostDeviceId) ? 2500 : 8000),
           () => false),
     ]);
     await bailIfStale(signal, direct);
@@ -390,6 +405,7 @@ class RemoteEngine extends ChangeNotifier {
       await bailIfStale(signal, t ?? direct);
       if (t != null) {
         _noDirectWay.add(hostDeviceId);
+        asked = null; // the computer asks again on the new route
         _peer = peer = t;
         unawaited(direct.close());
       } else if (direct.answered) {
@@ -424,7 +440,7 @@ class RemoteEngine extends ChangeNotifier {
 
     final Map<String, dynamic> result;
     try {
-      result = await auth.run(peer, _password ?? '');
+      result = await auth.run(peer, _password ?? '', challenge: asked);
     } finally {
       unawaited(pendingSub.cancel());
     }

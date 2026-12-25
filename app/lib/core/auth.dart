@@ -251,11 +251,14 @@ class RemoteAuth {
 
   /// Answers the host's challenge with [password]. Resolves with the final
   /// auth-result message (ok / pending approval / rejected).
-  Future<Map<String, dynamic>> run(PeerSession peer, String password) async {
+  ///
+  /// [challenge]: the host's challenge when the caller already has it.
+  Future<Map<String, dynamic>> run(PeerSession peer, String password,
+      {Map<String, dynamic>? challenge}) async {
     await peer
         .ready(Channels.control)
         .timeout(const Duration(seconds: 30));
-    final challenge = await peer
+    challenge ??= await peer
         .on(Channels.control)
         .firstWhere((m) => m['t'] == 'auth-challenge')
         .timeout(const Duration(seconds: 30));
