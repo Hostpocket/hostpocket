@@ -23,6 +23,7 @@ class TrackpadSurface extends StatefulWidget {
     this.onPinch,
     this.speed = 1.0,
     this.child,
+    this.bare = false,
   }) : assert(speed > 0 && speed < double.infinity);
 
   final void Function(Offset) onMove;
@@ -34,6 +35,10 @@ class TrackpadSurface extends StatefulWidget {
   final void Function(double)? onPinch;
   final double speed;
   final Widget? child;
+
+  /// No panel look: an invisible layer over the picture (screen as
+  /// trackpad in landscape).
+  final bool bare;
 
   @override
   State<TrackpadSurface> createState() => _TrackpadSurfaceState();
@@ -350,11 +355,13 @@ class _TrackpadSurfaceState extends State<TrackpadSurface>
       },
       child: RepaintBoundary(
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: const Color(0xFF1C1C1E),
-            borderRadius: T.br,
-            border: Border.all(color: T.line, width: 0.5),
-          ),
+          decoration: widget.bare
+              ? const BoxDecoration()
+              : BoxDecoration(
+                  color: const Color(0xFF1C1C1E),
+                  borderRadius: T.br,
+                  border: Border.all(color: T.line, width: 0.5),
+                ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             child: Stack(
@@ -373,10 +380,10 @@ class _TrackpadSurfaceState extends State<TrackpadSurface>
                     child: RepaintBoundary(
                       child: ValueListenableBuilder<bool>(
                         valueListenable: _used,
-                        child: const Center(
+                        child: Center(
                           child: ExcludeSemantics(
-                            child: Text('Trackpad',
-                                style: TextStyle(
+                            child: Text(widget.bare ? '' : 'Trackpad',
+                                style: const TextStyle(
                                   color: T.inkFaint,
                                   fontSize: 14,
                                   letterSpacing: 0.3,

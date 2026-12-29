@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -59,6 +60,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
   Offset _startOffset = Offset.zero;
   Offset _startFocal = Offset.zero;
   Size _viewSize = Size.zero;
+
   /// Size the picture is fitted against (see FitSize): ignores keyboard-style
   /// height-only shrinks so zoom/pan survive the keyboard opening/closing.
   Size _fitSize = Size.zero;
@@ -93,8 +95,10 @@ class _ScreenViewerState extends State<ScreenViewer> {
   bool _macKeys = false;
   bool _padOn = true;
 
-  bool get _phoneUi =>
-      !_desktop && !TextMode.on && !ScreenViewer.classicLayout;
+  /// Landscape phone: the whole picture works as a trackpad (off = touch).
+  bool _screenPad = true;
+
+  bool get _phoneUi => !_desktop && !TextMode.on && !ScreenViewer.classicLayout;
 
   bool _isPortrait(BuildContext c) {
     final sz = MediaQuery.sizeOf(c);
@@ -198,6 +202,74 @@ class _ScreenViewerState extends State<ScreenViewer> {
           ),
         ),
       );
+
+  /// Landscape phone: one slim column of controls on the right edge instead
+  /// of the top bar and the bottom pill.
+  Widget _rail(BuildContext c) {
+    final inset = MediaQuery.paddingOf(c);
+    Widget gap() => const SizedBox(height: 6);
+    return Positioned(
+      right: 6 + inset.right,
+      top: 6 + inset.top,
+      bottom: 6 + inset.bottom + _bottomObscured,
+      child: _chrome(Center(
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _glassButton(
+              icon: Icons.arrow_back,
+              label: 'Go back',
+              onTap: () => Navigator.of(c).maybePop(),
+            ),
+            gap(),
+            _glassButton(
+              icon: _macKeys ? Icons.keyboard_hide : Icons.keyboard,
+              label: _macKeys ? 'Hide Mac keyboard' : 'Show Mac keyboard',
+              toggled: _macKeys,
+              onTap: _toggleMacKeys,
+            ),
+            gap(),
+            _glassButton(
+              icon: _screenPad
+                  ? Icons.touch_app_rounded
+                  : Icons.ads_click_rounded,
+              label: _screenPad
+                  ? 'Use touch: tap where you want to click'
+                  : 'Use the screen as a trackpad',
+              toggled: !_screenPad,
+              onTap: () => setState(() => _screenPad = !_screenPad),
+            ),
+            gap(),
+            _glassButton(
+              icon: Icons.apps_rounded,
+              label: 'Open app dock',
+              onTap: () => showAppSwitcherSheet(c, engine),
+            ),
+            gap(),
+            _glassButton(
+              icon: Icons.monitor,
+              label: 'Choose display or desktop',
+              onTap: _showScreensSheet,
+            ),
+            gap(),
+            _glassButton(
+              icon: Icons.more_horiz_rounded,
+              label: 'Actions',
+              onTap: () => showViewerActions(c, engine),
+            ),
+            if (_landscapeOn) ...[
+              gap(),
+              _glassButton(
+                icon: Icons.stay_current_portrait_rounded,
+                label: 'Use portrait view',
+                toggled: true,
+                onTap: _toggleRotate,
+              ),
+            ],
+          ]),
+        ),
+      )),
+    );
+  }
 
   /// Portrait bottom panel: trackpad with corner keys, or the Mac keyboard.
   Widget _macPanel(BuildContext c, double h) {
@@ -584,11 +656,13 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// Re-fit when the video size or the view changes (rotation, display
   /// switch) — unless the user has zoomed in past the base.
   void _maybeRefit() {
-    final key = '${engine.pictureSize.width.round()}x${engine.pictureSize.height.round()}'
+    final key =
+        '${engine.pictureSize.width.round()}x${engine.pictureSize.height.round()}'
         '@${_fitSize.width.round()}x${_fitSize.height.round()}';
     if (key == _fitKey) return;
     final videoChanged = _fitKey == null ||
-        !_fitKey!.startsWith('${engine.pictureSize.width.round()}x${engine.pictureSize.height.round()}@');
+        !_fitKey!.startsWith(
+            '${engine.pictureSize.width.round()}x${engine.pictureSize.height.round()}@');
     _fitKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -643,7 +717,6 @@ class _ScreenViewerState extends State<ScreenViewer> {
       setState(() => _virtualTurns = 1);
     }
   }
-
 
   void _toggleFill() {
     HapticFeedback.selectionClick();
@@ -757,10 +830,9 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   void _onScaleEnd(ScaleEndDetails d) {
     if (_dragging) {
-      final v =
-          _lastDragPoint != null ? _toVideo(_lastDragPoint!) : null;
-      engine.sendInput(InputMsg.pointerButton(
-          v?.dx ?? 0.5, v?.dy ?? 0.5, 0, down: false));
+      final v = _lastDragPoint != null ? _toVideo(_lastDragPoint!) : null;
+      engine.sendInput(
+          InputMsg.pointerButton(v?.dx ?? 0.5, v?.dy ?? 0.5, 0, down: false));
       _dragging = false;
       _lastDragPoint = null;
       HapticFeedback.selectionClick();
@@ -953,9 +1025,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
     final panelH = _panelHeight(context);
     final portrait = _isPortrait(context);
     final landscapeKeys = _phoneUi && _macKeys && !portrait;
-    final landscapeKeysH =
-        landscapeKeys ? MacKeyboard.heightFor(MediaQuery.sizeOf(context).width) : 0.0;
+    final landscapeKeysH = landscapeKeys
+        ? MacKeyboard.heightFor(MediaQuery.sizeOf(context).width)
+        : 0.0;
     if (landscapeKeys) _bottomObscured += landscapeKeysH;
+    final rail = _phoneUi && !portrait;
     return Scaffold(
       backgroundColor: Colors.black,
       resizeToAvoidBottomInset: false,
@@ -965,279 +1039,306 @@ class _ScreenViewerState extends State<ScreenViewer> {
       body: RotatedBox(
         quarterTurns: _virtualTurns,
         child: SizedBox.expand(
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              bottom: panelH,
-              child: LayoutBuilder(builder: (context, constraints) {
-                _viewSize = Size(constraints.maxWidth, constraints.maxHeight);
-                final nf = FitSize.next(_fitSize, _viewSize, touch: !_desktop);
-                if (nf.refit) _pendingRefit = true;
-                _fitSize = nf.size;
-                _followVisibleBottom(nf.refit);
-                if (engine.hasVideo && engine.pictureSize.width > 0) {
-                  _maybeRefit();
-                }
-                return Stack(
-                  children: [
-                    // --- video, zoom/pan transformed --------------------------
-                    Positioned.fill(
-                      child: ClipRect(
-                        child: _inputLayer(
-                          child: Transform(
-                            transform:
-                                Matrix4.translationValues(
-                                        _offset.dx, _offset.dy, 0) *
-                                    Matrix4.diagonal3Values(
-                                        _scale, _scale, 1.0),
-                            // Lay the video out in the PRESERVED fit box
-                            // (_fitSize), anchored top-left, exactly as
-                            // _fittedVideoRect() assumes for input mapping.
-                            // When the soft keyboard shrinks the viewport the
-                            // picture must not re-fit into the smaller area —
-                            // otherwise taps land up to ~170 px off.
-                            child: engine.hasVideo
-                                ? OverflowBox(
-                                    alignment: Alignment.topLeft,
-                                    minWidth: _fitBox.width,
-                                    maxWidth: _fitBox.width,
-                                    minHeight: _fitBox.height,
-                                    maxHeight: _fitBox.height,
-                                    child: engine.still != null
-                                        ? RawImage(
-                                            image: engine.still,
-                                            fit: BoxFit.contain,
-                                            filterQuality: FilterQuality.medium)
-                                        : RTCVideoView(
-                                      engine.renderer,
-                                      objectFit: RTCVideoViewObjectFit
-                                          .RTCVideoViewObjectFitContain,
-                                    ),
-                                  )
-                                : const SizedBox.expand(),
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: panelH,
+                child: LayoutBuilder(builder: (context, constraints) {
+                  _viewSize = Size(constraints.maxWidth, constraints.maxHeight);
+                  final nf =
+                      FitSize.next(_fitSize, _viewSize, touch: !_desktop);
+                  if (nf.refit) _pendingRefit = true;
+                  _fitSize = nf.size;
+                  _followVisibleBottom(nf.refit);
+                  if (engine.hasVideo && engine.pictureSize.width > 0) {
+                    _maybeRefit();
+                  }
+                  return Stack(
+                    children: [
+                      // --- video, zoom/pan transformed --------------------------
+                      Positioned.fill(
+                        child: ClipRect(
+                          child: _inputLayer(
+                            child: Transform(
+                              transform: Matrix4.translationValues(
+                                      _offset.dx, _offset.dy, 0) *
+                                  Matrix4.diagonal3Values(_scale, _scale, 1.0),
+                              // Lay the video out in the PRESERVED fit box
+                              // (_fitSize), anchored top-left, exactly as
+                              // _fittedVideoRect() assumes for input mapping.
+                              // When the soft keyboard shrinks the viewport the
+                              // picture must not re-fit into the smaller area —
+                              // otherwise taps land up to ~170 px off.
+                              child: engine.hasVideo
+                                  ? OverflowBox(
+                                      alignment: Alignment.topLeft,
+                                      minWidth: _fitBox.width,
+                                      maxWidth: _fitBox.width,
+                                      minHeight: _fitBox.height,
+                                      maxHeight: _fitBox.height,
+                                      child: engine.still != null
+                                          ? RawImage(
+                                              image: engine.still,
+                                              fit: BoxFit.contain,
+                                              filterQuality:
+                                                  FilterQuality.medium)
+                                          : RTCVideoView(
+                                              engine.renderer,
+                                              objectFit: RTCVideoViewObjectFit
+                                                  .RTCVideoViewObjectFitContain,
+                                            ),
+                                    )
+                                  : const SizedBox.expand(),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    // --- loading state (until the first real frame) ----------
-                    if (!_hasPicture)
-                      Positioned.fill(child: _waiting()),
-                    // --- CURSOR-mode pointer dot ------------------------------
-                    if ((_mode == _TouchMode.cursor || panelH > 0) &&
-                        engine.hasVideo)
-                      Builder(builder: (_) {
-                        final r = _fittedVideoRect();
-                        final content = Offset(
-                          r.left + _cursor.dx * r.width,
-                          r.top + _cursor.dy * r.height,
-                        );
-                        final p = _offset + content * _scale;
-                        return Positioned(
-                          left: p.dx - 11,
-                          top: p.dy - 11,
-                          child: IgnorePointer(
-                            child: Container(
-                              width: 22,
-                              height: 22,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border:
-                                    Border.all(color: Colors.white, width: 2),
-                                color: Colors.white24,
-                                boxShadow: const [
-                                  BoxShadow(
-                                      color: Colors.black45, blurRadius: 6)
-                                ],
-                              ),
-                            ),
+                      // --- loading state (until the first real frame) ----------
+                      if (!_hasPicture) Positioned.fill(child: _waiting()),
+                      // --- CURSOR-mode pointer dot ------------------------------
+                      if (rail && _screenPad)
+                        Positioned.fill(
+                          child: TrackpadSurface(
+                            bare: true,
+                            onMove: _padMove,
+                            onClick: _padClick,
+                            onScroll: _padScroll,
+                            onDragStart: () => _padDrag(true),
+                            onDragEnd: () => _padDrag(false),
+                            onSwipe3: _padSwipe,
+                            onPinch: _padPinch,
                           ),
-                        );
-                      }),
-                    // --- floating top bar -------------------------------------
-                    Positioned(
-                      top: 8 + _inset.top,
-                      left: 8 + _inset.left,
-                      right: 8 + _inset.right,
-                      child: _chrome(Row(
-                        children: [
-                          _glassButton(
-                            icon: Icons.arrow_back,
-                            label: 'Go back',
-                            onTap: () => Navigator.of(context).maybePop(),
-                          ),
-                          // Scroll on narrow phones so touch targets stay full size.
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                          if (_scale > _baseScale * 1.01)
-                            _glassChip(
-                              label: '${(_scale / _baseScale).toStringAsFixed(1)}x',
-                              semanticLabel: 'Reset zoom',
-                              onTap: _resetZoom,
-                            ),
-                          const SizedBox(width: 8),
-                          if (!_desktop) ...[
-                            _glassButton(
-                              label: _landscapeOn
-                                  ? 'Use portrait view' : 'Rotate to landscape',
-                              toggled: _landscapeOn,
-                              icon: _landscapeOn
-                                  ? Icons.stay_current_portrait_rounded
-                                  : Icons.screen_rotation_rounded,
-                              onTap: _toggleRotate,
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          _glassButton(
-                            label: _fill ? 'Fit entire screen' : 'Fill viewer',
-                            toggled: _fill,
-                            icon: _fill
-                                ? Icons.fit_screen_rounded
-                                : Icons.fullscreen_rounded,
-                            onTap: _toggleFill,
-                          ),
-                          const SizedBox(width: 8),
-                          _glassButton(
-                            icon: Icons.apps_rounded,
-                            label: 'Open app dock',
-                            onTap: () => showAppSwitcherSheet(context, engine),
-                          ),
-                          const SizedBox(width: 8),
-                          _glassButton(
-                            icon: Icons.monitor,
-                            label: 'Choose display or desktop',
-                            onTap: _showScreensSheet,
-                          ),
-                          const SizedBox(width: 8),
-                          _qualityMenu(),
+                        ),
+                      if ((_mode == _TouchMode.cursor ||
+                              panelH > 0 ||
+                              (rail && _screenPad)) &&
+                          engine.hasVideo)
+                        Builder(builder: (_) {
+                          final r = _fittedVideoRect();
+                          final content = Offset(
+                            r.left + _cursor.dx * r.width,
+                            r.top + _cursor.dy * r.height,
+                          );
+                          final p = _offset + content * _scale;
+                          return Positioned(
+                            left: p.dx - 11,
+                            top: p.dy - 11,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border:
+                                      Border.all(color: Colors.white, width: 2),
+                                  color: Colors.white24,
+                                  boxShadow: const [
+                                    BoxShadow(
+                                        color: Colors.black45, blurRadius: 6)
                                   ],
                                 ),
                               ),
                             ),
-                          ),
-                        ],
-                      )),
-                    ),
-                    // --- chrome reveal handle ---------------------------------
-                    if (!_chromeVisible)
-                      Positioned(
-                        top: 4 + _inset.top,
-                        left: 0,
-                        right: 0,
-                        child: Center(
-                          child: _control(
-                            label: 'Show viewer controls',
-                            onTap: () =>
-                                setState(() => _chromeVisible = true),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 22, vertical: 8),
+                          );
+                        }),
+                      // --- floating top bar -------------------------------------
+                      if (rail) _rail(context),
+                      if (!rail)
+                        Positioned(
+                          top: 8 + _inset.top,
+                          left: 8 + _inset.left,
+                          right: 8 + _inset.right,
+                          child: _chrome(Row(
+                            children: [
+                              _glassButton(
+                                icon: Icons.arrow_back,
+                                label: 'Go back',
+                                onTap: () => Navigator.of(context).maybePop(),
+                              ),
+                              // Scroll on narrow phones so touch targets stay full size.
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (_scale > _baseScale * 1.01)
+                                          _glassChip(
+                                            label:
+                                                '${(_scale / _baseScale).toStringAsFixed(1)}x',
+                                            semanticLabel: 'Reset zoom',
+                                            onTap: _resetZoom,
+                                          ),
+                                        const SizedBox(width: 8),
+                                        if (!_desktop) ...[
+                                          _glassButton(
+                                            label: _landscapeOn
+                                                ? 'Use portrait view'
+                                                : 'Rotate to landscape',
+                                            toggled: _landscapeOn,
+                                            icon: _landscapeOn
+                                                ? Icons
+                                                    .stay_current_portrait_rounded
+                                                : Icons.screen_rotation_rounded,
+                                            onTap: _toggleRotate,
+                                          ),
+                                          const SizedBox(width: 8),
+                                        ],
+                                        _glassButton(
+                                          label: _fill
+                                              ? 'Fit entire screen'
+                                              : 'Fill viewer',
+                                          toggled: _fill,
+                                          icon: _fill
+                                              ? Icons.fit_screen_rounded
+                                              : Icons.fullscreen_rounded,
+                                          onTap: _toggleFill,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _glassButton(
+                                          icon: Icons.apps_rounded,
+                                          label: 'Open app dock',
+                                          onTap: () => showAppSwitcherSheet(
+                                              context, engine),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _glassButton(
+                                          icon: Icons.monitor,
+                                          label: 'Choose display or desktop',
+                                          onTap: _showScreensSheet,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _qualityMenu(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )),
+                        ),
+                      // --- chrome reveal handle ---------------------------------
+                      if (!_chromeVisible)
+                        Positioned(
+                          top: 4 + _inset.top,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: _control(
+                              label: 'Show viewer controls',
+                              onTap: () =>
+                                  setState(() => _chromeVisible = true),
                               child: Container(
-                                width: 44,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: Colors.white24,
-                                  borderRadius: BorderRadius.circular(3),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 22, vertical: 8),
+                                child: Container(
+                                  width: 44,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white24,
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    // --- floating bottom controls -----------------------------
-                    // Video stays full-bleed (SafeArea bottom:false), but the
-                    // CONTROLS must clear the home indicator / rotated-notch
-                    // inset or they get clipped in landscape.
-                    Positioned(
-                      bottom: 12 + MediaQuery.of(context).padding.bottom + _bottomObscured,
-                      left: 0,
-                      right: 0,
-                      child: _chrome(Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (!_desktop && panelH == 0) _modePill(),
-                          // Phone: the in-app Mac keyboard. Text mode keeps
-                          // the hidden field; Actions has fields that work.
-                          if (_phoneUi && panelH == 0)
-                            _glassButton(
-                              icon: _macKeys
-                                  ? Icons.keyboard_hide
-                                  : Icons.keyboard,
-                              label: _macKeys
-                                  ? 'Hide Mac keyboard'
-                                  : 'Show Mac keyboard',
-                              toggled: _macKeys,
-                              onTap: _toggleMacKeys,
-                            ),
-                          if (_phoneUi && portrait && !_padOn)
-                            _glassButton(
-                              icon: Icons.touch_app_rounded,
-                              label: 'Show trackpad',
-                              onTap: () => setState(() => _padOn = true),
-                            ),
-                          if (!_desktop && !_phoneUi && !TextMode.on ||
-                              !_desktop && TextMode.on)
-                            _keyboardButton(),
-                          _glassChip(
-                            label: 'Actions',
-                            onTap: () {
-                              _hideKeyboard();
-                              showViewerActions(context, engine);
-                            },
-                          ),
-                        ],
-                      )),
-                    ),
-                  ],
-                );
-              }),
-            ),
-            if (panelH > 0)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _macPanel(context, panelH),
+                      // --- floating bottom controls -----------------------------
+                      // Video stays full-bleed (SafeArea bottom:false), but the
+                      // CONTROLS must clear the home indicator / rotated-notch
+                      // inset or they get clipped in landscape.
+                      if (!rail)
+                        Positioned(
+                          bottom: 12 +
+                              MediaQuery.of(context).padding.bottom +
+                              _bottomObscured,
+                          left: 0,
+                          right: 0,
+                          child: _chrome(Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (!_desktop && panelH == 0) _modePill(),
+                              // Phone: the in-app Mac keyboard. Text mode keeps
+                              // the hidden field; Actions has fields that work.
+                              if (_phoneUi && panelH == 0)
+                                _glassButton(
+                                  icon: _macKeys
+                                      ? Icons.keyboard_hide
+                                      : Icons.keyboard,
+                                  label: _macKeys
+                                      ? 'Hide Mac keyboard'
+                                      : 'Show Mac keyboard',
+                                  toggled: _macKeys,
+                                  onTap: _toggleMacKeys,
+                                ),
+                              if (_phoneUi && portrait && !_padOn)
+                                _glassButton(
+                                  icon: Icons.touch_app_rounded,
+                                  label: 'Show trackpad',
+                                  onTap: () => setState(() => _padOn = true),
+                                ),
+                              if (!_desktop && !_phoneUi && !TextMode.on ||
+                                  !_desktop && TextMode.on)
+                                _keyboardButton(),
+                              _glassChip(
+                                label: 'Actions',
+                                onTap: () {
+                                  _hideKeyboard();
+                                  showViewerActions(context, engine);
+                                },
+                              ),
+                            ],
+                          )),
+                        ),
+                    ],
+                  );
+                }),
               ),
-            if (landscapeKeys)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                      bottom: MediaQuery.paddingOf(context).bottom),
-                  child: SizedBox(
-                      height: landscapeKeysH, child: _macKeyboard()),
+              if (panelH > 0)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _macPanel(context, panelH),
                 ),
-              ),
-            if (_keyboardVisible)
-              Positioned(
-                left: 0,
-                right: 0,
-                // Sits on top of the soft keyboard; when the keyboard is
-                // down, clear the home indicator instead.
-                bottom: kbInset,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                      bottom: kbInset > 0 ? 0 : MediaQuery.of(context).padding.bottom),
-                  child: _keyboardBar(),
+              if (landscapeKeys)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                        bottom: MediaQuery.paddingOf(context).bottom),
+                    child:
+                        SizedBox(height: landscapeKeysH, child: _macKeyboard()),
+                  ),
                 ),
-              ),
-          ],
-        ),
+              if (_keyboardVisible)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  // Sits on top of the soft keyboard; when the keyboard is
+                  // down, clear the home indicator instead.
+                  bottom: kbInset,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                        bottom: kbInset > 0
+                            ? 0
+                            : MediaQuery.of(context).padding.bottom),
+                    child: _keyboardBar(),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1288,7 +1389,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
       final stuckDecoder =
           now.difference(_bytesNoFramesSince) > const Duration(seconds: 2);
       if (stuckAfterAction || stuckDecoder) {
-        if (engine.kickScreen(stuckDecoder ? 'decoder stalled' : 'no frame after input')) {
+        if (engine.kickScreen(
+            stuckDecoder ? 'decoder stalled' : 'no frame after input')) {
           _bytesNoFramesSince = now;
           _lastFrameAt = now;
         }
@@ -1419,8 +1521,12 @@ class _ScreenViewerState extends State<ScreenViewer> {
         child: child,
       );
 
-  Widget _control({required String label, required VoidCallback onTap,
-      required Widget child, bool? toggled, bool? selected}) =>
+  Widget _control(
+          {required String label,
+          required VoidCallback onTap,
+          required Widget child,
+          bool? toggled,
+          bool? selected}) =>
       Semantics(
         label: label,
         button: true,
@@ -1445,20 +1551,27 @@ class _ScreenViewerState extends State<ScreenViewer> {
         ),
       );
 
-  Widget _glassButton({required IconData icon, required String label,
-      required VoidCallback onTap, bool? toggled}) =>
+  Widget _glassButton(
+          {required IconData icon,
+          required String label,
+          required VoidCallback onTap,
+          bool? toggled}) =>
       _glass(
         child: _control(
           label: label,
           toggled: toggled,
           onTap: onTap,
-          child: SizedBox(width: 48, height: 48,
+          child: SizedBox(
+              width: 48,
+              height: 48,
               child: Icon(icon, size: 20, color: Colors.white)),
         ),
       );
 
-  Widget _glassChip({required String label, String? semanticLabel,
-      required VoidCallback onTap}) =>
+  Widget _glassChip(
+          {required String label,
+          String? semanticLabel,
+          required VoidCallback onTap}) =>
       _glass(
         child: _control(
           label: semanticLabel ?? label,
@@ -1487,113 +1600,115 @@ class _ScreenViewerState extends State<ScreenViewer> {
           final currentId = engine.currentDisplayId;
           final isWindows = engine.hostInfo?['os'] == 'windows';
           return LiquidGlass(
-            radius: 26,
-            blur: 30,
-            child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _sheetLabel('SCREENS'),
-                  const SizedBox(height: 4),
-                  if (displays.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Text('No screen info from host yet',
-                          style:
-                              TextStyle(color: Colors.white38, fontSize: 13)),
-                    )
-                  else
-                    for (final d in displays)
-                      ListTile(
-                        selected: d['id'] == currentId,
-                        minTileHeight: 48,
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        leading: Icon(
-                          (d['primary'] == true)
-                              ? Icons.laptop_mac
-                              : Icons.monitor,
-                          color: d['id'] == currentId
-                              ? Colors.white
-                              : Colors.white54,
-                          size: 22,
-                        ),
-                        title: Text(
-                          '${d['name'] ?? d['id']}',
-                          style: TextStyle(
-                            color: d['id'] == currentId
-                                ? Colors.white
-                                : Colors.white70,
-                            fontSize: 14,
-                            fontWeight: d['id'] == currentId
-                                ? FontWeight.w700
-                                : FontWeight.w400,
+              radius: 26,
+              blur: 30,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        trailing: d['id'] == currentId
-                            ? const Icon(Icons.check_circle,
-                                color: Colors.greenAccent, size: 20)
-                            : null,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          engine.selectDisplay(d['id'] as String);
-                        },
                       ),
-                  const SizedBox(height: 12),
-                  _sheetLabel(isWindows ? 'DESKTOPS' : 'DESKTOPS · SPACES'),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _desktopButton(
-                          icon: Icons.chevron_left,
-                          label: 'PREVIOUS',
-                          onTap: () => engine.switchDesktop(next: false),
-                        ),
+                      const SizedBox(height: 16),
+                      _sheetLabel('SCREENS'),
+                      const SizedBox(height: 4),
+                      if (displays.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Text('No screen info from host yet',
+                              style: TextStyle(
+                                  color: Colors.white38, fontSize: 13)),
+                        )
+                      else
+                        for (final d in displays)
+                          ListTile(
+                            selected: d['id'] == currentId,
+                            minTileHeight: 48,
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            leading: Icon(
+                              (d['primary'] == true)
+                                  ? Icons.laptop_mac
+                                  : Icons.monitor,
+                              color: d['id'] == currentId
+                                  ? Colors.white
+                                  : Colors.white54,
+                              size: 22,
+                            ),
+                            title: Text(
+                              '${d['name'] ?? d['id']}',
+                              style: TextStyle(
+                                color: d['id'] == currentId
+                                    ? Colors.white
+                                    : Colors.white70,
+                                fontSize: 14,
+                                fontWeight: d['id'] == currentId
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                            trailing: d['id'] == currentId
+                                ? const Icon(Icons.check_circle,
+                                    color: Colors.greenAccent, size: 20)
+                                : null,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              engine.selectDisplay(d['id'] as String);
+                            },
+                          ),
+                      const SizedBox(height: 12),
+                      _sheetLabel(isWindows ? 'DESKTOPS' : 'DESKTOPS · SPACES'),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _desktopButton(
+                              icon: Icons.chevron_left,
+                              label: 'PREVIOUS',
+                              onTap: () => engine.switchDesktop(next: false),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _desktopButton(
+                              icon: Icons.grid_view_rounded,
+                              label:
+                                  isWindows ? 'TASK VIEW' : 'MISSION CONTROL',
+                              onTap: engine.missionControl,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _desktopButton(
+                              icon: Icons.chevron_right,
+                              label: 'NEXT',
+                              onTap: () => engine.switchDesktop(next: true),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _desktopButton(
-                          icon: Icons.grid_view_rounded,
-                          label: isWindows ? 'TASK VIEW' : 'MISSION CONTROL',
-                          onTap: engine.missionControl,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _desktopButton(
-                          icon: Icons.chevron_right,
-                          label: 'NEXT',
-                          onTap: () => engine.switchDesktop(next: true),
-                        ),
+                      const SizedBox(height: 10),
+                      Text(
+                        isWindows
+                            ? 'Sends Win+Ctrl+←/→ — switches the active virtual desktop.'
+                            : 'Sends ⌃←/⌃→ — switches Spaces on the screen that has keyboard focus.',
+                        style: const TextStyle(
+                            color: Colors.white38, fontSize: 11),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    isWindows
-                        ? 'Sends Win+Ctrl+←/→ — switches the active virtual desktop.'
-                        : 'Sends ⌃←/⌃→ — switches Spaces on the screen that has keyboard focus.',
-                    style: const TextStyle(color: Colors.white38, fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-          ));
+                ),
+              ));
         },
       ),
     );
@@ -1733,36 +1848,36 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// [enabled] false = let taps fall through (keyboard already up).
   Widget _captureField({required bool enabled}) => ExcludeSemantics(
         child: IgnorePointer(
-        ignoring: !enabled,
-        child: Opacity(
-          // Not 0: some WebKit builds refuse to focus fully transparent
-          // inputs. Visually indistinguishable.
-          opacity: 0.011,
-          child: TextField(
-            controller: _textController,
-            focusNode: _keyboardFocus,
-            autocorrect: false,
-            enableSuggestions: false,
-            enableInteractiveSelection: false,
-            showCursor: false,
-            keyboardType: TextInputType.visiblePassword,
-            // >= 16px or iOS Safari zooms the whole page on focus.
-            style: const TextStyle(fontSize: 16, color: Colors.transparent),
-            decoration: const InputDecoration(
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              filled: false,
-              isCollapsed: true,
-              contentPadding: EdgeInsets.zero,
+          ignoring: !enabled,
+          child: Opacity(
+            // Not 0: some WebKit builds refuse to focus fully transparent
+            // inputs. Visually indistinguishable.
+            opacity: 0.011,
+            child: TextField(
+              controller: _textController,
+              focusNode: _keyboardFocus,
+              autocorrect: false,
+              enableSuggestions: false,
+              enableInteractiveSelection: false,
+              showCursor: false,
+              keyboardType: TextInputType.visiblePassword,
+              // >= 16px or iOS Safari zooms the whole page on focus.
+              style: const TextStyle(fontSize: 16, color: Colors.transparent),
+              decoration: const InputDecoration(
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                isCollapsed: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              onChanged: _onTyped,
+              onSubmitted: (_) {
+                _sendKey(PortableKey.enter);
+                _keyboardFocus.requestFocus();
+              },
             ),
-            onChanged: _onTyped,
-            onSubmitted: (_) {
-              _sendKey(PortableKey.enter);
-              _keyboardFocus.requestFocus();
-            },
           ),
-        ),
         ),
       );
 
@@ -1818,9 +1933,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   Widget _keyboardBar() {
     Widget modChip(String name, String label) {
-      final active = name == 'shift'
-          ? _shiftLatched
-          : _activeModifiers.contains(name);
+      final active =
+          name == 'shift' ? _shiftLatched : _activeModifiers.contains(name);
       return _control(
         label: switch (name) {
           'meta' => 'Command modifier',
@@ -1856,8 +1970,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
       );
     }
 
-    Widget keyChip(String key, String label, {IconData? icon}) =>
-        _control(
+    Widget keyChip(String key, String label, {IconData? icon}) => _control(
           label: 'Send $key',
           onTap: () {
             _sendKey(key);
@@ -1960,7 +2073,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         color: const Color(0xFF23262E),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                      child:
+                          const Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.content_paste_go,
                             size: 16, color: Colors.white),
                         SizedBox(width: 6),
