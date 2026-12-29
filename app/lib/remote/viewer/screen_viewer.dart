@@ -346,11 +346,14 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   /// Desktop remote: real mouse + physical keyboard instead of the touch
   /// gesture stack. The touch path is untouched — this is a parallel branch.
+  /// Desktop browsers count too (AnyDesk-style mouse and real keyboard);
+  /// only touch screens and text mode get the touch stack.
   static bool get _desktop =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.linux);
+      (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.linux)) ||
+      (kIsWeb && !TextMode.on && !(ScreenViewer.touchOverride ?? _touch));
 
   final _desktopFocus = FocusNode(debugLabel: 'tether-desktop-keys');
 
@@ -393,7 +396,10 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
     // Printable characters. With modifiers held (⌘C etc) send as key events;
     // otherwise as text so the host IME composes correctly.
-    final ch = event.character;
+    // Browsers leave character empty for cmd+letter: use the key's label.
+    final label = key.keyLabel;
+    final ch = event.character ??
+        (_desktopModsActive && label.length == 1 ? label.toLowerCase() : null);
     if (down && ch != null && ch.isNotEmpty) {
       if (_desktopModsActive) {
         final k = ch.toLowerCase();
@@ -423,12 +429,16 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   List<String> get _desktopMods {
     final p = HardwareKeyboard.instance;
-    return [
+    // Mac keyboard driving a Windows or Linux computer: cmd is Ctrl there.
+    final os = engine.hostInfo?['os'];
+    final cmdIsCtrl = defaultTargetPlatform == TargetPlatform.macOS &&
+        (os == 'windows' || os == 'linux');
+    return {
       if (p.isControlPressed) 'ctrl',
       if (p.isAltPressed) 'alt',
       if (p.isShiftPressed) 'shift',
-      if (p.isMetaPressed) 'meta',
-    ];
+      if (p.isMetaPressed) cmdIsCtrl ? 'ctrl' : 'meta',
+    }.toList();
   }
 
   /// Shift alone shouldn't force key-event mode (it's how you type capitals).
@@ -457,6 +467,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
   // --- desktop mouse ---------------------------------------------------------
 
   void _onDesktopPointerHover(PointerHoverEvent e) {
+    _followPointer(e.localPosition);
     final v = _toVideo(e.localPosition);
     if (v != null) engine.sendInput(InputMsg.pointerMove(v.dx, v.dy));
   }
@@ -495,7 +506,60 @@ class _ScreenViewerState extends State<ScreenViewer> {
     return b;
   }
 
+  // Trackpad on a computer: two fingers scroll the remote screen; a pinch
+  // zooms the picture here (native apps get pan/zoom events, browsers send
+  // a pinch as a scale signal).
+  double _pzStartScale = 1;
+  bool _pzZooming = false;
+
+  void _zoomAt(Offset at, double newScale) {
+    setState(() {
+      newScale = newScale.clamp(_baseScale, 8.0);
+      final anchor = (at - _offset) / _scale;
+      _offset = at - anchor * newScale;
+      _scale = newScale;
+      _clampOffset();
+    });
+  }
+
+  void _onPanZoomStart(PointerPanZoomStartEvent e) {
+    _pzStartScale = _scale;
+    _pzZooming = false;
+  }
+
+  void _onPanZoomUpdate(PointerPanZoomUpdateEvent e) {
+    if (_pzZooming || (e.scale - 1).abs() > 0.04) {
+      _pzZooming = true;
+      _zoomAt(e.localPosition, _pzStartScale * e.scale);
+      return;
+    }
+    engine.sendInput(InputMsg.scroll(-e.panDelta.dx, -e.panDelta.dy));
+  }
+
+  /// Zoomed in: the picture follows the pointer, like macOS zoom, so every
+  /// corner is reachable without a separate pan gesture.
+  void _followPointer(Offset p) {
+    if (_scale <= _baseScale * 1.01 || _viewSize == Size.zero) return;
+    final r = _fittedVideoRect();
+    final w = r.width * _scale, h = r.height * _scale;
+    final fx = (p.dx / _viewSize.width).clamp(0.0, 1.0);
+    final fy = (p.dy / _viewSize.height).clamp(0.0, 1.0);
+    final next = Offset(
+      w > _viewSize.width
+          ? -r.left * _scale - (w - _viewSize.width) * fx
+          : _offset.dx,
+      h > _viewSize.height
+          ? -r.top * _scale - (h - _viewSize.height) * fy
+          : _offset.dy,
+    );
+    if ((next - _offset).distance > 0.5) setState(() => _offset = next);
+  }
+
   void _onDesktopScroll(PointerSignalEvent e) {
+    if (e is PointerScaleEvent) {
+      _zoomAt(e.localPosition, _scale * e.scale);
+      return;
+    }
     if (e is! PointerScrollEvent) return;
     // Wheel delta is already in logical pixels; host scrolls pixel-precise.
     engine.sendInput(InputMsg.scroll(e.scrollDelta.dx, e.scrollDelta.dy));
@@ -513,6 +577,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
     _watchFrames();
     _startFreezeWatch();
     engine.setScreenView(true); // start capture — we're watching now
+    // Desktop browser: right click belongs to the remote computer.
+    if (kIsWeb && _desktop) BrowserContextMenu.disableContextMenu();
     // Immersive while watching: no status/navigation bars over the screen.
     if (!kIsWeb && !_desktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -550,6 +616,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
     _framePoll?.cancel();
     _freezeTick?.cancel();
     engine.setScreenView(false); // stop capture so host DRM playback works
+    if (kIsWeb && _desktop) BrowserContextMenu.enableContextMenu();
     engine.removeListener(_refresh);
     _keyboardFocus.dispose();
     _desktopFocus.dispose();
@@ -1014,6 +1081,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
           onPointerMove: _onDesktopPointerMoveDragging,
           onPointerUp: _onDesktopPointerUp,
           onPointerSignal: _onDesktopScroll,
+          onPointerPanZoomStart: _onPanZoomStart,
+          onPointerPanZoomUpdate: _onPanZoomUpdate,
           child: child,
         ),
       ),
