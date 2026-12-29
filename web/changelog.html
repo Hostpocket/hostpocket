@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070709" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
     <title>What’s new in Hostpocket</title>
     <meta name="description" content="Every Hostpocket release in plain words: new features, fixes and dates." />
     <link rel="canonical" href="https://hostpocket.vercel.app/changelog" />
@@ -13,15 +13,19 @@
     <meta property="og:url" content="https://hostpocket.vercel.app/changelog" />
     <meta property="og:image" content="https://hostpocket.vercel.app/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
     <script type="module" src="/src/pages/page.ts"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header><a class="name" href="/">Hostpocket</a><nav aria-label="Site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog" aria-current="page">What’s new</a></nav></header>
-    <main id="main">
+    <header class="site-header"><div class="header-inner">
+      <a class="name" href="/" aria-label="Hostpocket home">Hostpocket</a>
+      <nav class="desktop-nav" aria-label="Site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog" aria-current="page">What’s new</a></nav>
+      <a class="header-get" href="/#download">Get Hostpocket</a>
+      <details class="mobile-menu"><summary aria-label="Site menu">Menu</summary>
+        <nav aria-label="Mobile site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog" aria-current="page">What’s new</a><a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav>
+      </details>
+    </div></header>
+    <main id="main" tabindex="-1">
 
 <h1>What’s new</h1>
 <p class="lead">The computer app updates itself. The web app is current each time you open it.</p>
@@ -44,6 +48,9 @@
 </section>
 
     </main>
-    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog" aria-current="page">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
+    <footer class="site-footer"><div class="footer-top">
+      <a class="footer-name" href="/">Hostpocket</a>
+      <p>Your computer, within reach.<br><span>Free and open source. AGPL-3.0.</span></p>
+    </div><nav aria-label="Footer"><a href="/">Home</a><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare">Compare</a><a href="/changelog" aria-current="page">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a><a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav></footer>
   </body>
 </html>

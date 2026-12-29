@@ -288,7 +288,7 @@ void main() {
         for (final element in buttons.evaluate()) {
           final size = tester.getSize(find.byWidget(element.widget));
           final label = (element.widget as Semantics).properties.label;
-          expect(size.width, greaterThanOrEqualTo(40), reason: label);
+          expect(size.width, greaterThanOrEqualTo(24), reason: label);
           expect(size.height, greaterThanOrEqualTo(40), reason: label);
         }
         expect(tester.takeException(), isNull);

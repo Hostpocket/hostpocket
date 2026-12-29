@@ -12,7 +12,10 @@ const VERSION = 'landing'
 
 const off = () => {
   try {
-    return navigator.doNotTrack === '1' || new URLSearchParams(location.search).has('notrack')
+    return location.protocol === 'file:'
+      || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+      || navigator.doNotTrack === '1'
+      || new URLSearchParams(location.search).has('notrack')
   } catch {
     return false
   }

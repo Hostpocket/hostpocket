@@ -3,123 +3,196 @@ import { startTracking, track } from '../lib/track'
 
 startTracking()
 
-const $ = <T extends HTMLElement>(q: string) => document.querySelector<T>(q)
+const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)
+const motion = matchMedia('(prefers-reduced-motion: reduce)')
+const easing = 'cubic-bezier(0.23, 1, 0.32, 1)'
 
-/* Copy buttons */
-document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) => {
-  b.addEventListener('click', async () => {
-    const code = b.parentElement!.querySelector('code')!
+/* Copy the existing install commands, with a selectable-text fallback. */
+document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((button) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  button.addEventListener('click', async () => {
+    const code = button.parentElement?.querySelector('code')
+    if (!code) return
+    clearTimeout(timer)
+    const status = $('.copy-status')
     try {
-      await navigator.clipboard.writeText(code.textContent!)
-      b.textContent = 'Copied'
-      b.classList.add('done')
+      await navigator.clipboard.writeText(code.textContent ?? '')
+      button.textContent = 'Copied'
+      button.classList.add('done')
+      if (status) status.textContent = 'Install command copied.'
     } catch {
+      code.focus()
       getSelection()?.selectAllChildren(code)
-      b.textContent = 'Press copy'
+      button.textContent = 'Select copy'
+      if (status) status.textContent = 'Command selected. Use your device’s Copy action.'
     }
-    setTimeout(() => {
-      b.textContent = 'Copy'
-      b.classList.remove('done')
-    }, 1800)
+    timer = setTimeout(() => {
+      button.textContent = 'Copy'
+      button.classList.remove('done')
+      if (status) status.textContent = ''
+    }, 2000)
   })
 })
 
-/* Motion. The 3D scene loads after the page is readable, and only where it
-   will run well. Everywhere else the app video (or its still) stands in.
-   Either way one button stops it. */
-const pause = $<HTMLButtonElement>('#pause')
-const scene = $('.scene')
-let wanted = !matchMedia('(prefers-reduced-motion: reduce)').matches
-let apply = () => {}
-const sync = () => {
-  if (!pause) return
-  pause.textContent = wanted ? 'Pause' : 'Play'
-  pause.setAttribute('aria-pressed', String(!wanted))
-  apply()
-}
-pause?.addEventListener('click', () => {
-  wanted = !wanted
-  sync()
-})
-
+/* The home page has no WebGL imports, canvas, or rendering loop. Video pauses
+   off screen, in a background tab, or when reduced motion is requested. */
 const demo = $<HTMLVideoElement>('#demo')
-function playVideo() {
-  if (!demo) return
+const pause = $<HTMLButtonElement>('#pause')
+if (demo && pause) {
   let visible = false
-  apply = () => {
-    if (wanted && visible) demo.play().catch(() => {})
-    else demo.pause()
+  let wanted = !motion.matches
+  const syncButton = () => {
+    pause.textContent = demo.paused ? 'Play video' : 'Pause video'
+    pause.setAttribute('aria-label', demo.paused ? 'Play launch video' : 'Pause launch video')
+    pause.setAttribute('aria-pressed', String(demo.paused))
   }
-  new IntersectionObserver(([e]) => {
-    visible = e.isIntersecting
-    apply()
-  }).observe(demo)
-  sync()
-}
-
-async function play3d(host: HTMLElement) {
-  const parts = [...document.querySelectorAll<HTMLElement>('.act, .chapter')]
-  const s = parts[0].matches('.act')
-    ? await (await import('../scene/home')).startHome(host, parts)
-    : await (await import('../scene/how')).startHow(host, parts)
-  document.documentElement.classList.add('in3d')
-  apply = () => s.pause(!wanted)
-  sync()
-}
-
-if (scene) {
-  const go = async () => {
-    const { canDo3d } = await import('../scene/can')
-    if (!canDo3d()) return demo ? playVideo() : pause?.remove()
-    play3d(scene).catch(() => (demo ? playVideo() : pause?.remove()))
+  const applyPlayback = () => {
+    if (wanted && visible && !document.hidden) {
+      demo.play().catch(syncButton) // Low Power Mode can require a user tap.
+    } else {
+      demo.pause()
+      syncButton()
+    }
   }
-  if (document.readyState === 'complete') go()
-  else addEventListener('load', go)
-}
-
-/* Features: show only what works on the chosen computer. */
-const shown = $<HTMLOutputElement>('#shown')
-document.querySelectorAll<HTMLInputElement>('input[name=os]').forEach((r) =>
-  r.addEventListener('change', () => {
-    let n = 0
-    document.querySelectorAll<HTMLElement>('[data-on]').forEach((li) => {
-      li.hidden = !!r.value && !li.dataset.on!.split(' ').includes(r.value)
-      if (!li.hidden) n++
-    })
-    document.querySelectorAll<HTMLElement>('.book section').forEach((s) => {
-      s.hidden = !s.querySelector('[data-on]:not([hidden])')
-      const link = $(`.toc a[href="#${s.id}"]`)
-      if (link) link.parentElement!.hidden = s.hidden
-    })
-    shown!.textContent = n === 1 ? '1 feature' : `${n} features`
-    track('cta_click', { cta: `features_os:${r.value || 'any'}` })
-  }),
-)
-
-/* Setup starts on a computer. Someone reading this on a phone needs the link
-   over there, not a download they can't use here. */
-const primary = $<HTMLAnchorElement>('#primary')
-if (primary && matchMedia('(pointer: coarse) and (max-width: 56rem)').matches && 'share' in navigator) {
-  primary.textContent = 'Send it to my computer'
-  primary.dataset.track = 'send_to_self'
-  primary.addEventListener('click', (e) => {
-    e.preventDefault()
-    navigator
-      .share({ title: 'Hostpocket', text: 'Set up Hostpocket on this computer', url: 'https://hostpocket.vercel.app/?src=self#download' })
-      .catch(() => {})
+  demo.autoplay = wanted
+  demo.muted = true
+  if (!wanted) demo.pause()
+  demo.addEventListener('play', syncButton)
+  demo.addEventListener('pause', syncButton)
+  pause.addEventListener('click', () => {
+    wanted = demo.paused
+    applyPlayback()
   })
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting
+    applyPlayback()
+  }, { threshold: 0.05 }).observe(demo)
+  motion.addEventListener('change', () => {
+    wanted = !motion.matches
+    demo.autoplay = wanted
+    applyPlayback()
+  })
+  document.addEventListener('visibilitychange', applyPlayback)
+  syncButton()
 }
 
-/* Where am I in the list */
-const spy = new IntersectionObserver(
-  (es) => es.forEach((e) => {
-    if (!e.isIntersecting) return
-    document.querySelectorAll('.toc a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === `#${e.target.id}`))
+/* Native details and summary provide keyboard and assistive technology
+   behavior. Animate only the panel being used, with immediate reduced motion. */
+const panels = new Map<HTMLDetailsElement, { animation: Animation; open: boolean }>()
+function settlePanel(details: HTMLDetailsElement, open: boolean) {
+  const state = panels.get(details)
+  panels.delete(details)
+  if (state) {
+    state.animation.onfinish = null
+    state.animation.cancel()
+  }
+  details.open = open
+  details.style.removeProperty('overflow')
+  if (!open) details.querySelectorAll('video').forEach((video) => video.pause())
+}
+document.querySelectorAll<HTMLDetailsElement>('.faq-item').forEach((details) => {
+  const summary = details.querySelector('summary')
+  if (!summary) return
+  summary.addEventListener('click', (event) => {
+    if (motion.matches || !details.animate) return // Preserve native fallback.
+    event.preventDefault()
+    const previous = panels.get(details)
+    const open = !(previous?.open ?? details.open)
+    const start = details.getBoundingClientRect().height
+    if (previous) {
+      previous.animation.onfinish = null
+      previous.animation.cancel()
+    }
+    details.open = true
+    details.style.overflow = 'hidden'
+    const border = parseFloat(getComputedStyle(details).borderTopWidth)
+      + parseFloat(getComputedStyle(details).borderBottomWidth)
+    const end = open ? details.getBoundingClientRect().height : summary.getBoundingClientRect().height + border
+    const animation = details.animate(
+      [{ height: `${start}px` }, { height: `${end}px` }],
+      { duration: 350, easing },
+    )
+    panels.set(details, { animation, open })
+    animation.onfinish = () => settlePanel(details, open)
+  })
+  details.addEventListener('toggle', () => {
+    if (!details.open) details.querySelectorAll('video').forEach((video) => video.pause())
+  })
+})
+function settlePanels() {
+  for (const [details, state] of panels) settlePanel(details, state.open)
+}
+motion.addEventListener('change', () => { if (motion.matches) settlePanels() })
+window.addEventListener('resize', settlePanels)
+
+/* A native scroll strip: touch, keyboard, and optional 44px arrow buttons. */
+const strip = $('#feature-strip')
+const arrows = [...document.querySelectorAll<HTMLButtonElement>('[data-slide]')]
+if (strip) {
+  const updateArrows = () => {
+    const end = strip.scrollWidth - strip.clientWidth
+    arrows.forEach((button) => {
+      button.disabled = Number(button.dataset.slide) < 0 ? strip.scrollLeft <= 1 : strip.scrollLeft >= end - 1
+    })
+  }
+  arrows.forEach((button) => button.addEventListener('click', () => {
+    const card = strip.querySelector<HTMLElement>('.feature-card')
+    const gap = parseFloat(getComputedStyle(strip).columnGap) || 0
+    strip.scrollBy({
+      left: Number(button.dataset.slide) * ((card?.offsetWidth ?? strip.clientWidth) + gap),
+      behavior: motion.matches ? 'instant' : 'smooth',
+    })
+  }))
+  strip.addEventListener('scroll', updateArrows, { passive: true })
+  new ResizeObserver(updateArrows).observe(strip)
+  updateArrows()
+}
+
+/* Mobile navigation remains usable without JavaScript. */
+const menu = $<HTMLDetailsElement>('.mobile-menu')
+menu?.addEventListener('click', (event) => {
+  if ((event.target as Element).closest('a')) menu.open = false
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && menu?.open) {
+    menu.open = false
+    menu.querySelector('summary')?.focus()
+  }
+})
+document.addEventListener('pointerdown', (event) => {
+  if (menu?.open && !menu.contains(event.target as Node)) menu.open = false
+})
+
+/* Preserve the platform filter and the count on the feature reference page. */
+const shown = $<HTMLOutputElement>('#shown')
+document.querySelectorAll<HTMLInputElement>('input[name=os]').forEach((radio) =>
+  radio.addEventListener('change', () => {
+    let count = 0
+    document.querySelectorAll<HTMLElement>('[data-on]').forEach((row) => {
+      row.hidden = !!radio.value && !row.dataset.on!.split(' ').includes(radio.value)
+      if (!row.hidden) count++
+    })
+    document.querySelectorAll<HTMLElement>('.book section').forEach((section) => {
+      section.hidden = !section.querySelector('[data-on]:not([hidden])')
+      const link = $(`.toc a[href="#${section.id}"]`)
+      if (link?.parentElement) link.parentElement.hidden = section.hidden
+    })
+    if (shown) shown.textContent = count === 1 ? '1 feature' : `${count} features`
+    track('cta_click', { cta: `features_os:${radio.value || 'any'}` })
   }),
-  { rootMargin: '-20% 0px -70% 0px' },
 )
-document.querySelectorAll('.book section').forEach((s) => spy.observe(s))
+const spy = new IntersectionObserver((entries) => {
+  entries.forEach((entry) => {
+    if (!entry.isIntersecting) return
+    document.querySelectorAll('.toc a').forEach((link) => {
+      if (link.getAttribute('href') === `#${entry.target.id}`) link.setAttribute('aria-current', 'location')
+      else link.removeAttribute('aria-current')
+    })
+  })
+}, { rootMargin: '-20% 0px -70% 0px' })
+document.querySelectorAll('.book section').forEach((section) => spy.observe(section))
 
 const film = $<HTMLVideoElement>('.film')
 film?.addEventListener('play', () => track('cta_click', { cta: 'film_play', at_s: Math.round(film.currentTime) }))
 film?.addEventListener('ended', () => track('cta_click', { cta: 'film_finished' }))
+document.addEventListener('visibilitychange', () => { if (document.hidden) film?.pause() })

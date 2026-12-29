@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070709" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
     <title>Which remote desktop should you use? Hostpocket compared</title>
     <meta name="description" content="An honest comparison of Hostpocket with RustDesk, Chrome Remote Desktop, AnyDesk, TeamViewer, Herdr and Rex, including what Hostpocket can’t do yet." />
     <link rel="canonical" href="https://hostpocket.vercel.app/compare" />
@@ -13,18 +13,22 @@
     <meta property="og:url" content="https://hostpocket.vercel.app/compare" />
     <meta property="og:image" content="https://hostpocket.vercel.app/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
     <script type="module" src="/src/pages/page.ts"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header><a class="name" href="/">Hostpocket</a><nav aria-label="Site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare" aria-current="page">Compare</a><a href="/changelog">What’s new</a></nav></header>
-    <main id="main">
+    <header class="site-header"><div class="header-inner">
+      <a class="name" href="/" aria-label="Hostpocket home">Hostpocket</a>
+      <nav class="desktop-nav" aria-label="Site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare" aria-current="page">Compare</a><a href="/changelog">What’s new</a></nav>
+      <a class="header-get" href="/#download">Get Hostpocket</a>
+      <details class="mobile-menu"><summary aria-label="Site menu">Menu</summary>
+        <nav aria-label="Mobile site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare" aria-current="page">Compare</a><a href="/changelog">What’s new</a><a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav>
+      </details>
+    </div></header>
+    <main id="main" tabindex="-1">
 
-<h1>Which remote desktop should you use?</h1>
-<p class="lead">Maybe not ours. Hostpocket is made for one person reaching their own computers from a phone, often with coding agents running on them. If that isn’t you, something below fits better.</p>
+<h1>Find your fit.</h1>
+<p class="lead">Hostpocket is for reaching your own computers from a phone, with your apps and agents in place. Here is how the alternatives compare.</p>
 <section id="pick">
 <h2>Pick Hostpocket if</h2>
 <ul class="rows">
@@ -56,6 +60,9 @@
 </section>
 
     </main>
-    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare" aria-current="page">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
+    <footer class="site-footer"><div class="footer-top">
+      <a class="footer-name" href="/">Hostpocket</a>
+      <p>Your computer, within reach.<br><span>Free and open source. AGPL-3.0.</span></p>
+    </div><nav aria-label="Footer"><a href="/">Home</a><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works">How it works</a><a href="/compare" aria-current="page">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a><a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav></footer>
   </body>
 </html>

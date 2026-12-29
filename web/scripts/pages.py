@@ -2,12 +2,18 @@
 """Writes every page of the site, docs/FEATURES.md and the list inside the app.
 
 Edit the text here (features: docs/features.json), then run it from anywhere."""
+import argparse
 import html
 import json
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(os.path.join(ROOT, 'web'))
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--site-only', action='store_true',
+                    help='Generate web pages without changing docs or app assets.')
+args = parser.parse_args()
 
 NAV = [('/features', 'Features'), ('/agents', 'AI agents'), ('/how-it-works', 'How it works'), ('/compare', 'Compare'), ('/changelog', 'What’s new')]
 SOURCE = 'https://github.com/ggaryaman12/tether'
@@ -22,16 +28,22 @@ def page(path, title, desc, url, body, home=False, cls=''):
         nav += f'<a href="{href}"{here}>{name}</a>'
     cls = ' class="home"' if home else f' class="{cls}"' if cls else ''
     canon = 'https://hostpocket.vercel.app' + url
-    header = f'<header><a class="name" href="/">Hostpocket</a><nav aria-label="Site">{nav}</nav></header>'
-    main = f'<main id="main">\n{body}\n    </main>' if home else f'{header}\n    <main id="main">\n{body}\n    </main>'
-    main = main.replace('%HEADER%', header)
+    header = f'''<header class="site-header"><div class="header-inner">
+      <a class="name" href="/" aria-label="Hostpocket home">Hostpocket</a>
+      <nav class="desktop-nav" aria-label="Site">{nav}</nav>
+      <a class="header-get" href="/#download">Get Hostpocket</a>
+      <details class="mobile-menu"><summary aria-label="Site menu">Menu</summary>
+        <nav aria-label="Mobile site">{nav}<a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav>
+      </details>
+    </div></header>'''
+    main = f'{header}\n    <main id="main" tabindex="-1">\n{body}\n    </main>'
     open(path, 'w').write(f'''<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070709" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
     <title>{title}</title>
     <meta name="description" content="{desc}" />
     <link rel="canonical" href="{canon}" />
@@ -40,15 +52,15 @@ def page(path, title, desc, url, body, home=False, cls=''):
     <meta property="og:url" content="{canon}" />
     <meta property="og:image" content="https://hostpocket.vercel.app/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
     <script type="module" src="/src/pages/page.ts"></script>
   </head>
   <body{cls}>
     <a class="skip" href="#main">Skip to content</a>
     {main}
-    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a>{nav}<a href="{SOURCE}">Source code</a><a href="{SOURCE}/issues">Report a mistake</a></footer>
+    <footer class="site-footer"><div class="footer-top">
+      <a class="footer-name" href="/">Hostpocket</a>
+      <p>Your computer, within reach.<br><span>Free and open source. AGPL-3.0.</span></p>
+    </div><nav aria-label="Footer"><a href="/">Home</a>{nav}<a href="{SOURCE}">Source code</a><a href="{SOURCE}/issues">Report a mistake</a><a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav></footer>
   </body>
 </html>
 ''')
@@ -68,112 +80,108 @@ APP = 'https://hostpocket-app.vercel.app/?src=landing'
 
 
 def command(label, cmd, track):
-    return f'''<div class="cmd"><span>{label}</span><code tabindex="0">{cmd}</code><button type="button" data-copy data-track="copy_install:{track}">Copy</button></div>'''
+    return f'''<div class="cmd"><span>{label}</span><code tabindex="0" aria-label="{label} install command">{cmd}</code><button type="button" data-copy aria-label="Copy {label} install command" data-track="copy_install:{track}">Copy</button></div>'''
 
 
 def manual(name, steps):
     items = ''.join(f'<li>{x}</li>' for x in steps)
-    return f'<details><summary>{name}</summary><ol>{items}</ol></details>'
+    return f'<details class="faq-item"><summary>{name}</summary><div class="answer"><ol>{items}</ol></div></details>'
 
 
-page('index.html', 'Hostpocket: your computer, on your phone',
-     'Touch your computer’s screen, open apps, run a terminal and answer your coding agents from your phone. Free, open source, encrypted, no account. For Mac and Windows.',
+page('index.html', 'Hostpocket: your computer, in your pocket',
+     'Control your Mac or PC from your phone or any browser. Use your screen, apps, terminals and AI agents. Free, open source, no account.',
      '/', f'''
-<div class="story" id="top">
-  <div class="track"><div class="scene" aria-hidden="true"></div></div>
-  <div class="act hero">
-    %HEADER%
-    <div class="hero-in">
-      <div>
-        <h1>Your computer, on your phone.</h1>
-        <p class="lead">Touch its screen, open its apps, run a terminal, and answer your coding agents from wherever you are. Free, open source, no account.</p>
-        <p class="acts"><a class="go" id="primary" href="#download">Set it up</a><a class="plain" href="#watch">Watch the film</a></p>
+<section class="hero" id="top" aria-labelledby="hero-title">
+  <div class="hero-copy wrap">
+    <p class="eyebrow">Hostpocket / Remote desktop</p>
+    <h1 id="hero-title">Your computer.<br><span>In your pocket.</span></h1>
+    <div class="hero-meta grid">
+      <p class="lead">Control your Mac or PC from your phone or any browser. Your apps, terminals, and AI agents come with you.</p>
+      <div class="hero-actions">
+        <div class="acts"><a class="go" id="primary" href="#download">Get Hostpocket</a><a class="button secondary" href="{APP}">Open web app <span aria-hidden="true">↗</span></a></div>
+        <p class="src">Free. Open source. No account.</p>
       </div>
-      <figure class="phone">
-        <video id="demo" src="/media/app-answer.mp4" poster="/media/app-answer.webp" width="590" height="1230" muted loop playsinline preload="none" aria-label="The Hostpocket app: a coding agent asks for permission, a tap on Answer opens it, a tap on Approve and it carries on."></video>
-      </figure>
     </div>
   </div>
-  <div class="act" id="touch">
-    <div class="act-in">
-      <h2>Touch here. It happens there.</h2>
-      <p>Hold the phone sideways and it is your computer’s screen. Drag, tap, pinch and scroll land on the real thing.</p>
-      <p class="try">Try it: drag the yellow note on the phone.</p>
-    </div>
-  </div>
-  <div class="act" id="away">
-    <div class="act-in">
-      <h2>Close the laptop. Keep going.</h2>
-      <p>Keep awake holds the Mac at work with the lid shut. When a coding agent has a question, your phone asks you. Tap Approve and it carries on.</p>
-      <p><a class="plain" href="/agents">Or let your AI agent do the work</a></p>
-    </div>
-  </div>
-  <button type="button" id="pause" aria-pressed="false">Pause</button>
-</div>
-
-<section id="watch">
-  <h2>A morning with it</h2>
-  <video class="film" src="/media/hostpocket-story.mp4" poster="/media/film-poster.webp" width="1280" height="720" controls playsinline preload="none" aria-label="Film: starting work on a laptop, then finishing it from a phone on the way to the office. 87 seconds, with sound."></video>
-  <p class="src">87 seconds, with sound. Music: “Dreams Become Real” and “Inspired” by Kevin MacLeod (incompetech.com), CC BY 4.0.</p>
+  <figure class="hero-media" id="watch">
+    <video id="demo" src="/media/hostpocket-launch.mp4" poster="/media/hostpocket-launch.jpg" width="1280" height="720" autoplay muted playsinline loop preload="none" aria-label="Hostpocket launch video showing your computer on your phone"></video>
+    <figcaption class="wrap media-caption"><span>Your desktop. Wherever you are.</span><button class="video-toggle" type="button" id="pause" aria-controls="demo" aria-label="Pause launch video" aria-pressed="false">Pause video</button></figcaption>
+  </figure>
 </section>
 
-<section id="agents" class="split">
-  <div>
-    <h2>Show your agent the bug</h2>
-    <p>Take a photo or pick a screenshot. It lands on the computer and its path is typed at the prompt, so Claude Code or Codex can look at it.</p>
-    <p>The terminal has the keys a phone keyboard leaves out: Esc, arrows, Tab, Ctrl. When an agent needs a yes, your phone tells you.</p>
-    <p>Your own scripts can do that too:</p>
-    <p><code class="line">hostpocket notify "build done"</code></p>
+<section class="wrap control-section" id="touch" aria-labelledby="control-title">
+  <div class="section-heading grid">
+    <p class="eyebrow">01 / Take control</p>
+    <h2 id="control-title">Type, click,<br>and scroll.</h2>
+    <p class="section-note">Reach for your phone. Tap, drag, pinch, and scroll on your computer’s screen. Turn it sideways for more room.</p>
   </div>
-  <figure class="phone small"><img src="/media/app-terminal.webp" width="590" height="1230" loading="lazy" alt="The terminal on a phone: an agent has read a photo, found the bug and asks whether to apply a one-line fix. Keys for Esc, arrows and Ctrl sit below." /></figure>
+  <figure class="control-media">
+    <img src="/media/app-dock.webp" width="1500" height="702" loading="lazy" decoding="async" alt="Hostpocket on a phone in landscape, with the Mac’s open apps in a dock" />
+    <figcaption>Open an app. Switch a window. Pick up where you left off.</figcaption>
+  </figure>
 </section>
 
-<section id="apps" class="wide">
-  <figure><img src="/media/app-dock.webp" width="1500" height="702" loading="lazy" alt="The dock on a phone held sideways, with large icons for the apps on the Mac." /></figure>
-  <div class="cols">
-    <h2>Every app, one tap</h2>
-    <p>Stand the phone beside the keyboard and it’s a dock: tap an app and it comes to the front on the computer. Away from the desk, the live screen takes your touch directly. Tap, drag, pinch, scroll.</p>
+<section class="feature-section wrap" id="features" aria-labelledby="feature-title">
+  <div class="section-heading grid">
+    <p class="eyebrow">02 / More than a screen</p>
+    <h2 id="feature-title">Everything<br>you left open.</h2>
+    <div class="section-note"><p>Use your apps. Check your terminal. Give your agent an answer.</p><a class="text-link" href="/features">Explore all features <span aria-hidden="true">↗</span></a></div>
   </div>
+  <div class="strip-controls"><p class="src" id="strip-help">Swipe or use the arrows to explore.</p><div><button type="button" data-slide="-1" aria-label="Previous features" aria-controls="feature-strip">←</button><button type="button" data-slide="1" aria-label="Next features" aria-controls="feature-strip">→</button></div></div>
+  <div class="feature-strip" id="feature-strip" tabindex="0" role="region" aria-label="Hostpocket feature screenshots" aria-describedby="strip-help">
+    <article class="feature-card" id="care"><div class="card-copy"><p class="eyebrow">Controls</p><h3>Control your Mac.</h3><p>Lock your Mac. Change the volume. Keep it awake while you work.</p></div><div class="card-media"><img src="/media/app-control.webp" width="590" height="1189" loading="lazy" decoding="async" alt="Mac controls for Wi-Fi, lock, screenshot, keep awake, volume and brightness" /></div></article>
+    <article class="feature-card" id="apps"><div class="card-copy"><p class="eyebrow">Apps</p><h3>Open any app.</h3><p>Bring an app or an open window to the front on your computer.</p></div><div class="card-media landscape"><img src="/media/app-dock.webp" width="1500" height="702" loading="lazy" decoding="async" alt="The Mac app dock with large icons on a phone held sideways" /></div></article>
+    <article class="feature-card"><div class="card-copy"><p class="eyebrow">Terminal</p><h3>Use your terminal.</h3><p>Use Esc, Tab, arrows, and Ctrl. Send a photo or file straight to your prompt.</p></div><div class="card-media"><img src="/media/app-terminal.webp" width="590" height="1230" loading="lazy" decoding="async" alt="A coding terminal on a phone with Esc, arrow and Ctrl keys" /></div></article>
+    <article class="feature-card"><div class="card-copy"><p class="eyebrow">Relief</p><h3>Free up memory.</h3><p>Free memory, clean caches, and see what is using your resources.</p></div><div class="card-media"><img src="/media/app-relief.webp" width="590" height="1189" loading="lazy" decoding="async" alt="Memory usage and controls to free memory and clean caches on a Mac" /></div></article>
+    <article class="feature-card" id="agents"><div class="card-copy"><p class="eyebrow">AI agents</p><h3>Answer your agents.</h3><p>See which agent needs you. Tap Answer, check its request, and respond.</p></div><div class="card-media"><img src="/media/app-answer.webp" width="590" height="1230" loading="lazy" decoding="async" alt="An AI agent waiting for permission, with Answer and Approve controls" /></div></article>
+  </div>
+  <div class="feature-foot"><p>Your scripts can reach you too: <code>hostpocket notify &quot;build done&quot;</code></p><a class="text-link" href="/agents">Meet your agent board <span aria-hidden="true">↗</span></a></div>
 </section>
 
-<section id="care" class="split flip">
-  <div class="pair">
-    <figure class="phone small"><img src="/media/app-relief.webp" width="590" height="1189" loading="lazy" alt="Relief on a phone: 44 percent of memory available, buttons to free memory and clean caches, and the biggest memory users." /></figure>
-    <figure class="phone small"><img src="/media/app-control.webp" width="590" height="1189" loading="lazy" alt="Controls on a phone: Wi-Fi, lock, screenshot, keep awake, volume, playback and brightness." /></figure>
-  </div>
-  <div>
-    <h2>Look after it from afar</h2>
-    <p>Free up memory when the Mac slows down. Lock it, change the volume, or keep it awake with the lid closed so work carries on.</p>
-    <p>Choose what you want to hear about: CPU, memory, battery or heat.</p>
-    <p><a href="/features">All features, with something to try for each</a></p>
-  </div>
+<section class="wrap setup-section" id="download" aria-labelledby="setup-title">
+  <div class="section-heading grid"><p class="eyebrow">03 / Get connected</p><h2 id="setup-title">Three steps.<br>Then you’re in.</h2><p class="section-note">Start on your computer. Finish on the device in your hand.</p></div>
+  <ol class="setup-grid">
+    <li><span class="step-number" aria-hidden="true">01</span><h3>Install on your computer</h3><p>Get Hostpocket and choose a password. On a Mac, allow Screen Recording and Accessibility.</p><div class="download-links"><a class="button" href="{DL}/macos.dmg?src=landing">Download for Mac</a><a class="button secondary" href="{DL}/windows-setup.exe?src=landing">Windows (beta)</a></div></li>
+    <li><span class="step-number" aria-hidden="true">02</span><h3>Open on your phone</h3><p>Use your browser on iPhone, iPad, or Android. Add it to your Home Screen for quick access.</p><div class="download-links"><a class="button" href="{APP}">Open web app</a><a class="text-link" href="{DL}/android.apk?src=landing">Download Android app</a></div></li>
+    <li><span class="step-number" aria-hidden="true">03</span><h3>Scan or type the ID</h3><p>Scan the code on your computer, or enter its ID in the web app. Enter your password and approve the new device on your computer.</p><a class="text-link" href="/how-it-works">How pairing works <span aria-hidden="true">↗</span></a></li>
+  </ol>
+  <details class="install-options faq-item"><summary>Prefer to install from a terminal?</summary><div class="answer">
+    {command('Mac', 'curl -fsSL https://hostpocket.vercel.app/install.sh | bash', 'mac_linux')}
+    {command('Windows', 'irm https://hostpocket.vercel.app/install.ps1 | iex', 'windows')}
+  </div></details>
+  <p class="src after">Windows is in beta. Linux can control other computers but cannot share its screen yet. <a class="text-link" href="/compare#limits">See current limits</a></p>
+  <p class="copy-status sr-only" role="status" aria-live="polite"></p>
 </section>
 
-<section id="privacy">
-  <h2>Nobody in the middle</h2>
+<section class="wrap connection-section" id="privacy" aria-labelledby="connection-title">
+  <div class="section-heading grid"><p class="eyebrow">04 / Beyond your Wi-Fi</p><h2 id="connection-title">A blocked direct link.<br>A way through.</h2><p class="section-note">Your devices connect directly when they can. When a network blocks that link, an encrypted relay carries the connection.</p></div>
+  <div class="connection-path" role="img" aria-label="Your phone connects directly to your computer, or uses an encrypted relay if the direct connection is blocked"><span>Your phone</span><div><span class="path-label">Direct when possible</span><span class="path-line" aria-hidden="true"></span><span class="path-label">Encrypted relay when needed</span></div><span>Your computer</span></div>
   {named([
-    ('Straight between your devices', '<p>Screen, keys and terminal go directly from the computer to the phone, encrypted end to end. A small server introduces the two. If a network blocks direct connections, it carries the encrypted traffic too, without being able to read it. <a href="/how-it-works">How it works</a></p>'),
-    ('You approve every device', '<p>A new phone needs your password and a yes on the computer. The password is checked between the two devices and is never sent to a server.</p>'),
-    ('You can check', f'<p>All of it is <a href="https://github.com/ggaryaman12/tether">open source</a>, and you can run the server yourself. We count anonymous use, such as which features get opened. You can turn that off.</p>'),
+    ('Your connection stays private', '<p>Your screen, input, and terminal are encrypted end to end on either path. The relay carries the traffic without being able to read it.</p>'),
+    ('You decide who gets in', '<p>A new device needs your password and your approval on the computer. Your password is checked between your devices, never sent to a server.</p>'),
+    ('Know the tradeoff', '<p>The relay is slower. The screen updates about once a second on this path. Direct connections use live video. <a class="text-link" href="/how-it-works">See how it works</a></p>'),
+    ('You can check the source', f'<p>Hostpocket is <a href="{SOURCE}">open source</a>. You can run your own server. Anonymous usage counts can be turned off in the app.</p>'),
   ])}
 </section>
 
-<section id="download">
-  <h2>Two minutes to set up</h2>
-  <ol class="steps">
-    <li><h3>On the computer, paste this into a terminal</h3>
-      {command('Mac', 'curl -fsSL https://hostpocket.vercel.app/install.sh | bash', 'mac_linux')}
-      {command('Windows', 'irm https://hostpocket.vercel.app/install.ps1 | iex', 'windows')}
-      <p class="src">Or download it: <a href="{DL}/macos.dmg?src=landing">Mac</a>, <a href="{DL}/windows-setup.exe?src=landing">Windows (beta)</a>. <a href="{DL}/android.apk?src=landing">Android app</a>, if you don’t want the web app.</p></li>
-    <li><h3>Choose a password</h3><p>On a Mac, also allow Screen Recording and Accessibility when it asks. That is what lets your phone see the screen and move the pointer.</p></li>
-    <li><h3>Point your phone’s camera at the code on the computer</h3><p>It opens the app in your browser. Add it to the Home Screen and it behaves like any other app.</p></li>
-  </ol>
-  <div class="more">
-  {manual('Downloaded the Mac app and macOS won’t open it?', ['Move tether.app to Applications.', 'Open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway. macOS asks because the app isn’t notarised by Apple yet. It only asks once.'])}
-  {manual('Windows says it protected your PC?', ['Choose More info, then Run anyway. The app isn’t signed with a paid Windows certificate yet.', 'If the firewall asks, choose Allow. Hostpocket talks to your phone directly.'])}
-  {manual('Installing the Android app', ['Open the downloaded file and allow installs from your browser when Android asks.', 'Scan the code on the computer from inside the app.'])}
+<section class="wrap faq-section" id="faq" aria-labelledby="faq-title">
+  <div class="section-heading grid"><p class="eyebrow">05 / A few answers</p><h2 id="faq-title">Before you go.</h2><p class="section-note">The practical details, without the small print.</p></div>
+  <div class="faq-list">
+    <details class="faq-item"><summary>Do I need an account or a subscription?</summary><div class="answer"><p>No. Hostpocket is free and open source, including for work. You pair your devices with a password and approve them on your computer.</p></div></details>
+    <details class="faq-item"><summary>Can I use it on my iPhone?</summary><div class="answer"><p>Yes. <a class="text-link" href="{APP}">Open the web app</a> in your browser, then add it to your Home Screen. You can also connect from iPad, Android, or another computer’s browser.</p></div></details>
+    <details class="faq-item" id="away"><summary>Does my computer need to stay awake?</summary><div class="answer"><p>Yes. Leave it running Hostpocket. On a Mac, Keep awake lets your work continue with the lid closed. You can also choose alerts for CPU, memory, battery, and heat.</p></div></details>
+    <details class="faq-item"><summary>Can I send a screenshot to my coding agent?</summary><div class="answer"><p>Yes. Pick a photo or file on your phone. It lands on the computer and its path is typed at the prompt so Claude Code or Codex can read it. <a class="text-link" href="/agents">Set up an agent</a></p></div></details>
+    {manual('macOS won’t open the downloaded app. What next?', ['Move tether.app to Applications.', 'Open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway. The app is not notarised by Apple yet. You only need to do this once.'])}
+    {manual('Windows says it protected my PC. What next?', ['Choose More info, then Run anyway. The app is not signed with a paid Windows certificate yet.', 'If the firewall asks, choose Allow so Hostpocket can connect to your phone.'])}
+    {manual('How do I install the Android app?', ['Open the downloaded APK and allow installs from your browser when Android asks.', 'Scan the code on your computer from inside the app.'])}
+    <details class="faq-item"><summary>What does not work yet?</summary><div class="answer"><p>Linux cannot share its screen. Windows has fewer extras than Mac. Computer audio is not sent to your phone. <a class="text-link" href="/compare#limits">Read the full limits</a></p></div></details>
+    <details class="faq-item"><summary>What usage data do you collect?</summary><div class="answer"><p>Anonymous usage, such as which features you open and whether connecting worked. Never your screen, files, or terminal content. Turn it off under Usage in the app. <a class="text-link" href="{SOURCE}/blob/main/docs/ANALYTICS-PLAN.md">See what is counted</a></p></div></details>
+    <details class="faq-item"><summary>Can I watch a longer walkthrough?</summary><div class="answer">
+      <video class="film" src="/media/hostpocket-story.mp4" poster="/media/film-poster.webp" width="1280" height="720" controls playsinline preload="none" aria-label="Hostpocket walkthrough: starting work on a computer and continuing from a phone"></video>
+      <p class="src">87 seconds, with sound. Music: “Dreams Become Real” and “Inspired” by Kevin MacLeod (incompetech.com), CC BY 4.0.</p>
+    </div></details>
   </div>
-  <p>Linux computers and sound are <a href="/compare#limits">not covered yet</a>.</p>
+  <div class="closing"><p>Leave your desk.<br>Keep your computer close.</p><div class="acts"><a class="go" href="#download">Get Hostpocket</a><a class="button secondary" href="{APP}">Open web app <span aria-hidden="true">↗</span></a></div></div>
 </section>
 ''', home=True)
 
@@ -200,11 +208,11 @@ count = sum(len(g['items']) for g in FEATURES)
 page('features.html', 'Everything Hostpocket does',
      f'All {count} features of Hostpocket with something to try for each: touch screen, terminal, coding agents, alerts, apps, servers and privacy. Shows what works on Mac, Windows and Linux.',
      '/features', f'''
-<h1>Everything it does</h1>
-<p class="lead">{count} things, each with something to try. The same list is in the app, under Features.</p>
+<h1>Your computer.<br>All of it.</h1>
+<p class="lead">{count} features, each with something to try. Filter by your computer to see what works.</p>
 <fieldset class="pick"><legend>Show what works on my computer</legend>
 <label><input type="radio" name="os" value="" checked> Any</label><label><input type="radio" name="os" value="mac"> Mac</label><label><input type="radio" name="os" value="windows"> Windows</label><label><input type="radio" name="os" value="linux"> Linux</label>
-<output id="shown">{count} features</output></fieldset>
+<output id="shown" aria-live="polite">{count} features</output></fieldset>
 <div class="book">
 <nav class="toc" aria-label="Features"><ul>{toc}</ul></nav>
 <div>
@@ -217,11 +225,11 @@ page('features.html', 'Everything Hostpocket does',
 page('agents.html', 'Let Muse, Claude or Codex use your computer',
      'Give an AI agent safe access to your own computer: it runs commands, builds your apps and uses the screen, and asks you on your phone before it changes anything. Free and open source.',
      '/agents', f'''
-<h1>Let your agent use your computer</h1>
-<p class="lead">You are out. Your code, your tools and your logins are at home. Invite the agent you already talk to, and it does the work there while your phone asks for your yes.</p>
+<h1>Your agent.<br>Your computer.</h1>
+<p class="lead">Invite the agent you already use to work with your code, tools, and apps. Review its requests from your phone.</p>
 <p class="quote">“Check my iOS app on branch new-cart. If it builds, make an Android build too and tell me when it’s done.”</p>
 <section id="set-up">
-<h2>Set it up in a minute</h2>
+<h2>Invite. Choose. Connect.</h2>
 <ol class="steps">
 <li><h3>Invite it</h3><p>On your phone or in the computer app, open AI agents and choose Invite an agent.</p></li>
 <li><h3>Choose what it may do</h3><p><b>Look only</b> reads and checks. <b>Ask me first</b> waits for your yes before anything changes. <b>Work freely</b> still asks before it deletes, pushes, or touches passwords and keys.</p></li>
@@ -280,8 +288,6 @@ page('how-it-works.html', 'How Hostpocket connects your phone and your computer'
 <h1>How it works</h1>
 <p class="lead">Your phone and your computer, talking directly. Here is how they find each other, and who can see what.</p>
 <div class="tale">
-<div class="scene" aria-hidden="true"></div>
-<button type="button" id="pause" aria-pressed="false">Pause</button>
 <ol>{steps}</ol>
 </div>
 <section id="knows">
@@ -301,8 +307,9 @@ for g in FEATURES:
         what = f['what'] + (f' {f["note"]}' if f.get('note') else '')
         md.append(f'| **{f["name"]}** | {what} | {t} | {", ".join(OS[o] for o in f["on"])} |')
     md += ['', g['note'], ''] if g.get('note') else ['']
-open(os.path.join(ROOT, 'docs', 'FEATURES.md'), 'w').write('\n'.join(md))
-json.dump({'groups': FEATURES}, open(os.path.join(ROOT, 'app', 'assets', 'features.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
+if not args.site_only:
+    open(os.path.join(ROOT, 'docs', 'FEATURES.md'), 'w').write('\n'.join(md))
+    json.dump({'groups': FEATURES}, open(os.path.join(ROOT, 'app', 'assets', 'features.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
 
 PICK = named([
     ('You work from a phone', '<p>Tap, drag, pinch and scroll land on the computer as real input. Your apps and open windows sit in a dock, and the terminal has the keys a phone keyboard lacks.</p>'),
@@ -325,8 +332,8 @@ LIMITS = named([
 page('compare.html', 'Which remote desktop should you use? Hostpocket compared',
      'An honest comparison of Hostpocket with RustDesk, Chrome Remote Desktop, AnyDesk, TeamViewer, Herdr and Rex, including what Hostpocket can’t do yet.',
      '/compare', f'''
-<h1>Which remote desktop should you use?</h1>
-<p class="lead">Maybe not ours. Hostpocket is made for one person reaching their own computers from a phone, often with coding agents running on them. If that isn’t you, something below fits better.</p>
+<h1>Find your fit.</h1>
+<p class="lead">Hostpocket is for reaching your own computers from a phone, with your apps and agents in place. Here is how the alternatives compare.</p>
 <section id="pick">
 <h2>Pick Hostpocket if</h2>
 {PICK}

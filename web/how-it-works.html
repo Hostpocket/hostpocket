@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070709" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
     <title>How Hostpocket connects your phone and your computer</title>
     <meta name="description" content="How your phone finds your computer, why our server can’t read anything, how the password is checked without being sent, and what the server can and can’t see." />
     <link rel="canonical" href="https://hostpocket.vercel.app/how-it-works" />
@@ -13,21 +13,23 @@
     <meta property="og:url" content="https://hostpocket.vercel.app/how-it-works" />
     <meta property="og:image" content="https://hostpocket.vercel.app/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
     <script type="module" src="/src/pages/page.ts"></script>
   </head>
   <body class="how">
     <a class="skip" href="#main">Skip to content</a>
-    <header><a class="name" href="/">Hostpocket</a><nav aria-label="Site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works" aria-current="page">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a></nav></header>
-    <main id="main">
+    <header class="site-header"><div class="header-inner">
+      <a class="name" href="/" aria-label="Hostpocket home">Hostpocket</a>
+      <nav class="desktop-nav" aria-label="Site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works" aria-current="page">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a></nav>
+      <a class="header-get" href="/#download">Get Hostpocket</a>
+      <details class="mobile-menu"><summary aria-label="Site menu">Menu</summary>
+        <nav aria-label="Mobile site"><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works" aria-current="page">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav>
+      </details>
+    </div></header>
+    <main id="main" tabindex="-1">
 
 <h1>How it works</h1>
 <p class="lead">Your phone and your computer, talking directly. Here is how they find each other, and who can see what.</p>
 <div class="tale">
-<div class="scene" aria-hidden="true"></div>
-<button type="button" id="pause" aria-pressed="false">Pause</button>
 <ol><li class="chapter"><div><h2>Two devices that can’t find each other</h2><p>Your phone and your computer both sit behind a router. Routers let you call out, but nobody can call in. So neither can reach the other by itself.</p><p class="src">This is called NAT. It is why remote desktop apps usually send everything through their own servers.</p></div></li><li class="chapter"><div><h2>A small server introduces them</h2><p>Both call our little server and name the same computer ID. It hands each one a note with the other’s address, and that is its whole job.</p><p class="src">The notes are WebRTC session descriptions and network candidates, sent over a secure WebSocket. The server is open source, and you can run your own.</p></div></li><li class="chapter"><div><h2>They check each other</h2><p>Both work out an answer from your password and this exact connection, then compare. The password itself is never sent. A new phone also needs a yes on the computer.</p><p class="src">Argon2id makes guessing slow. The answer covers both ends’ encryption certificates, so a server in the middle would be caught. Five wrong tries lock pairing for ten minutes.</p></div></li><li class="chapter"><div><h2>Then they talk directly</h2><p>The phone and the computer connect straight to each other. If a network won’t allow that, our server passes the locked messages along. It has no key to them.</p><p class="src">WebRTC with DTLS and SRTP, or, through the server, X25519 and AES-256-GCM. Either way the keys exist only on your two devices.</p></div></li><li class="chapter"><div><h2>After that it is a video call with your computer</h2><p>The screen comes to you as video. Your taps go back on a faster lane of their own, so they don’t wait for the picture.</p><p class="src">Hardware H.264 video. Pointer moves may be dropped, because a late one is worse than a lost one. Keys, terminal and files always arrive, in order.</p></div></li></ol>
 </div>
 <section id="knows">
@@ -43,6 +45,9 @@
 </section>
 
     </main>
-    <footer><span>Free and open source, AGPL-3.0</span><a href="/">Home</a><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works" aria-current="page">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a></footer>
+    <footer class="site-footer"><div class="footer-top">
+      <a class="footer-name" href="/">Hostpocket</a>
+      <p>Your computer, within reach.<br><span>Free and open source. AGPL-3.0.</span></p>
+    </div><nav aria-label="Footer"><a href="/">Home</a><a href="/features">Features</a><a href="/agents">AI agents</a><a href="/how-it-works" aria-current="page">How it works</a><a href="/compare">Compare</a><a href="/changelog">What’s new</a><a href="https://github.com/ggaryaman12/tether">Source code</a><a href="https://github.com/ggaryaman12/tether/issues">Report a mistake</a><a href="https://hostpocket-app.vercel.app/?src=landing">Open web app</a></nav></footer>
   </body>
 </html>

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -70,6 +69,7 @@ class _MacKeyboardState extends State<MacKeyboard> {
   bool _caps = false;
   bool _function = false;
   bool _arrows = true;
+  bool _symbols = false;
 
   bool get _shift => _modifiers['shift'] != _Latch.off;
 
@@ -205,8 +205,81 @@ class _MacKeyboardState extends State<MacKeyboard> {
         final width = box.hasBoundedWidth ? box.maxWidth : 390.0;
         final height = MacKeyboard._keyHeight(width);
         // Full desktop rows cannot fit 40 px targets in a portrait phone viewport.
-        final rowWidth = math.max(width - 16, _function ? 700.0 : 632.0);
-        final rows = [
+        // Phones get a compact Mac layout (about ten keys a row, like the
+        // iPhone keyboard); punctuation moves to the #+= layer. Wide screens
+        // get the full Mac rows. Never scrolls sideways.
+        final compact = width < 600;
+        final rowWidth = width - 16;
+        Widget caps(double weight) => Expanded(
+            flex: (weight * 10).round(),
+            child: _KeyboardKey(
+              label: 'Caps lock',
+              display: 'caps',
+              sound: widget.sound,
+              state: _caps ? 'On' : 'Off',
+              active: _caps,
+              begin: () => () => setState(() => _caps = !_caps),
+            ));
+        final arrows = Expanded(
+            flex: 30,
+            child: Column(children: [
+              _row([
+                const Expanded(child: SizedBox()),
+                _key('up',
+                    label: 'Up arrow', icon: Icons.arrow_upward, repeat: true),
+                const Expanded(child: SizedBox()),
+              ], height),
+              const SizedBox(height: 4),
+              _row([
+                _key('left',
+                    label: 'Left arrow', icon: Icons.arrow_back, repeat: true),
+                _key('down',
+                    label: 'Down arrow',
+                    icon: Icons.arrow_downward,
+                    repeat: true),
+                _key('right',
+                    label: 'Right arrow',
+                    icon: Icons.arrow_forward,
+                    repeat: true),
+              ], height),
+            ]));
+        final compactRows = [
+          _row([
+            if (_function)
+              for (var i = 1; i <= 10; i++) _key('f$i', label: 'F$i')
+            else if (_symbols)
+              for (final key in r"`-=[]\;'".split('')) _key(key, text: true)
+            else
+              for (final key in '1234567890'.split('')) _key(key, text: true),
+            _key('backspace',
+                label: 'Delete',
+                icon: Icons.backspace_outlined,
+                repeat: true,
+                weight: 1.5),
+          ], height),
+          _row([
+            _key('tab', label: 'Tab', weight: 1.5),
+            for (final key in 'qwertyuiop'.split('')) _key(key, text: true),
+          ], height),
+          _row([
+            caps(1.5),
+            for (final key in 'asdfghjkl'.split('')) _key(key, text: true),
+            _key('enter', label: 'Return', weight: 2),
+          ], height),
+          _row([
+            _modifier('shift', 'Left Shift', 'shift', weight: 1.5),
+            for (final key in 'zxcvbnm,./'.split('')) _key(key, text: true),
+          ], height),
+          _row([
+            _key('escape', label: 'Esc'),
+            _modifier('ctrl', 'Control', 'ctrl'),
+            _modifier('alt', 'Left Option', 'opt'),
+            _modifier('meta', 'Left Command', 'cmd'),
+            _key(' ', label: 'Space', text: true, weight: _arrows ? 2.5 : 5),
+            if (_arrows) arrows,
+          ], height * 2 + 4),
+        ];
+        final rows = compact ? compactRows : [
           _row([
             if (_function) ...[
               for (var i = 1; i <= 12; i++) _key('f$i', label: 'F$i'),
@@ -309,22 +382,20 @@ class _MacKeyboardState extends State<MacKeyboard> {
                         icon: Icons.open_with,
                         active: _arrows,
                         onTap: () => setState(() => _arrows = !_arrows)),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                            width - 16 < rowWidth ? 'Swipe for more keys' : '',
-                            style:
-                                const TextStyle(color: T.inkDim, fontSize: 11)),
-                      ),
-                    ),
+                    if (compact) ...[
+                      const SizedBox(width: 4),
+                      _tool('Symbol keys',
+                          text: '#+=',
+                          active: _symbols,
+                          onTap: () => setState(() => _symbols = !_symbols)),
+                    ],
+                    const Spacer(),
                     if (widget.onMic != null)
                       _tool('Microphone',
                           icon: Icons.mic_none, onTap: widget.onMic),
                   ]),
                   const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
+                  SizedBox(
                     child: SizedBox(
                         width: rowWidth,
                         child: Column(children: [
