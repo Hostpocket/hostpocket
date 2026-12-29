@@ -38,3 +38,6 @@ const bool canPickFiles = false;
 Future<PickedFile?> pickFile() async => null;
 
 String notificationPermission() => 'unsupported';
+
+/// A finger is the main pointer (phone, tablet).
+bool touchScreen() => Platform.isIOS || Platform.isAndroid;

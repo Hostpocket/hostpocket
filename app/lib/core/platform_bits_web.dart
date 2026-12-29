@@ -138,3 +138,9 @@ Future<PickedFile?> pickFile() {
   input.click();
   return done.future;
 }
+
+/// A finger is the main pointer (phone, tablet). False for desktop browsers
+/// and the cloud browsers AI agents drive, so they keep direct clicks.
+bool touchScreen() =>
+    web.window.matchMedia('(pointer: coarse)').matches &&
+    web.window.navigator.maxTouchPoints > 0;

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../../core/platform_bits.dart';
 import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/web_semantics.dart';
@@ -43,6 +44,9 @@ class ScreenViewer extends StatefulWidget {
   /// The previous phone layout: picture only, the phone's own keyboard and
   /// a mode pill instead of the trackpad panel and the Mac keyboard.
   static bool classicLayout = false;
+
+  /// Tests: pretend the device is (or is not) a touch screen.
+  static bool? touchOverride;
 
   @override
   State<ScreenViewer> createState() => _ScreenViewerState();
@@ -98,7 +102,15 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// Landscape phone: the whole picture works as a trackpad (off = touch).
   bool _screenPad = true;
 
-  bool get _phoneUi => !_desktop && !TextMode.on && !ScreenViewer.classicLayout;
+  /// Trackpad panel, Mac keyboard and side rail: only where a finger is the
+  /// pointer. Desktop browsers and AI agents (text mode or a cloud browser)
+  /// keep the picture with direct clicks, so nothing they rely on moves.
+  bool get _phoneUi =>
+      !_desktop &&
+      !TextMode.on &&
+      !ScreenViewer.classicLayout &&
+      (ScreenViewer.touchOverride ?? _touch);
+  static final bool _touch = touchScreen();
 
   bool _isPortrait(BuildContext c) {
     final sz = MediaQuery.sizeOf(c);
@@ -173,6 +185,12 @@ class _ScreenViewerState extends State<ScreenViewer> {
   void _macText(String text) => engine.sendInput(InputMsg.text(text));
 
   void _macKey(String key, List<String> mods) {
+    // A Windows or Linux computer: the Mac keyboard's cmd means Ctrl there,
+    // so cmd+C copies wherever the shortcut lands.
+    final os = engine.hostInfo?['os'];
+    if (os == 'windows' || os == 'linux') {
+      mods = {for (final m in mods) m == 'meta' ? 'ctrl' : m}.toList();
+    }
     engine.sendInput(InputMsg.key(key, modifiers: mods, down: true));
     engine.sendInput(InputMsg.key(key, modifiers: mods, down: false));
   }
