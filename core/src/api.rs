@@ -176,8 +176,31 @@ mod imp {
 
     pub fn key(name: &str, modifiers: &[String], down: bool) -> Result<(), String> {
         with_enigo(|e| {
+            let mut mods: Vec<Key> = modifiers.iter().filter_map(|m| mod_of(m)).collect();
+            // macOS: a character key must not go through enigo's layout lookup.
+            // It calls TSMGetInputSourceProperty, which macOS only allows on the
+            // main thread; from this worker thread the app was killed (SIGTRAP)
+            // when typing fast. Send the fixed key code instead.
+            #[cfg(target_os = "macos")]
+            let key = match mac_keycode(name) {
+                Some((code, shifted)) => {
+                    if shifted && !mods.contains(&Key::Shift) {
+                        mods.push(Key::Shift);
+                    }
+                    Key::Other(code)
+                }
+                None if name.chars().count() == 1 => {
+                    // Not on a US key: type it as text (no modifiers make
+                    // sense for it), once, on the press.
+                    if down {
+                        e.text(name).map_err(|e| e.to_string())?;
+                    }
+                    return Ok(());
+                }
+                None => key_of(name)?,
+            };
+            #[cfg(not(target_os = "macos"))]
             let key = key_of(name)?;
-            let mods: Vec<Key> = modifiers.iter().filter_map(|m| mod_of(m)).collect();
             let dir = if down { Direction::Press } else { Direction::Release };
             if down {
                 for m in &mods {
@@ -192,6 +215,26 @@ mod imp {
             }
             Ok(())
         })
+    }
+
+    /// US ANSI virtual key code for a single printable character, and
+    /// whether Shift is needed for it.
+    #[cfg(target_os = "macos")]
+    fn mac_keycode(name: &str) -> Option<(u32, bool)> {
+        let mut it = name.chars();
+        let c = it.next()?;
+        if it.next().is_some() {
+            return None;
+        }
+        const BASE: &str = "asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm.  `";
+        const SHIFT: &str = "ASDFHGZXCV BQWERYT!@#$^%+(&_*)}OU{IP LJ\"K:|<?NM>  ~";
+        if let Some(i) = BASE.chars().position(|b| b == c && b != ' ') {
+            return Some((i as u32, false));
+        }
+        if let Some(i) = SHIFT.chars().position(|b| b == c && b != ' ') {
+            return Some((i as u32, true));
+        }
+        None
     }
 
     fn mod_of(m: &str) -> Option<Key> {

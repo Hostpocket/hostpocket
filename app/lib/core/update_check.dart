@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// The running app's version. Bump together with pubspec.yaml `version:` —
 /// release tags are `v<this>`.
-const kTetherVersion = '0.26.4';
+const kTetherVersion = '0.26.5';
 
 /// Where updates live.
 const kReleasesPage = 'https://github.com/ggaryaman12/tether-releases/releases/latest';
