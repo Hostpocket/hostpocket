@@ -12,6 +12,8 @@ import '../remote_engine.dart';
 import 'app_switcher_sheet.dart';
 import 'viewer_actions_sheet.dart';
 import 'fit_size.dart';
+import 'mac_keyboard.dart';
+import 'trackpad_surface.dart';
 import '../../core/orientation_lock.dart';
 
 /// Full remote-desktop view: the host's hardware-encoded video track with a
@@ -36,6 +38,10 @@ class ScreenViewer extends StatefulWidget {
   const ScreenViewer({super.key, required this.engine});
 
   final RemoteEngine engine;
+
+  /// The previous phone layout: picture only, the phone's own keyboard and
+  /// a mode pill instead of the trackpad panel and the Mac keyboard.
+  static bool classicLayout = false;
 
   @override
   State<ScreenViewer> createState() => _ScreenViewerState();
@@ -80,6 +86,160 @@ class _ScreenViewerState extends State<ScreenViewer> {
   /// Authoritative because every move we send is absolute.
   Offset _cursor = const Offset(0.5, 0.5);
   static const _cursorGain = 1.4;
+
+  // --- Mac panel (phone): trackpad or Mac keyboard under the picture --------
+  /// Portrait phone: the bottom part of the screen is a real trackpad, or
+  /// the in-app Mac keyboard. Landscape: the keyboard floats over the picture.
+  bool _macKeys = false;
+  bool _padOn = true;
+
+  bool get _phoneUi =>
+      !_desktop && !TextMode.on && !ScreenViewer.classicLayout;
+
+  bool _isPortrait(BuildContext c) {
+    final sz = MediaQuery.sizeOf(c);
+    return _virtualTurns == 0 && sz.height > sz.width;
+  }
+
+  /// Height reserved under the picture (portrait only).
+  double _panelHeight(BuildContext c) {
+    if (!_phoneUi || !_isPortrait(c)) return 0;
+    if (!_padOn && !_macKeys) return 0;
+    final w = MediaQuery.sizeOf(c).width;
+    return MacKeyboard.heightFor(w) + MediaQuery.paddingOf(c).bottom;
+  }
+
+  void _padMove(Offset delta) {
+    final r = _fittedVideoRect();
+    if (r.width == 0 || r.height == 0) return;
+    setState(() {
+      _cursor = Offset(
+        (_cursor.dx + delta.dx / (r.width * _scale)).clamp(0.0, 1.0),
+        (_cursor.dy + delta.dy / (r.height * _scale)).clamp(0.0, 1.0),
+      );
+    });
+    engine.sendInput(InputMsg.pointerMove(_cursor.dx, _cursor.dy));
+  }
+
+  void _padClick(int button) {
+    engine.sendInput(
+        InputMsg.tap(_cursor.dx, _cursor.dy, button: button == 1 ? 2 : 0));
+  }
+
+  void _padScroll(Offset delta) {
+    final r = _fittedVideoRect();
+    final vw = engine.pictureSize.width;
+    final vh = engine.pictureSize.height;
+    if (r.width == 0 || r.height == 0 || vw == 0 || vh == 0) return;
+    // Natural scrolling: content follows the fingers, in real screen pixels.
+    final k = (vw / r.width + vh / r.height) / 2;
+    engine.sendInput(InputMsg.scroll(-delta.dx * k, -delta.dy * k));
+  }
+
+  void _padDrag(bool down) {
+    engine.sendInput(
+        InputMsg.pointerButton(_cursor.dx, _cursor.dy, 0, down: down));
+  }
+
+  void _padSwipe(AxisDirection d) {
+    switch (d) {
+      case AxisDirection.left:
+        engine.switchDesktop(next: true);
+      case AxisDirection.right:
+        engine.switchDesktop(next: false);
+      case AxisDirection.up:
+        engine.missionControl();
+      case AxisDirection.down:
+        engine.showAppWindows();
+    }
+  }
+
+  void _padPinch(double delta) {
+    if (_viewSize == Size.zero) return;
+    setState(() {
+      final c = Offset(_viewSize.width / 2, _viewSize.height / 2);
+      final newScale = (_scale * delta).clamp(_baseScale, 8.0);
+      final anchor = (c - _offset) / _scale;
+      _offset = c - anchor * newScale;
+      _scale = newScale;
+      _clampOffset();
+    });
+  }
+
+  void _macText(String text) => engine.sendInput(InputMsg.text(text));
+
+  void _macKey(String key, List<String> mods) {
+    engine.sendInput(InputMsg.key(key, modifiers: mods, down: true));
+    engine.sendInput(InputMsg.key(key, modifiers: mods, down: false));
+  }
+
+  void _toggleMacKeys() {
+    HapticFeedback.lightImpact();
+    setState(() => _macKeys = !_macKeys);
+  }
+
+  Widget _macKeyboard() => MacKeyboard(
+        onText: _macText,
+        onKey: _macKey,
+        onHide: _toggleMacKeys,
+      );
+
+  Widget _padCorner(IconData icon, String label, VoidCallback onTap) =>
+      Semantics(
+        button: true,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Icon(icon, size: 22, color: Colors.white54),
+          ),
+        ),
+      );
+
+  /// Portrait bottom panel: trackpad with corner keys, or the Mac keyboard.
+  Widget _macPanel(BuildContext c, double h) {
+    final bottom = MediaQuery.paddingOf(c).bottom;
+    return Container(
+      height: h,
+      color: const Color(0xFF0B0B0C),
+      padding: EdgeInsets.only(bottom: bottom),
+      child: _macKeys
+          ? _macKeyboard()
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: TrackpadSurface(
+                      onMove: _padMove,
+                      onClick: _padClick,
+                      onScroll: _padScroll,
+                      onDragStart: () => _padDrag(true),
+                      onDragEnd: () => _padDrag(false),
+                      onSwipe3: _padSwipe,
+                      onPinch: _padPinch,
+                    ),
+                  ),
+                  Positioned(
+                    left: 2,
+                    bottom: 2,
+                    child: _padCorner(Icons.keyboard_rounded,
+                        'Show Mac keyboard', _toggleMacKeys),
+                  ),
+                  Positioned(
+                    right: 2,
+                    bottom: 2,
+                    child: _padCorner(Icons.expand_more_rounded,
+                        'Hide trackpad', () => setState(() => _padOn = false)),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
 
   // --- keyboard state -------------------------------------------------------
   final _keyboardFocus = FocusNode();
@@ -790,6 +950,12 @@ class _ScreenViewerState extends State<ScreenViewer> {
       }
     }
     _bottomObscured = kbInset + (_keyboardVisible ? _keyBarHeight : 0);
+    final panelH = _panelHeight(context);
+    final portrait = _isPortrait(context);
+    final landscapeKeys = _phoneUi && _macKeys && !portrait;
+    final landscapeKeysH =
+        landscapeKeys ? MacKeyboard.heightFor(MediaQuery.sizeOf(context).width) : 0.0;
+    if (landscapeKeys) _bottomObscured += landscapeKeysH;
     return Scaffold(
       backgroundColor: Colors.black,
       resizeToAvoidBottomInset: false,
@@ -801,7 +967,11 @@ class _ScreenViewerState extends State<ScreenViewer> {
         child: SizedBox.expand(
         child: Stack(
           children: [
-            Positioned.fill(
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: panelH,
               child: LayoutBuilder(builder: (context, constraints) {
                 _viewSize = Size(constraints.maxWidth, constraints.maxHeight);
                 final nf = FitSize.next(_fitSize, _viewSize, touch: !_desktop);
@@ -856,7 +1026,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
                     if (!_hasPicture)
                       Positioned.fill(child: _waiting()),
                     // --- CURSOR-mode pointer dot ------------------------------
-                    if (_mode == _TouchMode.cursor && engine.hasVideo)
+                    if ((_mode == _TouchMode.cursor || panelH > 0) &&
+                        engine.hasVideo)
                       Builder(builder: (_) {
                         final r = _fittedVideoRect();
                         final content = Offset(
@@ -996,10 +1167,29 @@ class _ScreenViewerState extends State<ScreenViewer> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (!_desktop) _modePill(),
-                          // In text mode its hidden input gets nothing:
-                          // Actions has fields that work.
-                          if (!_desktop && !TextMode.on) _keyboardButton(),
+                          if (!_desktop && panelH == 0) _modePill(),
+                          // Phone: the in-app Mac keyboard. Text mode keeps
+                          // the hidden field; Actions has fields that work.
+                          if (_phoneUi && panelH == 0)
+                            _glassButton(
+                              icon: _macKeys
+                                  ? Icons.keyboard_hide
+                                  : Icons.keyboard,
+                              label: _macKeys
+                                  ? 'Hide Mac keyboard'
+                                  : 'Show Mac keyboard',
+                              toggled: _macKeys,
+                              onTap: _toggleMacKeys,
+                            ),
+                          if (_phoneUi && portrait && !_padOn)
+                            _glassButton(
+                              icon: Icons.touch_app_rounded,
+                              label: 'Show trackpad',
+                              onTap: () => setState(() => _padOn = true),
+                            ),
+                          if (!_desktop && !_phoneUi && !TextMode.on ||
+                              !_desktop && TextMode.on)
+                            _keyboardButton(),
                           _glassChip(
                             label: 'Actions',
                             onTap: () {
@@ -1014,6 +1204,25 @@ class _ScreenViewerState extends State<ScreenViewer> {
                 );
               }),
             ),
+            if (panelH > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _macPanel(context, panelH),
+              ),
+            if (landscapeKeys)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                      bottom: MediaQuery.paddingOf(context).bottom),
+                  child: SizedBox(
+                      height: landscapeKeysH, child: _macKeyboard()),
+                ),
+              ),
             if (_keyboardVisible)
               Positioned(
                 left: 0,

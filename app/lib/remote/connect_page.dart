@@ -249,6 +249,27 @@ class _ConnectPageState extends State<ConnectPage> {
         r['server'] ??= appWide == kDefaultSignalingUrl ? '' : appWide;
       }
     });
+    _autoConnect();
+  }
+
+  /// Once per app launch: open straight into the computer used last, when
+  /// its password is saved (or a widget/link asked for one by id). Leaving
+  /// the screen view comes back here and does not dial again.
+  static bool _autoTried = false;
+
+  /// Computer id a home-screen widget asked to open (set before this page).
+  static String? pendingConnect;
+
+  Future<void> _autoConnect() async {
+    if (_autoTried || TextMode.on || DomainMove.launchPair != null) return;
+    _autoTried = true;
+    final wanted = pendingConnect ?? Uri.base.queryParameters['connect'];
+    pendingConnect = null;
+    final pick = wanted != null
+        ? _recents.where((r) => r['id'] == wanted).firstOrNull
+        : _recents.firstOrNull;
+    if (pick == null || (wanted == null && pick['saved'] != true)) return;
+    await _useHost(pick);
   }
 
   /// Record a successful connection: bubble the host to the top of the saved

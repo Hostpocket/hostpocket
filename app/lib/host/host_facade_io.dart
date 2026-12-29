@@ -7,6 +7,7 @@ import 'package:macos_window_utils/macos_window_utils.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'host_engine.dart';
+import 'menu_bar.dart' as mb;
 import 'host_home.dart';
 import '../onboarding/cinematic_intro.dart';
 import '../onboarding/onboarding_flow.dart';
@@ -21,7 +22,53 @@ typedef HostHandle = Object;
 Future<HostHandle?> startHostIfSupported(Uri signalingUrl) async {
   final engine = HostEngine(signalingUrl: signalingUrl);
   await engine.start();
+  if (Platform.isMacOS) _wireMenuBar(engine);
   return engine;
+}
+
+/// The Hostpocket item in the Mac menu bar: status, who is connected,
+/// approvals, and the way back to the window.
+void _wireMenuBar(HostEngine engine) {
+  mb.MenuBar.init(onAction: (action, arg) async {
+    switch (action) {
+      case 'open':
+        await windowManager.show();
+        await windowManager.focus();
+      case 'quit':
+        await engine.stop();
+        exit(0);
+      case 'pause':
+        await engine.stopSharing();
+      case 'allow':
+        engine.pendingApproval?.approve();
+      case 'deny':
+        engine.pendingApproval?.reject();
+      case 'disconnect':
+        if (arg != null) await engine.disconnectDevice(arg);
+      case 'copyId':
+        break; // copied natively
+    }
+  });
+  void push() {
+    final n = engine.deviceList.length;
+    final status = !engine.serverOnline
+        ? 'Offline'
+        : n == 0
+            ? 'Ready'
+            : n == 1
+                ? 'Connected: ${engine.deviceList.first.name}'
+                : '$n devices connected';
+    mb.MenuBar.update(
+      status: status,
+      computerId: engine.identity.deviceId,
+      devices: engine.deviceList,
+      pendingName: engine.pendingApproval?.deviceName,
+      paused: false,
+    );
+  }
+
+  engine.addListener(push);
+  push();
 }
 
 Widget hostHome(HostHandle handle) =>

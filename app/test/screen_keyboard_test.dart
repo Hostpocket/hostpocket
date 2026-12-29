@@ -11,6 +11,8 @@ import 'package:tether/ui/tether_style.dart';
 /// The capture field must already sit under the finger and gain focus from
 /// the tap itself.
 void main() {
+  setUp(() => ScreenViewer.classicLayout = true);
+  tearDown(() => ScreenViewer.classicLayout = false);
   testWidgets('keyboard button focuses the capture field in the tap',
       (t) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;

@@ -27,6 +27,13 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    let menuChannel = FlutterMethodChannel(
+      name: "hostpocket/menubar",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    if let delegate = NSApp.delegate as? AppDelegate {
+      delegate.menuBar = MenuBar(channel: menuChannel, window: self)
+    }
+
     // Native display geometry for multi-monitor input mapping. CGDisplayBounds
     // is in the GLOBAL top-left-origin coordinate space — the same space
     // CGEvent injection (enigo) uses, so origins can be passed straight

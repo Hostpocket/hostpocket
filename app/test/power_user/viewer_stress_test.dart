@@ -20,6 +20,8 @@ class _VideoEngine extends RemoteEngine {
 }
 
 void main() {
+  setUp(() => ScreenViewer.classicLayout = true);
+  tearDown(() => ScreenViewer.classicLayout = false);
   testWidgets('keyboard-shrunk viewport keeps video in the input-mapping box',
       (t) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

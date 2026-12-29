@@ -16,6 +16,8 @@ import 'package:tether/ui/tether_style.dart';
 import 'power_user/local_http.dart';
 
 void main() {
+  setUp(() => ScreenViewer.classicLayout = true);
+  tearDown(() => ScreenViewer.classicLayout = false);
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

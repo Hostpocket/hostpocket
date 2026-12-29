@@ -897,6 +897,16 @@ class HostEngine extends ChangeNotifier {
     }
   }
 
+  /// Signed-in devices for the menu bar: id is the device's key.
+  List<({String id, String name})> get deviceList =>
+      [for (final d in _devices) (id: d.key, name: d.name)];
+
+  /// Menu bar "Disconnect": end one device's session.
+  Future<void> disconnectDevice(String id) async {
+    final d = _devices.where((x) => x.key == id).firstOrNull;
+    if (d != null) await d.peer.close();
+  }
+
   /// Whether the screen is being captured right now.
   bool get sharing => _devices.any((d) => d.screen.active);
 
