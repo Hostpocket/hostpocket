@@ -28,8 +28,14 @@ export const TOOLS = [
   { name: 'screenshot', text: 'A picture of the main screen, for what look cannot describe.', args: {} },
   { name: 'open', text: 'Open an app by name, or a web address in the browser.', args: { what: ['string', 'App name or address', true] } },
   { name: 'act', text: 'Use the mouse and keyboard. Best by name: {"press":"Send"} clicks the thing called Send in the window in front. Also {"type":"text"}, {"key":"cmd+l"}, {"scroll":-5}, {"wait":1}. By place, in pixels of the last screenshot: {"click":[x,y]}, {"double":[x,y]}, {"right":[x,y]}, {"drag":[x,y,x2,y2]}. Returns a new screenshot unless look is false.', args: { steps: ['array', 'Up to 30 steps', true], look: ['boolean', 'false to skip the screenshot'] } },
-  { name: 'history', text: 'Find pages in the browser history by a word or part of the address. Returns addresses, titles and when.', args: { query: ['string', 'Like beta-dashboard', true] } },
-  { name: 'do', text: 'Do a whole plan in one go, one step per line: open X, switch X, history X, press X, type X, key cmd+l, wait 1, scroll -5, look, windows, run CMD, ask QUESTION, notify TEXT. Stops at the first step that fails and says why. Ends with the window in front as text.', args: { plan: ['string', 'The steps, one per line', true] } },
+  { name: 'do', text: 'FASTEST. A whole plan in one call, one step per line: open X | switch X | find X | url | press X | type X | key cmd+l | fill FIELD = TEXT | wait for TEXT | wait 1 | scroll -5 | look | windows | clipboard | recipe NAME a=1, b=2 | run CMD | ask QUESTION | notify TEXT. Stops at the first step that fails and says why. Ends with the window in front as text.', args: { plan: ['string', 'The steps, one per line', true] } },
+  { name: 'find', text: 'Find a page by a word or part of its address: open windows and tabs, then browser history (addresses, titles, when).', args: { query: ['string', 'Like beta-dashboard', true] } },
+  { name: 'history', text: 'Only the browser history part of find.', args: { query: ['string', 'Like beta-dashboard', true] } },
+  { name: 'url', text: 'The web address of the page in front.', args: {} },
+  { name: 'clipboard', text: 'What was last copied on the computer, or with set: put text there.', args: { set: ['string', 'Text to put on the clipboard'] } },
+  { name: 'recipes', text: 'Saved recipes: tasks the owner approved once that now run in seconds.', args: {} },
+  { name: 'recipe', text: 'Run a saved recipe, filling its blanks.', args: { name: ['string', 'Recipe name', true], with: ['object', 'Blanks, like {"person":"Arpit Jindal"}'] } },
+  { name: 'save', text: 'After a plan worked: save it as a recipe so next time is one call. Put {blank} where things change. The owner approves it once.', args: { name: ['string', 'Like gchat-send', true], about: ['string', 'One line: what it does'], plan: ['string', 'The plan, with {blanks}', true] } },
   { name: 'ask', text: 'Ask the owner a yes or no question on their phone.', args: { question: ['string', 'The question', true] } },
   { name: 'notify', text: 'Send the owner a short message.', args: { text: ['string', 'The message', true] } },
   { name: 'sessions', text: 'Claude Code sessions on this computer and whether they wait for something.', args: {} },
@@ -39,7 +45,12 @@ export const TOOLS = [
 export const GUIDE = `You are connected to someone's real computer through Hostpocket. They invited you and can watch and stop you.
 
 How to work well here
-0. Be fast: write the whole plan and send it with do, one step per line. One do with ten steps is ten times faster than ten single calls. Then read what it returns and send the next plan.
+0. Be fast. Every call costs you a turn, so do much per call:
+   - status first: it lists saved recipes. If one fits, run it: one call, done.
+   - Otherwise write the whole plan and send it with do, one step per line. One do with ten steps is ten times faster than ten calls.
+   - Use "wait for TEXT" instead of guessing waits, "fill FIELD = TEXT" instead of press + type, find to locate a page, url to read an address.
+   - mouse and keyboard calls answer with the window in front as text, so you rarely need look.
+   - When a new task worked, save it as a recipe with {blanks}.
 1. Start with status. It says what you may do and where the home folder is.
 2. Pick the shortest way: a command (run) beats the keyboard, the keyboard beats pressing things by name, and that beats clicking in a picture.
 3. Long work (builds): run returns a job id. Call job with that id, wait=50 and since=<next> until the state is done. Don't start it again.
@@ -387,8 +398,9 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
     waiting.set(id, { ok, no, parts: [] });
     try { post('agents', { t: 'call', id, name, args }); } catch { waiting.delete(id); no(new Error('Not connected any more.')); }
   });
-  // `do` runs here: a whole plan for the price of one call from the agent.
-  const call = (name, args = {}) => name === 'do' ? runPlan(remote, args.plan ?? args.steps ?? '') : remote(name, args);
+  // `do` runs on the computer; an older computer app gets it run from here.
+  const call = (name, args = {}) => name !== 'do' ? remote(name, args)
+    : remote('do', args).catch((e) => /no tool called do/i.test(e.message) ? runPlan(remote, args.plan ?? args.steps ?? '') : Promise.reject(e));
 
   /** Run a command and follow it, through an approval too, for [upTo] seconds. */
   const run = async (command, { cwd, upTo = 45, progress } = {}) => {

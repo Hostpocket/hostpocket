@@ -38,7 +38,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; }
 <form id="planform">
   <label for="plan">Fastest: a whole plan, one step per line</label>
   <textarea id="plan" name="plan" spellcheck="false" autocapitalize="off" rows="6" placeholder="open Google Chrome&#10;key cmd+l&#10;type example.com&#10;key enter&#10;wait 2&#10;look"></textarea>
-  <p class="soft">Steps: open, switch, history, press, type, key, wait, scroll, look, windows, run, ask, notify. All of it runs in one go; it stops at the first step that fails and shows the window in front as text.</p>
+  <p class="soft">Steps: open, switch, find, url, press, type, key, fill FIELD = TEXT, wait for TEXT, wait, scroll, look, windows, clipboard, recipe NAME a=1, run, ask, notify. It all runs in one go, stops at the first step that fails, and shows the window in front as text. Saved recipes are listed under Computer status.</p>
   <button class="go" id="doplan" type="submit" disabled>Do the plan</button>
 </form>
 <h2 id="result">Result</h2>
@@ -86,7 +86,9 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; }
 <p>If you can run JavaScript on this page, that is faster than the form. Everything is on <code>hostpocket</code> and returns a promise with plain data:</p>
 <pre>await hostpocket.ready
 await hostpocket.do({ plan: "open Google Chrome\nkey cmd+l\ntype example.com\nkey enter\nwait 2\nlook" })
-await hostpocket.status()
+await hostpocket.status()                                  // lists saved recipes
+await hostpocket.recipe({ name: "gchat-send", with: { person: "Daisy", text: "hi" } })
+await hostpocket.find({ query: "beta-dashboard" })
 await hostpocket.run("git status", { cwd: "~/code/app" })   // waits up to 45 s
 await hostpocket.job({ id: "j1", since: 0, wait: 50 })      // follow a long one
 await hostpocket.read({ path: "~/code/app/README.md" })
@@ -116,7 +118,7 @@ await hostpocket.ask({ question: "Shall I send it?" })</pre>
   if (location.hash || location.search) history.replaceState(null, '', location.pathname);
   var loaded = new Promise(function (ok) { window.hostpocketLoaded = function (api) { window.hostpocket = api; ok(api); }; });
   window.hostpocketLink = link;
-  var names = ['do', 'history', 'status', 'run', 'job', 'stop', 'read', 'write', 'windows', 'switch', 'look', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
+  var names = ['do', 'find', 'history', 'url', 'clipboard', 'recipes', 'recipe', 'save', 'status', 'run', 'job', 'stop', 'read', 'write', 'windows', 'switch', 'look', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
   early.ready.catch(function () {});
   names.forEach(function (n) { early[n] = function () { var a = arguments; return loaded.then(function (api) { return api[n].apply(api, a); }); }; });
   window.hostpocket = early;

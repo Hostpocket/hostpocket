@@ -65,6 +65,10 @@ class _Pass {
   final listening = <Uri>{};
   (int, int)? shot; // size of the last screenshot it saw
 
+  /// Running a recipe the owner saved (and so already read): its ordinary
+  /// steps go ahead; private things and questions still ask.
+  bool inRecipe = false;
+
   bool get live => !gone && DateTime.now().isBefore(expires);
 }
 
@@ -440,6 +444,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       String? grant}) async {
     final key = grant ?? always;
     if (key != null && p.yesTo.contains(key)) return true;
+    if (p.inRecipe && always != null) return true;
     if (_asks.values.where((a) => a.$1.agent == p.name).length >= 5) {
       throw const AgentSays(
           'Five requests are already waiting for the owner. Wait for those first.');
@@ -525,6 +530,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
           'access': '${p.level.label}. ${p.level.what}',
           'until': p.expires.toIso8601String(),
           'home': _home(),
+          'recipes': [for (final r in await _recipes()) _recipeOut(r)],
           'jobs': [
             for (final j in p.jobs.values)
               {
@@ -703,25 +709,126 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         await _maySee(p);
         final r = await _look();
         _log(p.name, 'Read the window ${r['app']}', 'ok');
+        return _lookOut(r);
+
+      case 'url':
+        await _maySee(p);
+        final r = await _look();
+        final u = frontUrl(_items(r));
         return {
           'app': r['app'],
-          'window': AgentRules.hideSecrets('${r['window'] ?? ''}'),
-          'items': [
-            for (final e in _items(r))
-              [
-                '${e['kind']}: ${AgentRules.hideSecrets('${e['name']}')}',
-                if (e['value'] != null)
-                  '= ${AgentRules.hideSecrets('${e['value']}')}',
-                if (e['on'] != null) e['on'] == true ? '(on)' : '(off)',
-                if (e['off'] == true) '(disabled)',
-                if (e['focused'] == true) '(typing goes here)',
-              ].join(' ')
-          ],
-          if (r['more'] == true)
-            'note': 'There is more than this. Scroll, or take a screenshot.',
-          if (_items(r).isEmpty)
-            'note': 'This app does not say what it shows. Take a screenshot.',
+          'url': u == null ? null : AgentRules.hideSecrets(u),
+          if (u == null) 'hint': 'No web address in the window in front. Switch to the browser.',
         };
+
+      case 'clipboard':
+        if (!Platform.isMacOS) throw const AgentSays('This works on a Mac only for now.');
+        final set = a['set'];
+        if (set != null) {
+          if (p.level != AgentLevel.full &&
+              !await _ok(p,
+                  title: 'Put text on the clipboard',
+                  detail: '$set',
+                  always: 'the clipboard')) {
+            throw const AgentSays('The owner said no.');
+          }
+          final pr = await Process.start('/usr/bin/pbcopy', const []);
+          pr.stdin.write('$set');
+          await pr.stdin.close();
+          await pr.exitCode;
+          return {'copied': '$set'.length};
+        }
+        if (p.level != AgentLevel.full &&
+            !await _ok(p,
+                title: 'Read the clipboard',
+                detail: 'See what was last copied on this computer.',
+                always: 'the clipboard')) {
+          throw const AgentSays('The owner said no.');
+        }
+        final r = await Process.run('/usr/bin/pbpaste', const []);
+        final t = '${r.stdout}';
+        return {'text': AgentRules.hideSecrets(t.length > 4000 ? '${t.substring(0, 4000)}…' : t)};
+
+      case 'find':
+        final q = '${a['query'] ?? a['q'] ?? ''}'.trim();
+        if (q.isEmpty) throw const AgentSays('Give a word or part of an address.');
+        final ql = q.toLowerCase();
+        final tabs = <String>[];
+        try {
+          await _maySee(p);
+          for (final w in await _onMac(reach.windows)) {
+            if ('${w['title']}'.toLowerCase().contains(ql)) {
+              tabs.add('${w['app']}: ${AgentRules.hideSecrets('${w['title']}')}');
+            }
+            for (final t in (w['tabs'] as List? ?? const [])) {
+              final title = '${(t as Map)['title']}';
+              if (title.toLowerCase().contains(ql)) {
+                tabs.add('${w['app']} tab: ${AgentRules.hideSecrets(title)}');
+              }
+            }
+          }
+        } on AgentSays catch (_) {}
+        final hist = await use(passId, 'history', {'query': q});
+        return {
+          'query': q,
+          'open': tabs.take(20).toList(),
+          ...hist,
+          if (tabs.isNotEmpty)
+            'hint': 'An open one: switch with its title. From history: open its url.',
+        };
+
+      case 'recipes':
+        return {'recipes': [for (final r in await _recipes()) _recipeOut(r)]};
+
+      case 'save':
+        final name = '${a['name'] ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
+        final plan = '${a['plan'] ?? ''}'.trim();
+        final about = '${a['about'] ?? ''}'.trim();
+        if (name.isEmpty || plan.isEmpty) {
+          throw const AgentSays('Give a name like gchat-send, a short about, and the plan. Use {person} style blanks for what changes.');
+        }
+        parsePlan(plan); // fails early on a bad line
+        if (!await _ok(p,
+            title: 'Save a recipe: $name',
+            detail: '${about.isEmpty ? '' : '$about\n\n'}$plan',
+            why: 'Saved recipes run later without asking for each step.')) {
+          throw const AgentSays('The owner said no.');
+        }
+        final all = (await _recipes()).where((r) => r['name'] != name).toList()
+          ..add({'name': name, 'about': about, 'plan': plan, 'by': p.name, 'saved': DateTime.now().toIso8601String()});
+        await _saveRecipes(all);
+        _log(p.name, 'Saved recipe $name', 'ok');
+        return {'saved': name, 'blanks': _blanks(plan), 'run': 'recipe with name $name'};
+
+      case 'recipe':
+        final name = '${a['name'] ?? ''}'.trim().toLowerCase();
+        final r = (await _recipes()).where((x) => x['name'] == name).firstOrNull ??
+            (throw AgentSays('No recipe called $name. Call recipes for the list.'));
+        final fill = (a['with'] is Map ? (a['with'] as Map) : const {}).map((k, v) => MapEntry('$k', '$v'));
+        var plan = '${r['plan']}';
+        final missing = _blanks(plan).where((b) => !fill.containsKey(b)).toList();
+        if (missing.isNotEmpty) {
+          throw AgentSays('Fill in: ${missing.join(', ')}. Give them in "with", like {"${missing.first}": "…"}.');
+        }
+        fill.forEach((k, v) => plan = plan.replaceAll('{$k}', v.replaceAll('\n', ' ')));
+        if (p.level != AgentLevel.full &&
+            !await _ok(p,
+                title: 'Run the recipe $name',
+                detail: plan,
+                always: 'recipe $name')) {
+          throw const AgentSays('The owner said no.');
+        }
+        _log(p.name, 'Recipe $name', 'started');
+        final was = p.inRecipe;
+        p.inRecipe = true;
+        try {
+          return await use(passId, 'do', {'plan': plan});
+        } finally {
+          p.inRecipe = was;
+        }
+
+      case 'do':
+        return _doPlan(passId, p, '${a['plan'] ?? a['steps'] ?? ''}');
 
       case 'screenshot':
         await _maySee(p);
@@ -792,8 +899,16 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
           Timer(const Duration(seconds: 1), () => agentActing.value--);
         }
         if (a['look'] == false) return {'done': steps.length};
-        await Future<void>.delayed(const Duration(milliseconds: 700));
-        return {'done': steps.length, ...await _screenshot(p)};
+        final byPlace = steps.any((s) => s.keys.any(_byPosition.contains));
+        await Future<void>.delayed(Duration(milliseconds: byPlace ? 700 : 350));
+        if (byPlace || a['look'] == 'picture') {
+          return {'done': steps.length, ...await _screenshot(p)};
+        }
+        try {
+          return {'done': steps.length, 'now': _lookOut(await _look())};
+        } on AgentSays {
+          return {'done': steps.length, ...await _screenshot(p)};
+        }
 
       case 'ask':
         final q = '${a['question'] ?? ''}'.trim();
@@ -897,10 +1012,208 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         };
     }
     throw AgentSays(
-        'There is no tool called $tool. Call status, run, job, stop, read, write, windows, switch, look, screenshot, open, act, history, ask, notify, sessions or tell.');
+        'There is no tool called $tool. Call status, do, run, job, stop, read, write, windows, switch, look, url, find, history, clipboard, screenshot, open, act, recipes, recipe, save, ask, notify, sessions or tell.');
   }
 
   static const _byPosition = {'click', 'double', 'right', 'move', 'drag'};
+
+  Map<String, dynamic> _lookOut(Map<String, dynamic> r) => {
+        'app': r['app'],
+        'window': AgentRules.hideSecrets('${r['window'] ?? ''}'),
+        'items': [
+          for (final e in _items(r))
+            [
+              '${e['kind']}: ${AgentRules.hideSecrets('${e['name']}')}',
+              if (e['value'] != null)
+                '= ${AgentRules.hideSecrets('${e['value']}')}',
+              if (e['on'] != null) e['on'] == true ? '(on)' : '(off)',
+              if (e['off'] == true) '(disabled)',
+              if (e['focused'] == true) '(typing goes here)',
+            ].join(' ')
+        ],
+        if (r['more'] == true)
+          'note': 'There is more than this. Scroll, or take a screenshot.',
+        if (_items(r).isEmpty)
+          'note': 'This app does not say what it shows. Take a screenshot.',
+      };
+
+  /// The address of the page in front: the browser's address field.
+  @visibleForTesting
+  static String? frontUrl(List<Map<String, dynamic>> items) {
+    final fields = items.where((e) => '${e['kind']}'.contains('field') && e['value'] != null);
+    bool urlish(String v) => RegExp(r'^(https?://|[\w-]+(\.[\w-]+)+(/|$))').hasMatch(v.trim());
+    for (final e in fields) {
+      final n = '${e['name']}'.toLowerCase();
+      if ((n.contains('address') || n.contains('url') || n.contains('search bar')) &&
+          urlish('${e['value']}')) {
+        return '${e['value']}'.trim();
+      }
+    }
+    for (final e in fields) {
+      if (urlish('${e['value']}')) return '${e['value']}'.trim();
+    }
+    return null;
+  }
+
+  // --- plans and recipes ---------------------------------------------------------
+
+  static const _actVerbs = {'press', 'type', 'key', 'wait', 'scroll', 'click', 'double', 'right', 'waitfor', 'fill'};
+  static const _toolVerbs = {
+    'open': 'what', 'switch': 'title', 'history': 'query', 'find': 'query',
+    'look': '', 'windows': '', 'screenshot': '', 'url': '', 'status': '',
+    'run': 'command', 'read': 'path', 'ask': 'question', 'notify': 'text',
+    'clipboard': 'set', 'recipe': 'name', 'recipes': '',
+  };
+
+  /// "open Google Chrome" / "key cmd+l" / "fill To = Arpit" -> steps.
+  @visibleForTesting
+  static List<Map<String, dynamic>> parsePlan(String text) {
+    final out = <Map<String, dynamic>>[];
+    for (final raw in text.split(RegExp(r'\r?\n|;\s*(?=[a-zA-Z]+\b)'))) {
+      final line = raw.replaceFirst(RegExp(r'^\s*(\d+[.)]|[-*•])\s*'), '').trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final m = RegExp(r'^([a-zA-Z]+)\s*:?\s*(.*)$', dotAll: true).firstMatch(line);
+      if (m == null) throw AgentSays('Can\'t read the step "$line". Start it with a verb like open, press, type or key.');
+      final verb = m[1]!.toLowerCase().replaceAll('wait_for', 'waitfor');
+      var arg = m[2]!.trim();
+      final q = RegExp(r'^["“](.*)["”]$', dotAll: true).firstMatch(arg);
+      if (q != null) arg = q[1]!;
+      if (verb == 'wait' && arg.toLowerCase().startsWith('for ')) {
+        out.add({'act': {'waitfor': _unquote(arg.substring(4).trim())}});
+      } else if (_actVerbs.contains(verb)) {
+        Object v = arg;
+        if (verb == 'wait' || verb == 'scroll') v = num.tryParse(arg) ?? 1;
+        if (verb == 'click' || verb == 'double' || verb == 'right') {
+          v = arg.split(RegExp(r'[ ,]+')).map((x) => num.tryParse(x) ?? -1).toList();
+        }
+        if (verb == 'fill') {
+          final i = arg.indexOf('=');
+          if (i < 1) throw AgentSays('Write fill like: fill To = Arpit Jindal');
+          out.add({'act': {'fill': _unquote(arg.substring(0, i).trim()), 'text': _unquote(arg.substring(i + 1).trim())}});
+          continue;
+        }
+        out.add({'act': {verb: v}});
+      } else if (_toolVerbs.containsKey(verb)) {
+        out.add({'tool': verb, 'arg': arg});
+      } else {
+        throw AgentSays('No step called $verb. Use open, switch, find, history, url, press, type, key, fill, wait, wait for, scroll, look, windows, clipboard, run, recipe, ask or notify.');
+      }
+    }
+    if (out.isEmpty) throw const AgentSays('Write the steps, one per line.');
+    if (out.length > 60) throw const AgentSays('At most 60 steps in one plan.');
+    return out;
+  }
+
+  static String _unquote(String s) =>
+      RegExp(r'^["“](.*)["”]$', dotAll: true).firstMatch(s)?[1] ?? s;
+
+  Future<Map<String, dynamic>> _doPlan(String passId, _Pass p, String text) async {
+    final steps = parsePlan(text);
+    final log = <String>[];
+    final batch = <Map<String, dynamic>>[];
+    Map<String, dynamic>? last;
+    Future<void> flush() async {
+      if (batch.isEmpty) return;
+      final b = [...batch];
+      batch.clear();
+      await use(passId, 'act', {'steps': b, 'look': false});
+      log.add('ok  ${b.map((s) => s.entries.where((e) => e.key != 'text' && e.key != 'for').map((e) => '${e.key} ${e.value}').join()).join(', ')}');
+    }
+    try {
+      for (final s in steps) {
+        if (s['act'] != null) {
+          batch.add((s['act'] as Map).cast<String, dynamic>());
+          continue;
+        }
+        await flush();
+        final tool = s['tool'] as String, arg = s['arg'] as String;
+        final key = _toolVerbs[tool]!;
+        final args = <String, dynamic>{if (key.isNotEmpty && arg.isNotEmpty) key: arg};
+        if (tool == 'switch') {
+          try {
+            last = await use(passId, 'switch', {'title': arg});
+          } on AgentSays {
+            last = await use(passId, 'switch', {'app': arg});
+          }
+        } else if (tool == 'run') {
+          last = await use(passId, 'run', {'command': arg, 'wait': 25});
+        } else if (tool == 'recipe') {
+          final parts = arg.split(RegExp(r'\s+'));
+          final fill = <String, String>{};
+          for (final kv in parts.skip(1).join(' ').split(RegExp(r',\s*'))) {
+            final i = kv.indexOf('=');
+            if (i > 0) fill[kv.substring(0, i).trim()] = kv.substring(i + 1).trim();
+          }
+          last = await use(passId, 'recipe', {'name': parts.first, 'with': fill});
+        } else {
+          last = await use(passId, tool, args);
+        }
+        final brief = tool == 'look'
+            ? '${last['app']}: ${(last['items'] as List? ?? const []).length} things'
+            : jsonEncode(last).length > 1200
+                ? '${jsonEncode(last).substring(0, 1200)}…'
+                : jsonEncode(last);
+        log.add('${'ok  $tool $arg'.trim()}\n    $brief');
+        if (tool == 'ask' && '${last['answer']}' != 'yes') {
+          log.add('stopped: the owner did not say yes');
+          return {'done': false, 'log': log};
+        }
+      }
+      await flush();
+    } on AgentSays catch (e) {
+      log.add('FAILED: ${e.text}');
+      Map<String, dynamic>? front;
+      try {
+        front = _lookOut(await _look());
+      } catch (_) {}
+      return {'done': false, 'log': log, if (front != null) 'front': front};
+    }
+    Map<String, dynamic>? front;
+    if (steps.last['tool'] == 'look') {
+      front = last;
+    } else {
+      try {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        front = _lookOut(await _look());
+      } catch (_) {}
+    }
+    return {'done': true, 'log': log, if (front != null) 'front': front};
+  }
+
+  static List<String> _blanks(String plan) => {
+        for (final m in RegExp(r'\{([a-zA-Z][\w-]*)\}').allMatches(plan)) m[1]!
+      }.toList();
+
+  Map<String, dynamic> _recipeOut(Map<String, dynamic> r) => {
+        'name': r['name'],
+        if ('${r['about'] ?? ''}'.isNotEmpty) 'about': r['about'],
+        'blanks': _blanks('${r['plan']}'),
+      };
+
+  /// Kept on this computer only, next to nothing else.
+  @visibleForTesting
+  static String? recipesFile;
+  static String recipesPath() =>
+      recipesFile ?? '${_home()}/.hostpocket/recipes.json';
+
+  Future<List<Map<String, dynamic>>> _recipes() async {
+    try {
+      final f = File(recipesPath());
+      if (!await f.exists()) return [];
+      return [
+        for (final r in (jsonDecode(await f.readAsString()) as List).whereType<Map>())
+          r.cast<String, dynamic>()
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _saveRecipes(List<Map<String, dynamic>> all) async {
+    final f = File(recipesPath());
+    await f.parent.create(recursive: true);
+    await f.writeAsString(const JsonEncoder.withIndent('  ').convert(all));
+  }
 
   /// Newest-first pages whose address or title contains [q], across the
   /// Chromium browsers' profiles and Safari. Reads a copy of each database
@@ -1234,9 +1547,47 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                 (l[1] as num).toDouble().clamp(-50, 50));
           case 'wait':
             await gap(((value as num) * 1000).round().clamp(0, 10000));
+          case 'waitfor':
+            // Until something called this shows up: no guessing how long.
+            final q = '$value'.toLowerCase();
+            final until = DateTime.now().add(Duration(
+                seconds: ((step['for'] as num?) ?? 12).toInt().clamp(1, 30)));
+            var seen = false;
+            while (!seen && DateTime.now().isBefore(until)) {
+              try {
+                final r = await _look();
+                seen = '${r['window']}'.toLowerCase().contains(q) ||
+                    _items(r).any((e) =>
+                        '${e['name']}'.toLowerCase().contains(q) ||
+                        '${e['value'] ?? ''}'.toLowerCase().contains(q));
+              } on AgentSays {
+                seen = false;
+              }
+              if (!seen) await gap(300);
+            }
+            if (!seen) {
+              throw AgentSays('"$value" did not show up in time.');
+            }
+          case 'fill':
+            // {"fill": "To", "text": "Arpit"}: press the field, replace its text.
+            final e = pickItem(_items(await _look()), '$value');
+            final x = ((e['x'] as num) + (e['w'] as num) / 2 - d.x) / d.w,
+                y = ((e['y'] as num) + (e['h'] as num) / 2 - d.y) / d.h;
+            if (x < 0 || x > 1 || y < 0 || y > 1) {
+              throw AgentSays('"$value" is outside the main screen.');
+            }
+            await s.tap(x, y, d, 0);
+            await gap(120);
+            final sel = Platform.isMacOS ? 'meta' : 'ctrl';
+            await s.key('a', [sel], down: true);
+            await s.key('a', [sel], down: false);
+            await gap(40);
+            await s.text('${step['text'] ?? ''}');
+          case 'for' || 'text':
+            break; // options of waitfor / fill
           default:
             throw AgentSays(
-                'I don\'t know the step "$key". Use press, type, key, click, double, right, move, drag, scroll or wait.');
+                'I don\'t know the step "$key". Use press, type, key, fill, waitfor, click, double, right, move, drag, scroll or wait.');
         }
       }
       await gap(90);

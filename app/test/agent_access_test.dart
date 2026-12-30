@@ -97,6 +97,60 @@ void main() {
     return access.state.asks.single;
   }
 
+  test('a plan runs in one call: tools, one batched act, window at the end', () async {
+    AgentAccess.recipesFile = '${dir.path}/recipes.json';
+    final (id, _) = await invite(AgentLevel.full);
+    final r = await access.use(id, 'do', {'plan': '1. switch Google Chat\nkey cmd+l\ntype hello\n- press Send\nwait for Message Daisy'});
+    expect(r['done'], isTrue, reason: '${r['log']}');
+    expect(focused, ['2 2']);
+    expect((r['log'] as List).length, 2); // switch, then one act for the rest
+    expect(shim.did.where((d) => d.startsWith('key')).length, 2);
+    expect((r['front'] as Map)['app'], 'Google Chrome');
+  });
+
+  test('a plan stops at the first failing step and says why', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    final r = await access.use(id, 'do', {'plan': 'press Nothing like this\ntype never'});
+    expect(r['done'], isFalse);
+    expect('${r['log']}', contains('FAILED'));
+    expect(shim.did.where((d) => d.startsWith('text')), isEmpty);
+  });
+
+  test('plans: bad verbs are explained, fill and wait for are read', () {
+    expect(() => AgentAccess.parsePlan('fly to the moon'), throwsA(isA<AgentSays>()));
+    final s = AgentAccess.parsePlan('fill To = Arpit Jindal\nwait for "Sent"\nopen Google Chrome');
+    expect(s[0]['act'], {'fill': 'To', 'text': 'Arpit Jindal'});
+    expect(s[1]['act'], {'waitfor': 'Sent'});
+    expect(s[2], {'tool': 'open', 'arg': 'Google Chrome'});
+  });
+
+  test('url reads the browser address field', () {
+    expect(AgentAccess.frontUrl([
+      {'kind': 'field', 'name': 'Address and search bar', 'value': 'beta-dashboard.example.com/x'}
+    ]), 'beta-dashboard.example.com/x');
+    expect(AgentAccess.frontUrl([{'kind': 'button', 'name': 'Send'}]), isNull);
+  });
+
+  test('a recipe is saved with the owner\'s yes, then runs filled in', () async {
+    AgentAccess.recipesFile = '${dir.path}/recipes.json';
+    final (id, _) = await invite(AgentLevel.ask);
+    final saving = access.use(id, 'save', {'name': 'Chat Send', 'about': 'Send a text', 'plan': 'switch Google Chat\ntype {text}\npress Send'});
+    final a = await asked();
+    expect(a.detail, contains('type {text}'));
+    access.answer(a.id, yes: true);
+    expect((await saving)['saved'], 'chat-send');
+    expect(((await access.use(id, 'recipes', {}))['recipes'] as List).single['blanks'], ['text']);
+    expect(() => access.use(id, 'recipe', {'name': 'chat-send'}), throwsA(isA<AgentSays>()));
+    final running = access.use(id, 'recipe', {'name': 'chat-send', 'with': {'text': 'hi Daisy'}});
+    final b = await asked(); // one yes for the whole recipe, not per step
+    expect(b.detail, contains('type hi Daisy'));
+    access.answer(b.id, yes: true);
+    final r = await running;
+    expect(r['done'], isTrue, reason: '${r['log']}');
+    expect(access.state.asks, isEmpty);
+    expect(shim.did, contains('text hi Daisy'));
+  });
+
   test('a harmless command runs at once, with output, exit code and folder', () async {
     final (id, _) = await invite(AgentLevel.ask);
     final r = await run(id, 'pwd; ls nothing-here');
