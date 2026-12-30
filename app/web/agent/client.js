@@ -28,6 +28,8 @@ export const TOOLS = [
   { name: 'screenshot', text: 'A picture of the main screen, for what look cannot describe.', args: {} },
   { name: 'open', text: 'Open an app by name, or a web address in the browser.', args: { what: ['string', 'App name or address', true] } },
   { name: 'act', text: 'Use the mouse and keyboard. Best by name: {"press":"Send"} clicks the thing called Send in the window in front. Also {"type":"text"}, {"key":"cmd+l"}, {"scroll":-5}, {"wait":1}. By place, in pixels of the last screenshot: {"click":[x,y]}, {"double":[x,y]}, {"right":[x,y]}, {"drag":[x,y,x2,y2]}. Returns a new screenshot unless look is false.', args: { steps: ['array', 'Up to 30 steps', true], look: ['boolean', 'false to skip the screenshot'] } },
+  { name: 'history', text: 'Find pages in the browser history by a word or part of the address. Returns addresses, titles and when.', args: { query: ['string', 'Like beta-dashboard', true] } },
+  { name: 'do', text: 'Do a whole plan in one go, one step per line: open X, switch X, history X, press X, type X, key cmd+l, wait 1, scroll -5, look, windows, run CMD, ask QUESTION, notify TEXT. Stops at the first step that fails and says why. Ends with the window in front as text.', args: { plan: ['string', 'The steps, one per line', true] } },
   { name: 'ask', text: 'Ask the owner a yes or no question on their phone.', args: { question: ['string', 'The question', true] } },
   { name: 'notify', text: 'Send the owner a short message.', args: { text: ['string', 'The message', true] } },
   { name: 'sessions', text: 'Claude Code sessions on this computer and whether they wait for something.', args: {} },
@@ -37,6 +39,7 @@ export const TOOLS = [
 export const GUIDE = `You are connected to someone's real computer through Hostpocket. They invited you and can watch and stop you.
 
 How to work well here
+0. Be fast: write the whole plan and send it with do, one step per line. One do with ten steps is ten times faster than ten single calls. Then read what it returns and send the next plan.
 1. Start with status. It says what you may do and where the home folder is.
 2. Pick the shortest way: a command (run) beats the keyboard, the keyboard beats pressing things by name, and that beats clicking in a picture.
 3. Long work (builds): run returns a job id. Call job with that id, wait=50 and since=<next> until the state is done. Don't start it again.
@@ -72,6 +75,73 @@ More examples
 const enc = new TextEncoder();
 const b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8)));
 const b64big = (buf) => { const u = new Uint8Array(buf); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(t); };
+
+const ACT = new Set(['press', 'type', 'key', 'wait', 'scroll', 'click', 'double', 'right']);
+
+/** Plain plan text -> steps. Lines like "open Google Chrome", "key cmd+l". */
+export function parsePlan(text) {
+  const out = [];
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.replace(/^\s*(\d+[.)]|[-*•])\s*/, '').trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = /^([a-zA-Z]+)\s*:?\s*(.*)$/.exec(line);
+    if (!m) throw new Error(`Can't read the step "${line}". Start each line with a verb like open, press, type or key.`);
+    const verb = m[1].toLowerCase();
+    let arg = m[2].trim().replace(/^["“](.*)["”]$/s, '$1');
+    if (ACT.has(verb)) {
+      let v = arg;
+      if (verb === 'wait' || verb === 'scroll') v = Number(arg || 1);
+      else if (['click', 'double', 'right'].includes(verb)) v = arg.split(/[ ,]+/).map(Number);
+      out.push({ act: { [verb]: v } });
+    } else out.push({ verb, arg });
+  }
+  return out;
+}
+
+/** Run a plan: neighbouring mouse/keyboard steps go as one act. */
+export async function runPlan(call, text) {
+  const steps = parsePlan(text), log = [];
+  let batch = [];
+  const flush = async () => {
+    if (!batch.length) return;
+    const b = batch; batch = [];
+    await call('act', { steps: b.map((s) => s.act), look: false });
+    log.push(`ok  ${b.map((s) => Object.entries(s.act)[0].join(' ')).join(', ')}`);
+  };
+  const tools = {
+    open: (a) => call('open', { what: a }),
+    switch: async (a) => call('switch', { title: a }).catch(() => call('switch', { app: a })),
+    history: (a) => call('history', { query: a }),
+    look: () => call('look', {}),
+    windows: () => call('windows', {}),
+    screenshot: () => call('screenshot', {}),
+    run: (a) => call('run', { command: a, wait: 25 }),
+    read: (a) => call('read', { path: a }),
+    ask: (a) => call('ask', { question: a }),
+    notify: (a) => call('notify', { text: a }),
+    status: () => call('status', {}),
+  };
+  let last = null;
+  try {
+    for (const s of steps) {
+      if (s.act) { batch.push(s); continue; }
+      await flush();
+      const f = tools[s.verb];
+      if (!f) throw new Error(`No step called ${s.verb}. Use open, switch, history, press, type, key, wait, scroll, look, windows, run, ask or notify.`);
+      last = await f(s.arg);
+      const brief = s.verb === 'look' ? `${last.app}: ${(last.items ?? []).length} things` : JSON.stringify(last).slice(0, 1500);
+      log.push(`ok  ${s.verb} ${s.arg ?? ''}`.trim() + (brief ? `\n    ${brief}` : ''));
+      if (s.verb === 'ask' && last.yes === false) { log.push('stopped: the owner said no'); return { done: false, log, last }; }
+    }
+    await flush();
+  } catch (e) {
+    log.push(`FAILED: ${e.message}`);
+    const front = await call('look', {}).catch(() => null);
+    return { done: false, log, front };
+  }
+  const front = steps.at(-1)?.verb === 'look' ? last : await call('look', {}).catch(() => null);
+  return { done: true, log, front };
+}
 
 export function parseLink(link) {
   const m = /#?([a-z0-9]{15})\.([a-z0-9]{40})(?:\.([A-Za-z0-9_-]+))?\s*$/.exec(String(link).trim());
@@ -312,11 +382,13 @@ export async function connect(link, { RTC = globalThis.RTCPeerConnection, WS = g
   closed.then(() => clearInterval(beat));
 
   let n = 0;
-  const call = (name, args = {}) => new Promise((ok, no) => {
+  const remote = (name, args = {}) => new Promise((ok, no) => {
     const id = `c${++n}`;
     waiting.set(id, { ok, no, parts: [] });
     try { post('agents', { t: 'call', id, name, args }); } catch { waiting.delete(id); no(new Error('Not connected any more.')); }
   });
+  // `do` runs here: a whole plan for the price of one call from the agent.
+  const call = (name, args = {}) => name === 'do' ? runPlan(remote, args.plan ?? args.steps ?? '') : remote(name, args);
 
   /** Run a command and follow it, through an approval too, for [upTo] seconds. */
   const run = async (command, { cwd, upTo = 45, progress } = {}) => {

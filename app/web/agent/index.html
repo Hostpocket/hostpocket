@@ -35,6 +35,17 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; }
 <p id="status" role="status">Starting…</p>
 <p id="about" class="soft">This page lets an AI agent use a computer whose owner invited it. It connects straight to that computer, encrypted end to end.</p>
 
+<form id="planform">
+  <label for="plan">Fastest: a whole plan, one step per line</label>
+  <textarea id="plan" name="plan" spellcheck="false" autocapitalize="off" rows="6" placeholder="open Google Chrome&#10;key cmd+l&#10;type example.com&#10;key enter&#10;wait 2&#10;look"></textarea>
+  <p class="soft">Steps: open, switch, history, press, type, key, wait, scroll, look, windows, run, ask, notify. All of it runs in one go; it stops at the first step that fails and shows the window in front as text.</p>
+  <button class="go" id="doplan" type="submit" disabled>Do the plan</button>
+</form>
+<h2 id="result">Result</h2>
+<p id="state" role="status" class="soft">Nothing yet.</p>
+<pre id="output" tabindex="0" aria-labelledby="result"></pre>
+<div id="screen"></div>
+<h2>One thing at a time</h2>
 <form id="form">
   <label for="command">Command to run on the computer</label>
   <textarea id="command" name="command" spellcheck="false" autocapitalize="off" placeholder="git status"></textarea>
@@ -74,6 +85,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; }
 <h2>The same from JavaScript</h2>
 <p>If you can run JavaScript on this page, that is faster than the form. Everything is on <code>hostpocket</code> and returns a promise with plain data:</p>
 <pre>await hostpocket.ready
+await hostpocket.do({ plan: "open Google Chrome\nkey cmd+l\ntype example.com\nkey enter\nwait 2\nlook" })
 await hostpocket.status()
 await hostpocket.run("git status", { cwd: "~/code/app" })   // waits up to 45 s
 await hostpocket.job({ id: "j1", since: 0, wait: 50 })      // follow a long one
@@ -99,11 +111,12 @@ await hostpocket.ask({ question: "Shall I send it?" })</pre>
 (function () {
   var link = location.hash.length > 10 ? location.href : '';
   try { link = link || sessionStorage.getItem('hostpocket.link') || ''; if (link) sessionStorage.setItem('hostpocket.link', link); } catch (e) {}
+  window.hostpocketPlan = new URLSearchParams(location.search).get('do');
   // Out of the address bar, so a screenshot or the history doesn't hold it.
-  if (location.hash) history.replaceState(null, '', location.pathname);
+  if (location.hash || location.search) history.replaceState(null, '', location.pathname);
   var loaded = new Promise(function (ok) { window.hostpocketLoaded = function (api) { window.hostpocket = api; ok(api); }; });
   window.hostpocketLink = link;
-  var names = ['status', 'run', 'job', 'stop', 'read', 'write', 'windows', 'switch', 'look', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
+  var names = ['do', 'history', 'status', 'run', 'job', 'stop', 'read', 'write', 'windows', 'switch', 'look', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
   early.ready.catch(function () {});
   names.forEach(function (n) { early[n] = function () { var a = arguments; return loaded.then(function (api) { return api[n].apply(api, a); }); }; });
   window.hostpocket = early;
@@ -146,6 +159,12 @@ for (const t of TOOLS) api[t.name] = async (args = {}) => {
     $('screen').replaceChildren(img);
     delete r.jpeg; r.shown = 'The picture is on this page under Result.';
   }
+  if (t.name === 'do') {
+    const f = r.front;
+    show([...r.log, '', f ? `In front: ${f.app} — ${f.window ?? ''}` : '', ...(f?.items ?? []).slice(0, 120)].join('\n'));
+    state(r.done ? 'Plan done.' : 'Plan stopped. See why below.');
+    return r;
+  }
   show(r); state(`${t.name} finished.`);
   return r;
 };
@@ -173,9 +192,9 @@ document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('clic
 const does = {
   open: (v) => api.open({ what: v }),
   switch: (v) => api.switch({ title: v }).catch((e) => api.switch({ app: v }).catch(() => { throw e; })),
-  press: (v) => api.act({ steps: [{ press: v }], look: false }),
-  type: (v) => api.act({ steps: [{ type: v }], look: false }),
-  key: (v) => api.act({ steps: [{ key: v }], look: false }),
+  press: (v) => api.do({ plan: `press ${v}\nwait 1` }),
+  type: (v) => api.do({ plan: `type ${v}` }),
+  key: (v) => api.do({ plan: `key ${v}\nwait 1` }),
 };
 document.querySelectorAll('[data-do]').forEach((b) => b.addEventListener('click', () => {
   const v = $(b.dataset.with).value;
@@ -183,6 +202,17 @@ document.querySelectorAll('[data-do]').forEach((b) => b.addEventListener('click'
   state('Working…'); $('screen').replaceChildren(); does[b.dataset.do](v).catch(fail);
 }));
 $('apps').addEventListener('submit', (e) => e.preventDefault());
+$('planform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('plan').value;
+  if (!v.trim()) return state('Write the steps first, one per line.');
+  state('Working…'); $('screen').replaceChildren(); api.do({ plan: v }).catch(fail);
+});
+$('plan').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('planform').requestSubmit(); });
+// A plan in the address: /agent/?do=<steps> runs once connected (link kept per tab).
+const urlPlan = window.hostpocketPlan;
+delete window.hostpocketPlan;
+if (urlPlan) { $('plan').value = urlPlan; get().then(() => $('planform').requestSubmit()).catch(() => {}); }
 api.ready = get().then((x) => x.info);
 window.hostpocketLoaded(api);
 api.ready.catch((e) => status(link ? e.message : $('status').textContent));

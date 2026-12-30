@@ -848,12 +848,143 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         await reach.sessions.sendToTerminal(title, text: text);
         _log(p.name, 'Told “$title”: $text', 'ok');
         return {'sent': true, 'hint': 'Call sessions to see its state.'};
+
+      case 'history':
+        final q = '${a['query'] ?? a['q'] ?? ''}'.trim();
+        if (q.isEmpty || q.length > 120) {
+          throw const AgentSays('Give a word or part of an address, like "beta-dashboard".');
+        }
+        if (!Platform.isMacOS) {
+          throw const AgentSays('Browser history works on a Mac only for now.');
+        }
+        if (p.level != AgentLevel.full &&
+            !await _ok(p,
+                title: 'Search your browser history',
+                detail: 'Find pages matching “$q” in Chrome, Arc, Brave, Edge and Safari history.',
+                always: 'browser history')) {
+          throw const AgentSays('The owner said no.');
+        }
+        final hits = await browserHistory(q);
+        _log(p.name, 'Searched browser history for “$q”: ${hits.length} found', 'ok');
+        if (hits.isEmpty &&
+            await Directory('/Applications/Google Chrome.app').exists()) {
+          // macOS may keep Hostpocket out of Chrome's files: ask Chrome itself.
+          await Process.run('/usr/bin/open', [
+            '-a',
+            'Google Chrome',
+            'chrome://history/?q=${Uri.encodeQueryComponent(q)}'
+          ]);
+          await Future<void>.delayed(const Duration(milliseconds: 1500));
+          final r = await _look();
+          final links = [
+            for (final e in _items(r))
+              if ('${e['kind']}' == 'link')
+                AgentRules.hideSecrets('${e['name']}')
+          ];
+          return {
+            'query': q,
+            'shown': 'Chrome history search is open in front.',
+            'links': links.take(40).toList(),
+            'hint': 'Press the page you want by its name, then look: the '
+                'address bar field holds its address.',
+          };
+        }
+        return {
+          'query': q,
+          'pages': hits,
+          if (hits.isEmpty)
+            'hint': 'Nothing found. Try a shorter word, or check open tabs with windows.',
+        };
     }
     throw AgentSays(
-        'There is no tool called $tool. Call status, run, job, stop, read, write, windows, switch, look, screenshot, open, act, ask, notify, sessions or tell.');
+        'There is no tool called $tool. Call status, run, job, stop, read, write, windows, switch, look, screenshot, open, act, history, ask, notify, sessions or tell.');
   }
 
   static const _byPosition = {'click', 'double', 'right', 'move', 'drag'};
+
+  /// Newest-first pages whose address or title contains [q], across the
+  /// Chromium browsers' profiles and Safari. Reads a copy of each database
+  /// (the browser keeps the original locked). Never throws.
+  @visibleForTesting
+  static Future<List<Map<String, dynamic>>> browserHistory(String q,
+      {String? home}) async {
+    final h = home ?? _home();
+    final like = q.replaceAll("'", "''").replaceAll(RegExp(r'[\x00-\x1f]'), '');
+    final dbs = <(String, String, bool)>[]; // (browser, path, safari)
+    const chromium = {
+      'Chrome': 'Library/Application Support/Google/Chrome',
+      'Arc': 'Library/Application Support/Arc/User Data',
+      'Brave': 'Library/Application Support/BraveSoftware/Brave-Browser',
+      'Edge': 'Library/Application Support/Microsoft Edge',
+      'Chromium': 'Library/Application Support/Chromium',
+    };
+    for (final e in chromium.entries) {
+      final root = Directory('$h/${e.value}');
+      if (!await root.exists()) continue;
+      try {
+        await for (final d in root.list()) {
+          final f = File('${d.path}/History');
+          if (d is Directory && await f.exists()) dbs.add((e.key, f.path, false));
+        }
+      } catch (_) {}
+    }
+    final safari = File('$h/Library/Safari/History.db');
+    if (await safari.exists()) dbs.add(('Safari', safari.path, true));
+
+    final out = <Map<String, dynamic>>[];
+    final tmp = await Directory.systemTemp.createTemp('hp-hist');
+    try {
+      var i = 0;
+      for (final (browser, path, isSafari) in dbs) {
+        final copy = '${tmp.path}/h${i++}';
+        try {
+          await File(path).copy(copy);
+        } catch (_) {
+          continue; // Safari without Full Disk Access, etc.
+        }
+        final sql = isSafari
+            ? "SELECT i.url AS url, v.title AS title, "
+                "CAST((v.visit_time + 978307200) * 1000 AS INTEGER) AS at "
+                "FROM history_items i JOIN history_visits v ON v.history_item = i.id "
+                "WHERE i.url LIKE '%$like%' OR v.title LIKE '%$like%' "
+                "GROUP BY i.url ORDER BY at DESC LIMIT 15;"
+            : "SELECT url, title, "
+                "CAST(last_visit_time / 1000 - 11644473600000 AS INTEGER) AS at "
+                "FROM urls WHERE url LIKE '%$like%' OR title LIKE '%$like%' "
+                "ORDER BY last_visit_time DESC LIMIT 15;";
+        try {
+          final r = await Process.run('/usr/bin/sqlite3', ['-json', '-readonly', copy, sql])
+              .timeout(const Duration(seconds: 8));
+          final text = '${r.stdout}'.trim();
+          if (r.exitCode != 0 || text.isEmpty) continue;
+          for (final row in (jsonDecode(text) as List).cast<Map>()) {
+            out.add({
+              'url': AgentRules.hideSecrets('${row['url']}'),
+              'title': AgentRules.hideSecrets('${row['title'] ?? ''}'),
+              'browser': browser,
+              'at': row['at'],
+            });
+          }
+        } catch (_) {}
+      }
+    } finally {
+      unawaited(tmp.delete(recursive: true).catchError((_) => tmp));
+    }
+    out.sort((x, y) => ((y['at'] as num?) ?? 0).compareTo((x['at'] as num?) ?? 0));
+    final seen = <String>{};
+    return [
+      for (final r in out)
+        if (seen.add('${r['url']}'))
+          {
+            ...r,
+            'when': r['at'] is num
+                ? DateTime.fromMillisecondsSinceEpoch((r['at'] as num).toInt())
+                    .toIso8601String()
+                    .substring(0, 16)
+                : null,
+          }..remove('at'),
+    ].take(15).toList();
+  }
 
   Future<void> _maySee(_Pass p) async {
     if (p.level == AgentLevel.full ||
