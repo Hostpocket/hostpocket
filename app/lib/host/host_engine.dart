@@ -26,6 +26,7 @@ import 'app_catalog.dart';
 import 'claude_sessions.dart';
 import '../core/live_update.dart';
 import 'file_inbox.dart';
+import 'front_watch.dart';
 import 'host_log.dart';
 import 'notify_socket.dart';
 import 'control_center_service.dart';
@@ -81,6 +82,15 @@ class HostEngine extends ChangeNotifier {
   /// sessions; each has its own screen stream, so one can watch a monitor the
   /// other doesn't.
   final _devices = <_Device>[];
+
+  late final _front = FrontWatch(
+    active: () => _devices.any((d) => d.viewing),
+    onChange: (fx) {
+      for (final d in _devices) {
+        if (d.viewing) d.peer.send(Channels.control, fx);
+      }
+    },
+  );
   static const maxDevices = 4;
   bool _running = false;
   Timer? _clipTimer;
@@ -371,6 +381,7 @@ class HostEngine extends ChangeNotifier {
     terminals.unbind(d.peer);
     unawaited(d.screen.stop().catchError((_) {}));
     if (_devices.isEmpty) _clipTimer?.cancel();
+    _front.sync();
     _showConnected();
   }
 
@@ -485,7 +496,12 @@ class HostEngine extends ChangeNotifier {
     peer
         .on(Channels.control)
         .where((m) => m['t'] == 'screen-view')
-        .listen((m) => device.viewing = m['open'] == true);
+        .listen((m) {
+      device.viewing = m['open'] == true;
+      _front.sync();
+      final fx = _front.current;
+      if (device.viewing && fx != null) device.peer.send(Channels.control, fx);
+    });
 
     device
       ..name = result.deviceName ?? 'A device'

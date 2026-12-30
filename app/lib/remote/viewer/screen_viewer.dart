@@ -11,7 +11,9 @@ import '../../core/protocol.dart';
 import '../../ui/liquid_glass.dart';
 import '../../ui/web_semantics.dart';
 import '../remote_engine.dart';
+import 'app_keys.dart';
 import 'app_switcher_sheet.dart';
+import '../../core/dictation.dart';
 import 'viewer_actions_sheet.dart';
 import 'fit_size.dart';
 import 'mac_keyboard.dart';
@@ -122,8 +124,132 @@ class _ScreenViewerState extends State<ScreenViewer> {
     if (!_phoneUi || !_isPortrait(c)) return 0;
     if (!_padOn && !_macKeys) return 0;
     final w = MediaQuery.sizeOf(c).width;
-    return MacKeyboard.heightFor(w) + MediaQuery.paddingOf(c).bottom;
+    return MacKeyboard.heightFor(w) +
+        AppStrip.height +
+        MediaQuery.paddingOf(c).bottom;
   }
+
+  // --- app strip, Quick Open, dictation, auto keyboard -----------------------
+  bool _listening = false;
+  String _partial = '';
+  bool _dictated = false; // a final phrase landed this session (add a space)
+
+  /// The keyboard opened itself for a Mac text field (so it may close itself).
+  bool _autoOpened = false;
+  DateTime _userHidAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _onFront() {
+    if (!mounted || !_phoneUi) return;
+    final text = engine.front.value?['text'] == true;
+    setState(() {
+      if (text &&
+          !_macKeys &&
+          DateTime.now().difference(_userHidAt) > const Duration(seconds: 3)) {
+        _macKeys = true;
+        _autoOpened = true;
+      } else if (!text && _macKeys && _autoOpened) {
+        _macKeys = false;
+        _autoOpened = false;
+      }
+    });
+  }
+
+  List<AppKey> get _appKeys => appKeysFor('${engine.front.value?['bid'] ?? ''}',
+      os: '${engine.hostInfo?['os'] ?? 'macos'}');
+
+  Widget _appStrip(BuildContext c) => ValueListenableBuilder(
+        valueListenable: engine.front,
+        builder: (_, fx, __) => AppStrip(
+          keys: _appKeys,
+          appName: fx?['name'] as String?,
+          onKey: (k) {
+            _autoOpened = false;
+            _macKey(k.key, k.mods);
+          },
+          onQuickOpen: () => _quickOpen(c),
+          onMic: _dictate,
+          listening: _listening,
+        ),
+      );
+
+  void _quickOpen(BuildContext c) => showAppSwitcherSheet(c, engine,
+      quick: QuickOpenActions(type: _macText, key: _macKey));
+
+  void _dictate() {
+    HapticFeedback.mediumImpact();
+    if (_listening) {
+      Dictation.stop();
+      setState(() => _listening = false);
+      return;
+    }
+    final ok = Dictation.start(
+      onFinal: (t) {
+        final text = t.trim();
+        if (text.isEmpty) return;
+        _macText(_dictated ? ' $text' : text);
+        _dictated = true;
+        if (mounted) setState(() => _partial = '');
+      },
+      onPartial: (p) {
+        if (mounted) setState(() => _partial = p);
+      },
+      onEnd: () {
+        if (!mounted) return;
+        setState(() {
+          _listening = false;
+          _partial = '';
+        });
+      },
+      onError: (e) {
+        if (!mounted) return;
+        setState(() => _listening = false);
+        if (e == 'not-allowed' || e == 'service-not-allowed') {
+          _useSystemMic();
+        }
+      },
+    );
+    if (ok) {
+      setState(() {
+        _listening = true;
+        _dictated = false;
+      });
+    } else {
+      _useSystemMic();
+    }
+  }
+
+  /// No speech API here: open the phone's own keyboard, whose mic key
+  /// dictates straight into the computer through the capture field.
+  void _useSystemMic() {
+    _keyboardFocus.requestFocus();
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+      content: Text('Tap the mic on your phone keyboard to dictate'),
+      duration: Duration(seconds: 3),
+    ));
+  }
+
+  Widget _dictationCaption() => IgnorePointer(
+        child: Center(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xE61C1C1E),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.mic_rounded, size: 16, color: Color(0xFF0A84FF)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(_partial.isEmpty ? 'Listening…' : _partial,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 14)),
+              ),
+            ]),
+          ),
+        ),
+      );
 
   void _padMove(Offset delta) {
     final r = _fittedVideoRect();
@@ -197,13 +323,22 @@ class _ScreenViewerState extends State<ScreenViewer> {
 
   void _toggleMacKeys() {
     HapticFeedback.lightImpact();
+    _autoOpened = false;
+    if (_macKeys) _userHidAt = DateTime.now();
     setState(() => _macKeys = !_macKeys);
   }
 
   Widget _macKeyboard() => MacKeyboard(
-        onText: _macText,
-        onKey: _macKey,
+        onText: (t) {
+          _autoOpened = false;
+          _macText(t);
+        },
+        onKey: (k, m) {
+          _autoOpened = false;
+          _macKey(k, m);
+        },
         onHide: _toggleMacKeys,
+        onMic: _dictate,
       );
 
   Widget _padCorner(IconData icon, String label, VoidCallback onTap) =>
@@ -258,6 +393,19 @@ class _ScreenViewerState extends State<ScreenViewer> {
             ),
             gap(),
             _glassButton(
+              icon: Icons.search_rounded,
+              label: 'Quick Open',
+              onTap: () => _quickOpen(c),
+            ),
+            gap(),
+            _glassButton(
+              icon: _listening ? Icons.mic_rounded : Icons.mic_none_rounded,
+              label: _listening ? 'Stop dictation' : 'Dictate',
+              toggled: _listening,
+              onTap: _dictate,
+            ),
+            gap(),
+            _glassButton(
               icon: Icons.apps_rounded,
               label: 'Open app dock',
               onTap: () => showAppSwitcherSheet(c, engine),
@@ -296,38 +444,44 @@ class _ScreenViewerState extends State<ScreenViewer> {
       height: h,
       color: const Color(0xFF0B0B0C),
       padding: EdgeInsets.only(bottom: bottom),
-      child: _macKeys
-          ? _macKeyboard()
-          : Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: TrackpadSurface(
-                      onMove: _padMove,
-                      onClick: _padClick,
-                      onScroll: _padScroll,
-                      onDragStart: () => _padDrag(true),
-                      onDragEnd: () => _padDrag(false),
-                      onSwipe3: _padSwipe,
-                      onPinch: _padPinch,
+      child: Column(children: [
+        _appStrip(c),
+        Expanded(
+            child: _macKeys
+                ? _macKeyboard()
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: TrackpadSurface(
+                            onMove: _padMove,
+                            onClick: _padClick,
+                            onScroll: _padScroll,
+                            onDragStart: () => _padDrag(true),
+                            onDragEnd: () => _padDrag(false),
+                            onSwipe3: _padSwipe,
+                            onPinch: _padPinch,
+                          ),
+                        ),
+                        Positioned(
+                          left: 2,
+                          bottom: 2,
+                          child: _padCorner(Icons.keyboard_rounded,
+                              'Show Mac keyboard', _toggleMacKeys),
+                        ),
+                        Positioned(
+                          right: 2,
+                          bottom: 2,
+                          child: _padCorner(
+                              Icons.expand_more_rounded,
+                              'Hide trackpad',
+                              () => setState(() => _padOn = false)),
+                        ),
+                      ],
                     ),
-                  ),
-                  Positioned(
-                    left: 2,
-                    bottom: 2,
-                    child: _padCorner(Icons.keyboard_rounded,
-                        'Show Mac keyboard', _toggleMacKeys),
-                  ),
-                  Positioned(
-                    right: 2,
-                    bottom: 2,
-                    child: _padCorner(Icons.expand_more_rounded,
-                        'Hide trackpad', () => setState(() => _padOn = false)),
-                  ),
-                ],
-              ),
-            ),
+                  )),
+      ]),
     );
   }
 
@@ -572,6 +726,7 @@ class _ScreenViewerState extends State<ScreenViewer> {
   void initState() {
     super.initState();
     engine.addListener(_refresh);
+    engine.front.addListener(_onFront);
     engine.renderer.addListener(_onRenderer);
     _armSlowTimer();
     _watchFrames();
@@ -618,6 +773,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
     engine.setScreenView(false); // stop capture so host DRM playback works
     if (kIsWeb && _desktop) BrowserContextMenu.enableContextMenu();
     engine.removeListener(_refresh);
+    engine.front.removeListener(_onFront);
+    if (_listening) Dictation.stop();
     _keyboardFocus.dispose();
     _desktopFocus.dispose();
     _textController.dispose();
@@ -1113,7 +1270,8 @@ class _ScreenViewerState extends State<ScreenViewer> {
     final portrait = _isPortrait(context);
     final landscapeKeys = _phoneUi && _macKeys && !portrait;
     final landscapeKeysH = landscapeKeys
-        ? MacKeyboard.heightFor(MediaQuery.sizeOf(context).width)
+        ? MacKeyboard.heightFor(MediaQuery.sizeOf(context).width) +
+            AppStrip.height
         : 0.0;
     if (landscapeKeys) _bottomObscured += landscapeKeysH;
     final rail = _phoneUi && !portrait;
@@ -1405,9 +1563,23 @@ class _ScreenViewerState extends State<ScreenViewer> {
                   child: Padding(
                     padding: EdgeInsets.only(
                         bottom: MediaQuery.paddingOf(context).bottom),
-                    child:
-                        SizedBox(height: landscapeKeysH, child: _macKeyboard()),
+                    child: SizedBox(
+                        height: landscapeKeysH,
+                        child: ColoredBox(
+                          color: const Color(0xFF0B0B0C),
+                          child: Column(children: [
+                            _appStrip(context),
+                            Expanded(child: _macKeyboard()),
+                          ]),
+                        )),
                   ),
+                ),
+              if (_listening)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: (panelH > 0 ? panelH : _bottomObscured) + 12,
+                  child: _dictationCaption(),
                 ),
               if (_keyboardVisible)
                 Positioned(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/key_click.dart';
 import '../../ui/tether_style.dart';
 
 /// A local keyboard. The owner sends [onText] and [onKey] to the computer.
@@ -279,84 +280,91 @@ class _MacKeyboardState extends State<MacKeyboard> {
             if (_arrows) arrows,
           ], height * 2 + 4),
         ];
-        final rows = compact ? compactRows : [
-          _row([
-            if (_function) ...[
-              for (var i = 1; i <= 12; i++) _key('f$i', label: 'F$i'),
-              _key('mediaprev',
-                  label: 'Previous track', icon: Icons.skip_previous),
-              _key('playpause', label: 'Play or pause', icon: Icons.play_arrow),
-              _key('medianext', label: 'Next track', icon: Icons.skip_next),
-            ] else
-              for (final key in '`1234567890-='.split(''))
-                _key(key, text: true),
-            _key('backspace',
-                label: 'Delete',
-                icon: Icons.backspace_outlined,
-                repeat: true,
-                weight: _function ? 1 : 1.5),
-          ], height),
-          _row([
-            _key('tab', label: 'Tab', weight: 1.5),
-            for (final key in r'qwertyuiop[]\'.split('')) _key(key, text: true),
-          ], height),
-          _row([
-            Expanded(
-                flex: 15,
-                child: _KeyboardKey(
-                  label: 'Caps lock',
-                  display: 'caps',
-                  sound: widget.sound,
-                  state: _caps ? 'On' : 'Off',
-                  active: _caps,
-                  begin: () => () => setState(() => _caps = !_caps),
-                )),
-            for (final key in "asdfghjkl;'".split('')) _key(key, text: true),
-            _key('enter', label: 'Return', weight: 2),
-          ], height),
-          _row([
-            _modifier('shift', 'Left Shift', 'shift', weight: 2),
-            for (final key in 'zxcvbnm,./'.split('')) _key(key, text: true),
-            _modifier('shift', 'Right Shift', 'shift', weight: 2),
-          ], height),
-          _row([
-            _key('escape', label: 'Esc'),
-            _modifier('ctrl', 'Control', 'ctrl'),
-            _modifier('alt', 'Left Option', 'opt'),
-            _modifier('meta', 'Left Command', 'cmd'),
-            _key(' ', label: 'Space', text: true, weight: 3),
-            _modifier('meta', 'Right Command', 'cmd'),
-            _modifier('alt', 'Right Option', 'opt'),
-            if (_arrows)
-              Expanded(
-                  flex: 30,
-                  child: Column(children: [
-                    _row([
-                      const Expanded(child: SizedBox()),
-                      _key('up',
-                          label: 'Up arrow',
-                          icon: Icons.arrow_upward,
-                          repeat: true),
-                      const Expanded(child: SizedBox()),
-                    ], height),
-                    const SizedBox(height: 4),
-                    _row([
-                      _key('left',
-                          label: 'Left arrow',
-                          icon: Icons.arrow_back,
-                          repeat: true),
-                      _key('down',
-                          label: 'Down arrow',
-                          icon: Icons.arrow_downward,
-                          repeat: true),
-                      _key('right',
-                          label: 'Right arrow',
-                          icon: Icons.arrow_forward,
-                          repeat: true),
-                    ], height),
-                  ])),
-          ], height * 2 + 4),
-        ];
+        final rows = compact
+            ? compactRows
+            : [
+                _row([
+                  if (_function) ...[
+                    for (var i = 1; i <= 12; i++) _key('f$i', label: 'F$i'),
+                    _key('mediaprev',
+                        label: 'Previous track', icon: Icons.skip_previous),
+                    _key('playpause',
+                        label: 'Play or pause', icon: Icons.play_arrow),
+                    _key('medianext',
+                        label: 'Next track', icon: Icons.skip_next),
+                  ] else
+                    for (final key in '`1234567890-='.split(''))
+                      _key(key, text: true),
+                  _key('backspace',
+                      label: 'Delete',
+                      icon: Icons.backspace_outlined,
+                      repeat: true,
+                      weight: _function ? 1 : 1.5),
+                ], height),
+                _row([
+                  _key('tab', label: 'Tab', weight: 1.5),
+                  for (final key in r'qwertyuiop[]\'.split(''))
+                    _key(key, text: true),
+                ], height),
+                _row([
+                  Expanded(
+                      flex: 15,
+                      child: _KeyboardKey(
+                        label: 'Caps lock',
+                        display: 'caps',
+                        sound: widget.sound,
+                        state: _caps ? 'On' : 'Off',
+                        active: _caps,
+                        begin: () => () => setState(() => _caps = !_caps),
+                      )),
+                  for (final key in "asdfghjkl;'".split(''))
+                    _key(key, text: true),
+                  _key('enter', label: 'Return', weight: 2),
+                ], height),
+                _row([
+                  _modifier('shift', 'Left Shift', 'shift', weight: 2),
+                  for (final key in 'zxcvbnm,./'.split(''))
+                    _key(key, text: true),
+                  _modifier('shift', 'Right Shift', 'shift', weight: 2),
+                ], height),
+                _row([
+                  _key('escape', label: 'Esc'),
+                  _modifier('ctrl', 'Control', 'ctrl'),
+                  _modifier('alt', 'Left Option', 'opt'),
+                  _modifier('meta', 'Left Command', 'cmd'),
+                  _key(' ', label: 'Space', text: true, weight: 3),
+                  _modifier('meta', 'Right Command', 'cmd'),
+                  _modifier('alt', 'Right Option', 'opt'),
+                  if (_arrows)
+                    Expanded(
+                        flex: 30,
+                        child: Column(children: [
+                          _row([
+                            const Expanded(child: SizedBox()),
+                            _key('up',
+                                label: 'Up arrow',
+                                icon: Icons.arrow_upward,
+                                repeat: true),
+                            const Expanded(child: SizedBox()),
+                          ], height),
+                          const SizedBox(height: 4),
+                          _row([
+                            _key('left',
+                                label: 'Left arrow',
+                                icon: Icons.arrow_back,
+                                repeat: true),
+                            _key('down',
+                                label: 'Down arrow',
+                                icon: Icons.arrow_downward,
+                                repeat: true),
+                            _key('right',
+                                label: 'Right arrow',
+                                icon: Icons.arrow_forward,
+                                repeat: true),
+                          ], height),
+                        ])),
+                ], height * 2 + 4),
+              ];
         return RepaintBoundary(
           child: SizedBox(
             height: MacKeyboard.heightFor(width),
@@ -451,7 +459,7 @@ class _KeyboardKeyState extends State<_KeyboardKey> {
 
   void _feedback() {
     HapticFeedback.selectionClick();
-    if (widget.sound) SystemSound.play(SystemSoundType.click);
+    if (widget.sound) keyClick();
   }
 
   void _down(TapDownDetails details) {

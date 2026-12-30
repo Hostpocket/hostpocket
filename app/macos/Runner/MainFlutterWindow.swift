@@ -167,6 +167,20 @@ class MainFlutterWindow: NSWindow {
             result(out)
           }
         }
+      case "front":
+        // Front app + whether a text input has focus. Polled ~2x/s by the
+        // host only while a phone is watching; one AX read, cheap.
+        let app = NSWorkspace.shared.frontmostApplication
+        let out: [String: Any] = [
+          "bid": app?.bundleIdentifier ?? "",
+          "name": app?.localizedName ?? "",
+          "path": app?.bundleURL?.path ?? "",
+        ]
+        DispatchQueue.global(qos: .userInitiated).async {
+          var o = out
+          o["text"] = FrontFocus.textFocused()
+          DispatchQueue.main.async { result(o) }
+        }
       case "elements":
         // Slow apps answer slowly: never on the main thread.
         DispatchQueue.global(qos: .userInitiated).async {
@@ -202,6 +216,31 @@ class MainFlutterWindow: NSWindow {
     }
 
     super.awakeFromNib()
+  }
+}
+
+/// Is the focused UI element something you type into?
+enum FrontFocus {
+  static let roles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+  static func textFocused() -> Bool {
+    guard AXIsProcessTrusted() else { return false }
+    let sys = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(sys, 0.25)
+    var f: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &f) == .success,
+      let fv = f, CFGetTypeID(fv) == AXUIElementGetTypeID() else { return false }
+    let el = fv as! AXUIElement
+    var r: CFTypeRef?
+    let role = AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &r) == .success
+      ? (r as? String ?? "") : ""
+    if roles.contains(role) { return true }
+    // Web pages / Electron: contenteditable areas report AXWebArea or groups
+    // with a settable value or an insertion point.
+    var settable: DarwinBoolean = false
+    if AXUIElementIsAttributeSettable(el, kAXValueAttribute as CFString, &settable) == .success,
+      settable.boolValue, role != "AXSlider", role != "AXCheckBox" { return true }
+    var ip: CFTypeRef?
+    return AXUIElementCopyAttributeValue(el, "AXInsertionPointLineNumber" as CFString, &ip) == .success
   }
 }
 

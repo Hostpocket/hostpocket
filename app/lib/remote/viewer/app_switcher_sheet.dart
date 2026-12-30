@@ -10,21 +10,37 @@ import '../remote_engine.dart';
 /// leaving the live screen. Tap an app = bring it to the front (launches it
 /// if it isn't running). The small windows button opens that app's window
 /// switcher, which for Chrome-family browsers also lists every tab.
-Future<void> showAppSwitcherSheet(BuildContext context, RemoteEngine engine) {
+Future<void> showAppSwitcherSheet(BuildContext context, RemoteEngine engine,
+    {QuickOpenActions? quick}) {
   engine.dockRequestRunning();
   if (engine.dockCatalog == null) engine.dockRequestList();
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _AppSwitcherSheet(engine: engine, viewerContext: context),
+    builder: (_) =>
+        _AppSwitcherSheet(engine: engine, viewerContext: context, quick: quick),
   );
 }
 
+/// Quick Open: the switcher with a focused search box that also types text,
+/// runs Spotlight, or opens a website — whatever you wrote.
+class QuickOpenActions {
+  const QuickOpenActions({required this.type, required this.key});
+
+  /// Send text to the computer.
+  final void Function(String text) type;
+
+  /// Press a key with modifiers (cmd is remapped for Windows/Linux).
+  final void Function(String key, List<String> mods) key;
+}
+
 class _AppSwitcherSheet extends StatefulWidget {
-  const _AppSwitcherSheet({required this.engine, required this.viewerContext});
+  const _AppSwitcherSheet(
+      {required this.engine, required this.viewerContext, this.quick});
   final RemoteEngine engine;
   final BuildContext viewerContext;
+  final QuickOpenActions? quick;
 
   @override
   State<_AppSwitcherSheet> createState() => _AppSwitcherSheetState();
@@ -47,6 +63,61 @@ class _AppSwitcherSheetState extends State<_AppSwitcherSheet> {
   void _askIcons(Iterable<String> ids) {
     final fresh = ids.where(_iconsAsked.add).toList();
     if (fresh.isNotEmpty) engine.dockRequestIcons(fresh);
+  }
+
+  bool get _mac {
+    final os = engine.hostInfo?['os'];
+    return os == null || os == 'macos';
+  }
+
+  static final _urlish =
+      RegExp(r'^(https?://)?[\w-]+(\.[\w-]+)+(:\d+)?(/\S*)?$');
+
+  /// Quick Open actions for what's typed. Each closes the sheet first.
+  List<(IconData, String, VoidCallback)> _actions(String raw) {
+    final quick = widget.quick;
+    final q = raw.trim();
+    if (quick == null || q.isEmpty) return const [];
+    void run(void Function() f) {
+      HapticFeedback.mediumImpact();
+      Navigator.of(context).pop();
+      f();
+    }
+
+    return [
+      if (_urlish.hasMatch(q) && !q.contains(' '))
+        (
+          Icons.public_rounded,
+          'Open $q',
+          () => run(
+              () => engine.ccOpenUrl(q.startsWith('http') ? q : 'https://$q')),
+        ),
+      (
+        Icons.keyboard_return_rounded,
+        'Type “$q” and press Return',
+        () => run(() {
+              quick.type(q);
+              quick.key('enter', const []);
+            }),
+      ),
+      (Icons.text_fields_rounded, 'Type “$q”', () => run(() => quick.type(q))),
+      if (_mac)
+        (
+          Icons.manage_search_rounded,
+          'Search the Mac for “$q”',
+          () => run(() async {
+                quick.key('space', const ['meta']);
+                await Future<void>.delayed(const Duration(milliseconds: 350));
+                quick.type(q);
+              }),
+        ),
+    ];
+  }
+
+  void _submit(String raw, List<DockApp> apps) {
+    if (apps.isNotEmpty) return _open(apps.first);
+    final a = _actions(raw);
+    if (a.isNotEmpty) a.first.$3();
   }
 
   void _open(DockApp app) {
@@ -119,19 +190,26 @@ class _AppSwitcherSheetState extends State<_AppSwitcherSheet> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const Text('Switch app',
+                      Text(widget.quick != null ? 'Quick Open' : 'Switch app',
                           style: TextStyle(
                               color: Colors.white,
                               fontSize: 17,
                               fontWeight: FontWeight.w700)),
                       const SizedBox(height: 10),
                       TextField(
+                        autofocus: widget.quick != null,
+                        textInputAction: TextInputAction.go,
+                        autocorrect: false,
+                        onSubmitted: (v) =>
+                            _submit(v, [...shown, ...launchable]),
                         onChanged: (v) => setState(() => _query = v),
                         style:
                             const TextStyle(color: Colors.white, fontSize: 16),
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: 'Search apps',
+                          hintText: widget.quick != null
+                              ? 'App, website, or text to type'
+                              : 'Search apps',
                           hintStyle: const TextStyle(color: Colors.white38),
                           prefixIcon: const Icon(Icons.search,
                               color: Colors.white54, size: 20),
@@ -148,7 +226,23 @@ class _AppSwitcherSheetState extends State<_AppSwitcherSheet> {
                         child: ListView(
                           shrinkWrap: true,
                           children: [
-                            if (shown.isEmpty && launchable.isEmpty)
+                            for (final (icon, label, onTap) in _actions(_query))
+                              ListTile(
+                                dense: true,
+                                contentPadding:
+                                    const EdgeInsets.symmetric(horizontal: 4),
+                                leading:
+                                    Icon(icon, color: Colors.white70, size: 20),
+                                title: Text(label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 15)),
+                                onTap: onTap,
+                              ),
+                            if (shown.isEmpty &&
+                                launchable.isEmpty &&
+                                widget.quick == null)
                               Padding(
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 24),
@@ -157,8 +251,8 @@ class _AppSwitcherSheetState extends State<_AppSwitcherSheet> {
                                     engine.dockRunning.isEmpty && q.isEmpty
                                         ? 'Loading open apps…'
                                         : 'No matching apps',
-                                    style: const TextStyle(
-                                        color: Colors.white54),
+                                    style:
+                                        const TextStyle(color: Colors.white54),
                                   ),
                                 ),
                               ),

@@ -17,13 +17,15 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   }
 
+  late RemoteEngine engine;
+
   Future<void> pump(WidgetTester t, Size size,
       {TargetPlatform platform = TargetPlatform.iOS}) async {
     debugDefaultTargetPlatformOverride = platform;
     t.view.physicalSize = size * 3;
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
-    final engine = RemoteEngine(
+    engine = RemoteEngine(
         signalingUrl: Uri.parse('wss://x/ws'),
         hostDeviceId: 'T',
         deviceName: 't');
@@ -40,6 +42,46 @@ void main() {
     await t.pump();
     expect(find.byType(MacKeyboard), findsOneWidget);
     expect(find.byType(TrackpadSurface), findsNothing);
+    expect(t.takeException(), isNull);
+    await done(t);
+  });
+
+  testWidgets('Mac text field focus opens the keyboard; leaving closes it',
+      (t) async {
+    ScreenViewer.touchOverride = true;
+    await pump(t, const Size(390, 844));
+    expect(find.byType(MacKeyboard), findsNothing);
+    engine.front.value = {
+      'bid': 'com.google.Chrome',
+      'name': 'Chrome',
+      'text': true
+    };
+    await t.pump();
+    expect(find.byType(MacKeyboard), findsOneWidget);
+    expect(find.bySemanticsLabel('Reload'), findsOneWidget);
+    expect(find.bySemanticsLabel('Quick Open'), findsOneWidget);
+    engine.front.value = {
+      'bid': 'com.google.Chrome',
+      'name': 'Chrome',
+      'text': false
+    };
+    await t.pump();
+    expect(find.byType(MacKeyboard), findsNothing);
+    expect(t.takeException(), isNull);
+    await done(t);
+  });
+
+  testWidgets('Quick Open sheet offers to type what you wrote', (t) async {
+    ScreenViewer.touchOverride = true;
+    await pump(t, const Size(390, 844));
+    await t.tap(find.bySemanticsLabel('Quick Open'));
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await t.enterText(find.byType(TextField).last, 'hello');
+    await t.pump();
+    expect(find.text('Type “hello”'), findsOneWidget);
+    expect(find.text('Search the Mac for “hello”'), findsOneWidget);
     expect(t.takeException(), isNull);
     await done(t);
   });

@@ -127,6 +127,10 @@ class RemoteEngine extends ChangeNotifier {
   /// Host metadata (displays for the picker, etc.).
   Map<String, dynamic>? hostInfo;
 
+  /// Front app on the computer and whether a text field has focus
+  /// (`{bid, name, text}`), pushed by the host while the screen is watched.
+  final front = ValueNotifier<Map<String, dynamic>?>(null);
+
   /// Live host vitals (battery, charging, awake) — from host-info + periodic
   /// vitals messages. Drives the dashboard status row.
   Map<String, dynamic>? vitals;
@@ -753,6 +757,8 @@ class RemoteEngine extends ChangeNotifier {
         case 'cc-state':
           ccState = msg;
           notifyListeners();
+        case 'fx':
+          front.value = Map<String, dynamic>.from(msg);
         case 'dk-list':
           dockCatalog = [
             for (final a in (msg['apps'] as List? ?? const []))
