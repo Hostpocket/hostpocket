@@ -989,13 +989,30 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             'Google Chrome',
             'chrome://history/?q=${Uri.encodeQueryComponent(q)}'
           ]);
-          await Future<void>.delayed(const Duration(milliseconds: 1500));
-          final r = await _look();
-          final links = [
-            for (final e in _items(r))
-              if ('${e['kind']}' == 'link')
-                AgentRules.hideSecrets('${e['name']}')
-          ];
+          // Wait for the results, not a fixed time.
+          var r = <String, dynamic>{};
+          final until = DateTime.now().add(const Duration(seconds: 8));
+          while (DateTime.now().isBefore(until)) {
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+            try {
+              r = await _look();
+            } on AgentSays {
+              continue;
+            }
+            if (_items(r).any((e) => RegExp(r'search results|No results', caseSensitive: false)
+                .hasMatch('${e['name']}'))) {
+              break;
+            }
+          }
+          final items = _items(r);
+          final links = <String>[];
+          for (var i = 0; i < items.length; i++) {
+            final e = items[i];
+            if ('${e['kind']}' != 'link' || '${e['name']}' == 'profile is managed') continue;
+            final next = i + 1 < items.length ? items[i + 1] : null;
+            final site = next != null && '${next['kind']}' == 'text' ? ' (${next['name']})' : '';
+            links.add(AgentRules.hideSecrets('${e['name']}$site'));
+          }
           return {
             'query': q,
             'shown': 'Chrome history search is open in front.',
@@ -1366,6 +1383,13 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       List<Map<String, dynamic>> items, String what) {
     var q = what.trim().toLowerCase();
     String? kind;
+    // "Qmin beta #2": the second of several with that name, top to bottom.
+    int? nth;
+    final n = RegExp(r'\s+#(\d{1,2})$').firstMatch(q);
+    if (n != null) {
+      nth = int.parse(n.group(1)!);
+      q = q.substring(0, n.start).trim();
+    }
     // "button: Save", the way look writes it.
     final m = RegExp(r'^([a-z ]+): (.+)$').firstMatch(q);
     if (m != null && items.any((e) => e['kind'] == m.group(1))) {
@@ -1388,10 +1412,16 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
           .where((e) => !const {'text', 'image', 'cell', 'row'}.contains(e['kind']))
           .toList();
       if (real.isNotEmpty) hit = real;
+      if (nth != null && hit.isNotEmpty) {
+        if (nth < 1 || nth > hit.length) {
+          throw AgentSays('Only ${hit.length} things fit "$q".');
+        }
+        return hit[nth - 1];
+      }
       if (hit.length == 1) return hit.first;
       if (hit.length > 1) {
         throw AgentSays(
-            'Several things fit "$what": ${hit.take(8).map((e) => '${e['kind']}: ${e['name']}').join('; ')}. Give the whole name, or take a screenshot and click.');
+            'Several things fit "$what": ${hit.take(8).map((e) => '${e['kind']}: ${e['name']}').join('; ')}. Give the whole name, add #1 for the first (#2 the second…), or take a screenshot and click.');
       }
     }
     throw AgentSays(

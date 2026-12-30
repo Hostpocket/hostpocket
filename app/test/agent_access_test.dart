@@ -124,6 +124,16 @@ void main() {
     expect(s[2], {'tool': 'open', 'arg': 'Google Chrome'});
   });
 
+  test('press NAME #2 picks the second of several with one name', () {
+    final items = [
+      {'kind': 'link', 'name': 'Qmin beta', 'y': 1},
+      {'kind': 'link', 'name': 'Qmin beta', 'y': 2},
+    ];
+    expect(AgentAccess.pickItem(items, 'Qmin beta #2')['y'], 2);
+    expect(() => AgentAccess.pickItem(items, 'Qmin beta'), throwsA(isA<AgentSays>()));
+    expect(() => AgentAccess.pickItem(items, 'Qmin beta #3'), throwsA(isA<AgentSays>()));
+  });
+
   test('url reads the browser address field', () {
     expect(AgentAccess.frontUrl([
       {'kind': 'field', 'name': 'Address and search bar', 'value': 'beta-dashboard.example.com/x'}
