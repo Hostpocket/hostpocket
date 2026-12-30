@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
@@ -88,6 +91,48 @@ Future<web.ServiceWorkerRegistration> _notifyWorker() async {
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
   return reg;
+}
+
+/// Lock-screen notifications from the computer while this app is closed
+/// (Web Push). Needs notification permission already. Returns the
+/// subscription {endpoint, p256dh, auth}, or null where unsupported.
+Future<Map<String, String>?> pushSubscribe(String vapidB64Url) async {
+  try {
+    if (web.Notification.permission != 'granted') return null;
+    final reg = await _notifyWorker();
+    final pm = (reg as JSObject)['pushManager'] as JSObject?;
+    if (pm == null) return null;
+    var pad = vapidB64Url.replaceAll('-', '+').replaceAll('_', '/');
+    while (pad.length % 4 != 0) {
+      pad += '=';
+    }
+    final key = Uint8List.fromList(base64Decode(pad));
+    JSObject? sub = await (pm.callMethod<JSPromise<JSObject?>>('getSubscription'.toJS)).toDart;
+    if (sub != null) {
+      // Made for another computer's key: replace it.
+      final opts = sub['options'] as JSObject?;
+      final had = opts?['applicationServerKey'];
+      if (had != null && had.isA<JSArrayBuffer>()) {
+        final old = (had as JSArrayBuffer).toDart.asUint8List();
+        if (old.length != key.length || !Iterable.generate(key.length).every((i) => old[i] == key[i])) {
+          await (sub.callMethod<JSPromise<JSAny?>>('unsubscribe'.toJS)).toDart;
+          sub = null;
+        }
+      }
+    }
+    sub ??= await (pm.callMethod<JSPromise<JSObject>>('subscribe'.toJS,
+            {'userVisibleOnly': true, 'applicationServerKey': key.toJS}.jsify()))
+        .toDart;
+    final j = (sub.callMethod<JSObject>('toJSON'.toJS)).dartify() as Map;
+    final keys = (j['keys'] as Map?) ?? const {};
+    return {
+      'endpoint': '${j['endpoint']}',
+      'p256dh': '${keys['p256dh']}',
+      'auth': '${keys['auth']}',
+    };
+  } catch (_) {
+    return null;
+  }
 }
 
 /// 'granted', 'denied', 'default' (not asked yet) or 'unsupported'.

@@ -24,7 +24,7 @@ export const TOOLS = [
   { name: 'write', text: 'Create or replace a text file.', args: { path: ['string', 'Path', true], text: ['string', 'The whole new content', true] } },
   { name: 'windows', text: 'Every open window, with its app, title and browser tabs.', args: {} },
   { name: 'switch', text: 'Bring a window or browser tab to the front, by app, title or both.', args: { app: ['string', 'App name, like Code'], title: ['string', 'Part of the window or tab title'] } },
-  { name: 'look', text: 'The window in front as text: its buttons, fields, links and their names. Faster and surer than a picture.', args: {} },
+  { name: 'look', text: 'The window in front as text: each thing with an id (e12), its kind and name, links with their address. Use the id to act on exactly that thing: press e12. Faster and surer than a picture.', args: {} },
   { name: 'screenshot', text: 'A picture of the main screen, for what look cannot describe.', args: {} },
   { name: 'open', text: 'Open an app by name, or a web address in the browser.', args: { what: ['string', 'App name or address', true] } },
   { name: 'act', text: 'Use the mouse and keyboard. Best by name: {"press":"Send"} clicks the thing called Send in the window in front. Also {"type":"text"}, {"key":"cmd+l"}, {"scroll":-5}, {"wait":1}. By place, in pixels of the last screenshot: {"click":[x,y]}, {"double":[x,y]}, {"right":[x,y]}, {"drag":[x,y,x2,y2]}. Returns a new screenshot unless look is false.', args: { steps: ['array', 'Up to 30 steps', true], look: ['boolean', 'false to skip the screenshot'] } },
@@ -51,6 +51,7 @@ How to work well here
    - Otherwise write the whole plan and send it with do, one step per line. One do with ten steps is ten times faster than ten calls.
    - Use "wait for TEXT" instead of guessing waits, "fill FIELD = TEXT" instead of press + type, find to locate a page, url to read an address.
    - mouse and keyboard calls answer with the window in front as text, so you rarely need look.
+   - press e12 / fill e7 = text use the id from the last look: exact, and pressing happens without moving the owner's mouse where the app allows it.
    - When a new task worked, save it as a recipe with {blanks}.
 1. Start with status. It says what you may do and where the home folder is.
 2. Pick the shortest way: a command (run) beats the keyboard, the keyboard beats pressing things by name, and that beats clicking in a picture.

@@ -39,5 +39,7 @@ Future<PickedFile?> pickFile() async => null;
 
 String notificationPermission() => 'unsupported';
 
+Future<Map<String, String>?> pushSubscribe(String vapidB64Url) async => null;
+
 /// A finger is the main pointer (phone, tablet).
 bool touchScreen() => Platform.isIOS || Platform.isAndroid;

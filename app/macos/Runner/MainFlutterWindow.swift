@@ -1,5 +1,6 @@
 import ApplicationServices
 import Cocoa
+import CryptoKit
 import ScreenCaptureKit
 import FlutterMacOS
 import macos_window_utils
@@ -187,6 +188,17 @@ class MainFlutterWindow: NSWindow {
           let out = ScreenWords.read()
           DispatchQueue.main.async { result(out) }
         }
+      case "idle":
+        // Seconds since the last real keyboard/mouse/trackpad event.
+        let any = CGEventType(rawValue: ~0)!
+        result(CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any))
+      case "axAct":
+        let ref = args["ref"] as? Int ?? 0
+        let action = args["action"] as? String ?? "press"
+        DispatchQueue.global(qos: .userInitiated).async {
+          let out = ScreenWords.act(ref: ref, action: action)
+          DispatchQueue.main.async { result(out) }
+        }
       case "focus":
         guard let path = args["path"] as? String, let wid = args["wid"] as? Int
         else { result(false); return }
@@ -215,7 +227,120 @@ class MainFlutterWindow: NSWindow {
       }
     }
 
+    // Web Push to the owner's phone (RFC 8030/8291/8292): this Mac signs
+    // and encrypts; Apple/Google/Mozilla only carry bytes they can't read.
+    let push = FlutterMethodChannel(
+      name: "tether/push",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    push.setMethodCallHandler { call, result in
+      let args = call.arguments as? [String: Any] ?? [:]
+      guard #available(macOS 11.0, *) else { result(nil); return }
+      switch call.method {
+      case "vapidKey":
+        result(WebPush.publicKeyB64())
+      case "send":
+        guard let endpoint = args["endpoint"] as? String,
+          let p256dh = args["p256dh"] as? String,
+          let auth = args["auth"] as? String,
+          let payload = args["payload"] as? String
+        else { result(-1); return }
+        WebPush.send(endpoint: endpoint, p256dh: p256dh, auth: auth, payload: payload) { code in
+          DispatchQueue.main.async { result(code) }
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
     super.awakeFromNib()
+  }
+}
+
+@available(macOS 11.0, *)
+enum WebPush {
+  private static let store = "hostpocket.vapid.v1"
+
+  static func b64u(_ d: Data) -> String {
+    d.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+  }
+  static func unb64u(_ s: String) -> Data? {
+    var t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    while t.count % 4 != 0 { t += "=" }
+    return Data(base64Encoded: t)
+  }
+
+  /// This Mac's VAPID key, made once.
+  static func key() -> P256.Signing.PrivateKey {
+    if let raw = UserDefaults.standard.data(forKey: store),
+      let k = try? P256.Signing.PrivateKey(rawRepresentation: raw) { return k }
+    let k = P256.Signing.PrivateKey()
+    UserDefaults.standard.set(k.rawRepresentation, forKey: store)
+    return k
+  }
+  static func publicKeyB64() -> String { b64u(key().publicKey.x963Representation) }
+
+  /// Only the real push services: never POST to an address a page picked.
+  static func allowed(_ u: URL) -> Bool {
+    guard u.scheme == "https", let h = u.host?.lowercased() else { return false }
+    return h == "web.push.apple.com" || h.hasSuffix(".push.apple.com") || h == "fcm.googleapis.com"
+      || h.hasSuffix(".push.services.mozilla.com") || h == "updates.push.services.mozilla.com"
+      || h.hasSuffix(".notify.windows.com")
+  }
+
+  static func send(endpoint: String, p256dh: String, auth: String, payload: String,
+                   done: @escaping (Int) -> Void) {
+    guard let url = URL(string: endpoint), allowed(url),
+      let uaPub = unb64u(p256dh), let authSecret = unb64u(auth),
+      let ua = try? P256.KeyAgreement.PublicKey(x963Representation: uaPub)
+    else { done(-1); return }
+    do {
+      // RFC 8291 aes128gcm
+      let eph = P256.KeyAgreement.PrivateKey()
+      let asPub = eph.publicKey.x963Representation
+      let shared = try eph.sharedSecretFromKeyAgreement(with: ua)
+      let ecdh = shared.withUnsafeBytes { Data($0) }
+      let prkKey = HKDF<SHA256>.extract(inputKeyMaterial: SymmetricKey(data: ecdh), salt: authSecret)
+      var keyInfo = Data("WebPush: info".utf8); keyInfo.append(0); keyInfo.append(uaPub); keyInfo.append(asPub)
+      let ikm = HKDF<SHA256>.expand(pseudoRandomKey: prkKey, info: keyInfo, outputByteCount: 32)
+      var salt = Data(count: 16)
+      _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
+      let prk = HKDF<SHA256>.extract(inputKeyMaterial: ikm, salt: salt)
+      var cekInfo = Data("Content-Encoding: aes128gcm".utf8); cekInfo.append(0)
+      var nonceInfo = Data("Content-Encoding: nonce".utf8); nonceInfo.append(0)
+      let cek = HKDF<SHA256>.expand(pseudoRandomKey: prk, info: cekInfo, outputByteCount: 16)
+      let nonce = HKDF<SHA256>.expand(pseudoRandomKey: prk, info: nonceInfo, outputByteCount: 12)
+        .withUnsafeBytes { Data($0) }
+      var plain = Data(payload.utf8); plain.append(2) // last record
+      let sealed = try AES.GCM.seal(plain, using: cek, nonce: AES.GCM.Nonce(data: nonce))
+      var body = salt
+      body.append(contentsOf: [0, 0, 0x10, 0]) // record size 4096
+      body.append(UInt8(asPub.count)); body.append(asPub)
+      body.append(sealed.ciphertext); body.append(sealed.tag)
+
+      // RFC 8292 VAPID
+      let aud = "\(url.scheme!)://\(url.host!)"
+      let header = b64u(Data(#"{"typ":"JWT","alg":"ES256"}"#.utf8))
+      let exp = Int(Date().timeIntervalSince1970) + 12 * 3600
+      let claims = b64u(Data(#"{"aud":"\#(aud)","exp":\#(exp),"sub":"https://hostpocket-app.vercel.app"}"#.utf8))
+      let signing = "\(header).\(claims)"
+      let sig = try key().signature(for: Data(signing.utf8)).rawRepresentation
+      let jwt = "\(signing).\(b64u(sig))"
+
+      var req = URLRequest(url: url, timeoutInterval: 15)
+      req.httpMethod = "POST"
+      req.setValue("vapid t=\(jwt), k=\(publicKeyB64())", forHTTPHeaderField: "Authorization")
+      req.setValue("aes128gcm", forHTTPHeaderField: "Content-Encoding")
+      req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+      req.setValue("3600", forHTTPHeaderField: "TTL")
+      req.setValue("high", forHTTPHeaderField: "Urgency")
+      req.httpBody = body
+      URLSession.shared.dataTask(with: req) { _, resp, _ in
+        done((resp as? HTTPURLResponse)?.statusCode ?? 0)
+      }.resume()
+    } catch {
+      done(-2)
+    }
   }
 }
 
@@ -474,6 +599,10 @@ enum ScreenWords {
       }
       if !electron { AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
     }
+    // The refs must belong to exactly the items returned.
+    refsLock.lock()
+    refs = out.found
+    refsLock.unlock()
     return ["app": name, "window": out.title, "items": out.items, "more": out.more]
   }
 
@@ -482,7 +611,40 @@ enum ScreenWords {
     return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil
   }
 
-  private static func walk(_ app: AXUIElement) -> (title: String, items: [[String: Any]], more: Bool) {
+  /// Elements of the last read, by ref (1-based). Lets an agent act on
+  /// "e12" exactly, and press it without moving the owner's pointer.
+  private static var refs: [AXUIElement] = []
+  private static let refsLock = NSLock()
+
+  /// press: AXPress on the element (background, no pointer). focus: make it
+  /// the focused element. Returns "ok", "stale" (gone), or "unsupported".
+  static func act(ref: Int, action: String) -> String {
+    refsLock.lock()
+    let el: AXUIElement? = ref >= 1 && ref <= refs.count ? refs[ref - 1] : nil
+    refsLock.unlock()
+    guard let e = el else { return "stale" }
+    AXUIElementSetMessagingTimeout(e, 1.0)
+    var r: AXError
+    switch action {
+    case "press":
+      var names: CFArray?
+      AXUIElementCopyActionNames(e, &names)
+      let list = (names as? [String]) ?? []
+      guard list.contains(kAXPressAction) else { return "unsupported" }
+      r = AXUIElementPerformAction(e, kAXPressAction as CFString)
+    case "focus":
+      r = AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    default:
+      return "unsupported"
+    }
+    switch r {
+    case .success: return "ok"
+    case .invalidUIElement: return "stale"
+    default: return "unsupported"
+    }
+  }
+
+  private static func walk(_ app: AXUIElement) -> (title: String, items: [[String: Any]], more: Bool, found: [AXUIElement]) {
     var roots: [AXUIElement] = []
     var title = ""
     for a in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] where roots.isEmpty {
@@ -499,6 +661,7 @@ enum ScreenWords {
                  kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXSubroleAttribute,
                  kAXEnabledAttribute, kAXFocusedAttribute, "AXPlaceholderValue", "AXURL"] as CFArray
     var items: [[String: Any]] = []
+    var found: [AXUIElement] = []
     var queue = roots, at = 0
     let stop = Date().addingTimeInterval(2.5)
     while at < queue.count, at < 6000, items.count < 300, Date() < stop {
@@ -535,8 +698,10 @@ enum ScreenWords {
       if let u = v[11] as? URL, let scheme = u.scheme, scheme == "http" || scheme == "https" {
         item["url"] = String(u.absoluteString.prefix(600))
       }
+      found.append(e)
+      item["ref"] = found.count
       items.append(item)
     }
-    return (title, items, at < queue.count)
+    return (title, items, at < queue.count, found)
   }
 }

@@ -3,6 +3,12 @@
 Status: Phase 1 + the three measured fixes shipped in 0.26.8 (kept-open
 connection, link addresses in perception, tell/reply return whole answers).
 Measured through the server path: 4 commands in 16 s incl. first connect.
+0.26.9: element ids (e12) bound to the window they came from; AXPress
+without the pointer (falls back to the pointer); agents pause while the
+owner uses keyboard/mouse (HID idle vs our own input); Web Push to the
+owner's phones for approvals/news when no app is open (RFC 8291/8292, sent
+and encrypted by the Mac via CryptoKit; endpoint allowlist; verified
+against the http_ece reference decoder).
 Originally: proposal. No code until agreed. Patches from 30 Dec (plans, recipes,
 find, url, fill, wait for) are live; a paused change (`tell` waits for the
 answer) is stashed, not shipped.

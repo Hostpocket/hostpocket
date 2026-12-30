@@ -204,6 +204,7 @@ abstract final class ControlMsg {
     required String os,
     required List<Map<String, dynamic>> displays, // {id, w, h, scale, primary}
     Map<String, dynamic>? vitals,
+    String? vapid,
   }) =>
       {
         't': 'host-info',
@@ -214,6 +215,8 @@ abstract final class ControlMsg {
         'in': true, // accepts input events on Channels.control too
         'aa': true, // AI agents can be invited (aa-* on Channels.agents)
         if (vitals != null) 'vitals': vitals,
+        // Web Push key: the phone may sign up for lock-screen notifications.
+        if (vapid != null) 'vapid': vapid,
       };
 
   /// host -> remote: periodic vitals-only update (battery, etc.) without a

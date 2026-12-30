@@ -10,7 +10,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/auth.dart';
-import '../core/platform_bits.dart' show showSystemNotification;
+import '../core/platform_bits.dart' show showSystemNotification, pushSubscribe;
 import '../core/device_identity.dart';
 import '../core/protocol.dart';
 import '../session/peer_session.dart';
@@ -130,6 +130,9 @@ class RemoteEngine extends ChangeNotifier {
   /// Front app on the computer and whether a text field has focus
   /// (`{bid, name, text}`), pushed by the host while the screen is watched.
   final front = ValueNotifier<Map<String, dynamic>?>(null);
+
+  /// Push sign-up sent on this connection.
+  bool _pushSent = false;
 
   /// Live host vitals (battery, charging, awake) — from host-info + periodic
   /// vitals messages. Drives the dashboard status row.
@@ -715,6 +718,14 @@ class RemoteEngine extends ChangeNotifier {
       switch (msg['t']) {
         case 'host-info':
           if (msg['aa'] == true && hostInfo?['aa'] != true) agents.refresh();
+          // Lock-screen notifications while this app is closed, if allowed.
+          final vapid = msg['vapid'];
+          if (vapid is String && !_pushSent) {
+            _pushSent = true;
+            unawaited(pushSubscribe(vapid).then((sub) {
+              if (sub != null) peer.send(Channels.control, {'t': 'push-sub', 'sub': sub});
+            }));
+          }
           hostInfo = msg;
           if (msg['vitals'] is Map) {
             vitals = (msg['vitals'] as Map).cast<String, dynamic>();

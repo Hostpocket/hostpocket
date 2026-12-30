@@ -58,7 +58,9 @@ void main() {
   late Shim shim;
   late AgentAccess access;
   late Chats chats;
-  final told = <String>[], focused = <String>[];
+  final told = <String>[], focused = <String>[], axDid = <String>[];
+  var axAnswer = 'unsupported';
+  var idleNow = 1e9;
   var front = <String, dynamic>{};
 
   setUp(() async {
@@ -67,6 +69,9 @@ void main() {
     shim = Shim();
     chats = Chats();
     told.clear();
+    axDid.clear();
+    axAnswer = 'unsupported';
+    idleNow = 1e9;
     focused.clear();
     Map<String, dynamic> e(String kind, String name, double x, double y, [Map<String, dynamic> more = const {}]) =>
         {'kind': kind, 'name': name, 'x': x, 'y': y, 'w': 100.0, 'h': 40.0, ...more};
@@ -94,7 +99,12 @@ void main() {
                   {'app': 'Google Chrome', 'path': '/A/Google Chrome.app', 'wid': 2, 'title': 'Inbox',
                     'tabs': [{'title': 'Inbox'}, {'title': 'Google Chat - Daisy'}]},
                 ],
-            focus: (w, tab) async => focused.add('${w['wid']} $tab')));
+            focus: (w, tab) async => focused.add('${w['wid']} $tab'),
+            idle: () async => idleNow,
+            axAct: (ref, action) async {
+              axDid.add('$action $ref');
+              return axAnswer;
+            }));
   });
   tearDown(() async {
     await access.shutdown();
@@ -158,6 +168,63 @@ void main() {
     expect(chats.sent, isEmpty);
     expect(r['answer'], 'old answer');
     expect(() => access.use(id, 'reply', {'session': 'Nope'}), throwsA(isA<AgentSays>()));
+  });
+
+  test('e12 is exact, survives a shifted window, refuses a changed one', () {
+    final seen = {2: 'button|Send', 3: 'button|Send later'};
+    final now = [
+      {'kind': 'button', 'name': 'Send', 'ref': 2},
+      {'kind': 'button', 'name': 'Send later', 'ref': 3},
+    ];
+    expect(AgentAccess.resolveRef(seen, now, 'e3')['name'], 'Send later');
+    final shifted = [
+      {'kind': 'text', 'name': 'New banner', 'ref': 1},
+      {'kind': 'button', 'name': 'Send', 'ref': 3},
+      {'kind': 'button', 'name': 'Send later', 'ref': 4},
+    ];
+    expect(AgentAccess.resolveRef(seen, shifted, 'e2')['ref'], 3);
+    expect(() => AgentAccess.resolveRef(seen, [{'kind': 'button', 'name': 'Delete', 'ref': 2}], 'e2'),
+        throwsA(isA<AgentSays>()));
+    expect(() => AgentAccess.resolveRef(seen, now, 'e9'), throwsA(isA<AgentSays>()));
+  });
+
+  test('the agent waits while the owner uses the mouse, then gives up', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    idleNow = 0.2; // someone is typing right now
+    final r = await access.use(id, 'do', {'plan': 'type hello'});
+    expect(r['done'], isFalse);
+    expect('${r['log']}', contains('owner is using the computer'));
+    expect(shim.did.where((d) => d.startsWith('text')), isEmpty);
+  }, timeout: const Timeout(Duration(seconds: 40)));
+
+  test('an id never carries over to another window in front', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    front = {'app': 'TextEdit', 'window': 'Untitled', 'items': [
+      {'kind': 'checkbox', 'name': 'bold', 'x': 1.0, 'y': 1.0, 'w': 10.0, 'h': 10.0, 'ref': 1},
+    ]};
+    await access.use(id, 'look', {});
+    front = {'app': 'Google Chrome', 'window': 'Netflix', 'items': [
+      {'kind': 'checkbox', 'name': 'bold', 'x': 1.0, 'y': 1.0, 'w': 10.0, 'h': 10.0, 'ref': 1},
+    ]};
+    final r = await access.use(id, 'do', {'plan': 'press e1'});
+    expect(r['done'], isFalse);
+    expect('${r['log']}', contains('Call look again'));
+    expect(shim.did.where((d) => d.startsWith('tap')), isEmpty);
+    expect(axDid, isEmpty);
+  });
+
+  test('press goes straight to the element when the app allows it: no pointer', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    front = {'app': 'Google Chrome', 'window': 'Chat', 'items': [
+      {'kind': 'button', 'name': 'Send', 'x': 670.0, 'y': 430.0, 'w': 100.0, 'h': 40.0, 'ref': 1},
+    ]};
+    axAnswer = 'ok';
+    await access.use(id, 'act', {'steps': [{'press': 'Send'}], 'look': false});
+    expect(axDid, ['press 1']);
+    expect(shim.did.where((d) => d.startsWith('tap') || d.startsWith('pointerMove')), isEmpty);
+    axAnswer = 'unsupported'; // falls back to the pointer
+    await access.use(id, 'act', {'steps': [{'press': 'Send'}], 'look': false});
+    expect(shim.did.where((d) => d.startsWith('tap')), hasLength(1));
   });
 
   test('plans: bad verbs are explained, fill and wait for are read', () {

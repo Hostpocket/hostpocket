@@ -27,6 +27,7 @@ import 'claude_sessions.dart';
 import '../core/live_update.dart';
 import 'file_inbox.dart';
 import 'front_watch.dart';
+import 'web_push.dart';
 import 'host_log.dart';
 import 'notify_socket.dart';
 import 'control_center_service.dart';
@@ -269,6 +270,8 @@ class HostEngine extends ChangeNotifier {
         };
       },
       elements: Platform.isMacOS ? appCatalog.elements : null,
+      axAct: Platform.isMacOS ? appCatalog.axAct : null,
+      idle: Platform.isMacOS ? appCatalog.idleSeconds : null,
       windows: Platform.isMacOS ? appCatalog.allWindows : null,
       focus: (w, tab) => appCatalog.focusWindow(
           '${w['path']}', w['wid'] as int,
@@ -296,8 +299,11 @@ class HostEngine extends ChangeNotifier {
         d.peer.send(Channels.agents, {'t': 'aa-state', 's': s.toJson()});
       }
     } else if (Platform.isMacOS) {
-      // No phone to ask: say so on the computer.
+      // No phone app open: the phone's lock screen, and the computer.
       for (final a in s.asks.where((a) => !_askedAbout.contains(a.id))) {
+        unawaited(push.send('${a.agent} needs your OK',
+            '${a.title}: ${a.detail.split('\n').first}',
+            tag: 'ask-${a.id}'));
         unawaited(Process.run('/usr/bin/osascript', [
           '-e', 'on run argv', '-e',
           'display notification (item 2 of argv) with title (item 1 of argv)',
@@ -332,9 +338,15 @@ class HostEngine extends ChangeNotifier {
 
   late final _notify = NotifySocket(deliver: _tellPhone);
 
+  final push = WebPushBook();
+
   bool _tellPhone(String text) {
     for (final d in _devices) {
       d.peer.send(Channels.control, {'t': 'notify', 's': text});
+    }
+    // No app open: the lock screen instead (if a phone signed up for it).
+    if (_devices.isEmpty) {
+      unawaited(push.send('Hostpocket', text, tag: 'note-${text.hashCode}'));
     }
     return _devices.isNotEmpty;
   }
@@ -622,6 +634,9 @@ class HostEngine extends ChangeNotifier {
               }
             }
           }
+        case 'push-sub' when msg['sub'] is Map:
+          await push.add(device.key, (msg['sub'] as Map).cast<String, dynamic>());
+          HostLog.emit('push', 'phone signed up for notifications');
         case 'select-display':
           await _selectDisplay(device, msg['id'] as String?);
         case 'quality':
@@ -758,6 +773,7 @@ class HostEngine extends ChangeNotifier {
         hostName: DemoMode.on ? 'MacBook' : Platform.localHostname,
         os: Platform.operatingSystem,
         vitals: await controlCenter.vitals(),
+        vapid: await push.vapidKey(),
         displays: [
           for (final (i, s) in sources.indexed)
             {

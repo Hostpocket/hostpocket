@@ -281,6 +281,19 @@ class AppCatalog {
     return (r ?? const {}).cast<String, dynamic>();
   }
 
+  /// Seconds since the last keyboard/mouse/trackpad event on this Mac.
+  Future<double> idleSeconds() async {
+    if (!Platform.isMacOS) return 1e9;
+    return await _win.invokeMethod<double>('idle') ?? 1e9;
+  }
+
+  /// Act on element [ref] of the last [elements] read without the pointer:
+  /// "ok", "stale" or "unsupported".
+  Future<String> axAct(int ref, String action) async {
+    if (!Platform.isMacOS) return 'unsupported';
+    return await _win.invokeMethod<String>('axAct', {'ref': ref, 'action': action}) ?? 'unsupported';
+  }
+
   /// Every open window: [{app, path, wid, title, …}], front-most app first.
   Future<List<Map<String, dynamic>>> allWindows() async {
     if (!Platform.isMacOS) throw 'This works on a Mac only for now.';

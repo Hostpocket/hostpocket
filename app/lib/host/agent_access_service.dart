@@ -29,7 +29,9 @@ class AgentReach {
       required this.about,
       this.elements,
       this.windows,
-      this.focus});
+      this.focus,
+      this.axAct,
+      this.idle});
   final InputShim shim;
   final Future<DisplayRect> Function() display;
   final ClaudeSessions sessions;
@@ -45,6 +47,13 @@ class AgentReach {
   final Future<Map<String, dynamic>> Function()? elements;
   final Future<List<Map<String, dynamic>>> Function()? windows;
   final Future<void> Function(Map<String, dynamic> window, int? tab)? focus;
+
+  /// Press or focus element `ref` of the last [elements] read, through
+  /// Accessibility: no pointer, no stealing the owner's mouse. Null: unknown.
+  final Future<String> Function(int ref, String action)? axAct;
+
+  /// Seconds since the last keyboard/mouse event on the computer (ours too).
+  final Future<double> Function()? idle;
 }
 
 class _Pass {
@@ -68,6 +77,12 @@ class _Pass {
   /// Running a recipe the owner saved (and so already read): its ordinary
   /// steps go ahead; private things and questions still ask.
   bool inRecipe = false;
+
+  /// What the agent last saw ("e12" means e12 of this): ref -> kind+name.
+  Map<int, String> seen = {};
+
+  /// Which window that was ("app|window"): ids never carry over to another.
+  String seenWindow = '';
 
   bool get live => !gone && DateTime.now().isBefore(expires);
 }
@@ -709,7 +724,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         await _maySee(p);
         final r = await _look();
         _log(p.name, 'Read the window ${r['app']}', 'ok');
-        return _lookOut(r);
+        return _lookOut(r, p);
 
       case 'url':
         await _maySee(p);
@@ -905,7 +920,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
           return {'done': steps.length, ...await _screenshot(p)};
         }
         try {
-          return {'done': steps.length, 'now': _lookOut(await _look())};
+          return {'done': steps.length, 'now': _lookOut(await _look(), p)};
         } on AgentSays {
           return {'done': steps.length, ...await _screenshot(p)};
         }
@@ -1096,12 +1111,21 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     };
   }
 
-  Map<String, dynamic> _lookOut(Map<String, dynamic> r) => {
+  Map<String, dynamic> _lookOut(Map<String, dynamic> r, [_Pass? p]) {
+    if (p != null) {
+      p.seenWindow = '${r['app']}|${r['window']}';
+      p.seen = {
+        for (final e in _items(r))
+          if (e['ref'] is int) e['ref'] as int: '${e['kind']}|${e['name']}'
+      };
+    }
+    return {
         'app': r['app'],
         'window': AgentRules.hideSecrets('${r['window'] ?? ''}'),
         'items': [
           for (final e in _items(r))
             [
+              if (e['ref'] != null) 'e${e['ref']}',
               '${e['kind']}: ${AgentRules.hideSecrets('${e['name']}')}',
               if (e['value'] != null)
                 '= ${AgentRules.hideSecrets('${e['value']}')}',
@@ -1116,6 +1140,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         if (_items(r).isEmpty)
           'note': 'This app does not say what it shows. Take a screenshot.',
       };
+  }
 
   /// The address of the page in front: the browser's address field.
   @visibleForTesting
@@ -1244,7 +1269,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       log.add('FAILED: ${e.text}');
       Map<String, dynamic>? front;
       try {
-        front = _lookOut(await _look());
+        front = _lookOut(await _look(), p);
       } catch (_) {}
       return {'done': false, 'log': log, if (front != null) 'front': front};
     }
@@ -1254,7 +1279,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     } else {
       try {
         await Future<void>.delayed(const Duration(milliseconds: 300));
-        front = _lookOut(await _look());
+        front = _lookOut(await _look(), p);
       } catch (_) {}
     }
     return {'done': true, 'log': log, if (front != null) 'front': front};
@@ -1440,6 +1465,36 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         'No open window fits. Open now: ${all.take(30).map((w) => '${w['app']}: ${w['title']}').join('; ')}. To start an app use open.');
   }
 
+  /// "e12" = element 12 of what the agent last saw, if it is still the same
+  /// thing (same kind and name); otherwise a name, as [pickItem] reads it.
+  @visibleForTesting
+  static Map<String, dynamic> resolveRef(
+      Map<int, String> seen, List<Map<String, dynamic>> items, String what) {
+    final m = RegExp(r'^e(\d{1,5})$').firstMatch(what.trim());
+    if (m == null) return pickItem(items, what);
+    final n = int.parse(m.group(1)!);
+    final was = seen[n] ??
+        (throw AgentSays('There was no $what in what you last saw. Call look.'));
+    String id(Map e) => '${e['kind']}|${e['name']}';
+    final same = items.where((e) => e['ref'] == n && id(e) == was).firstOrNull;
+    if (same != null) return same;
+    // The window shifted: the same thing under another number, if unique.
+    final moved = items.where((e) => id(e) == was).toList();
+    if (moved.length == 1) return moved.first;
+    throw AgentSays('The window changed since you looked, so $what is not sure any more. Call look again.');
+  }
+
+  Map<String, dynamic> _resolve(_Pass p, Map<String, dynamic> r, String what) {
+    // An id belongs to the window it was read from. Another window in
+    // front (the owner switched, a dialog opened): never guess.
+    if (RegExp(r'^e\d{1,5}$').hasMatch(what.trim()) &&
+        '${r['app']}|${r['window']}' != p.seenWindow) {
+      throw AgentSays('The window in front is now ${r['app']}: ${r['window']}, '
+          'not the one where you saw $what. Call look again.');
+    }
+    return resolveRef(p.seen, _items(r), what);
+  }
+
   /// What "press Save" means in [items]. Never guesses between two things.
   @visibleForTesting
   static Map<String, dynamic> pickItem(
@@ -1547,7 +1602,36 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     }
   }
 
+  /// When agent input was last sent: input after that is someone else's.
+  DateTime _ownInput = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Someone (the owner at the Mac, or from their phone) used the keyboard
+  /// or mouse in the last [quiet] seconds, and it wasn't us.
+  Future<bool> _ownerActive({double quiet = 2}) async {
+    final f = reach.idle;
+    if (f == null) return false;
+    final idle = await f();
+    final sinceOurs = DateTime.now().difference(_ownInput).inMilliseconds / 1000;
+    return idle < quiet && sinceOurs > idle + 0.3;
+  }
+
+  /// Agents never fight the owner for the mouse: wait for a pause of a few
+  /// seconds, then go; give up after a while and say why.
+  Future<void> _waitForOwner(_Pass p) async {
+    final until = DateTime.now().add(const Duration(seconds: 15));
+    while (await _ownerActive(quiet: 3)) {
+      if (!p.live) return;
+      if (!DateTime.now().isBefore(until)) {
+        throw const AgentSays(
+            'The owner is using the computer right now. Nothing was done. '
+            'Try again in a minute, or ask them.');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
   Future<void> _act(_Pass p, List<Map<String, dynamic>> steps) async {
+    await _waitForOwner(p);
     final d = await reach.display(), s = reach.shim;
     final (w, h) = p.shot ?? (1, 1);
     (double, double) at(Object? v) {
@@ -1568,7 +1652,13 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       if (_asks.isNotEmpty) {
         throw const AgentSays('Stopped: something is waiting for the owner.');
       }
+      if (await _ownerActive()) {
+        throw const AgentSays(
+            'Stopped: the owner started using the computer. The steps before this one were done.');
+      }
+      _ownInput = DateTime.now();
       for (final MapEntry(:key, :value) in step.entries) {
+        _ownInput = DateTime.now();
         switch (key) {
           case 'click' || 'double' || 'right':
             final (x, y) = at(value);
@@ -1594,7 +1684,13 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             }
             await s.pointerButton(x2, y2, d, 0, down: false);
           case 'press':
-            final e = pickItem(_items(await _look()), '$value');
+            final e = _resolve(p, await _look(), '$value');
+            // Straight to the element: no pointer, works off the main screen.
+            if (e['ref'] is int && reach.axAct != null &&
+                await reach.axAct!(e['ref'] as int, 'press') == 'ok') {
+              await gap(150);
+              break;
+            }
             final x = ((e['x'] as num) + (e['w'] as num) / 2 - d.x) / d.w,
                 y = ((e['y'] as num) + (e['h'] as num) / 2 - d.y) / d.h;
             if (x < 0 || x > 1 || y < 0 || y > 1) {
@@ -1663,13 +1759,17 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             }
           case 'fill':
             // {"fill": "To", "text": "Arpit"}: press the field, replace its text.
-            final e = pickItem(_items(await _look()), '$value');
-            final x = ((e['x'] as num) + (e['w'] as num) / 2 - d.x) / d.w,
-                y = ((e['y'] as num) + (e['h'] as num) / 2 - d.y) / d.h;
-            if (x < 0 || x > 1 || y < 0 || y > 1) {
-              throw AgentSays('"$value" is outside the main screen.');
+            final e = _resolve(p, await _look(), '$value');
+            final focused = e['ref'] is int && reach.axAct != null &&
+                await reach.axAct!(e['ref'] as int, 'focus') == 'ok';
+            if (!focused) {
+              final x = ((e['x'] as num) + (e['w'] as num) / 2 - d.x) / d.w,
+                  y = ((e['y'] as num) + (e['h'] as num) / 2 - d.y) / d.h;
+              if (x < 0 || x > 1 || y < 0 || y > 1) {
+                throw AgentSays('"$value" is outside the main screen.');
+              }
+              await s.tap(x, y, d, 0);
             }
-            await s.tap(x, y, d, 0);
             await gap(120);
             final sel = Platform.isMacOS ? 'meta' : 'ctrl';
             await s.key('a', [sel], down: true);
@@ -1683,6 +1783,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                 'I don\'t know the step "$key". Use press, type, key, fill, waitfor, click, double, right, move, drag, scroll or wait.');
         }
       }
+      _ownInput = DateTime.now();
       await gap(90);
     }
   }
