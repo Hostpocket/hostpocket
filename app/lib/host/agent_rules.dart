@@ -327,6 +327,8 @@ abstract final class AgentRules {
     RegExp(r'\bxox[abprs]-[A-Za-z0-9-]{10,}\b'),
     RegExp(r'\bAIza[0-9A-Za-z_-]{35}\b'),
     RegExp(r'\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}'),
+    // Hostpocket invitations: id.secret after the #.
+    RegExp(r'\b[a-z0-9]{15}\.[a-z0-9]{40}(\.[A-Za-z0-9_-]+)?\b'),
   ];
 
   /// Hides things that look like keys. A help, not a guarantee.

@@ -330,6 +330,10 @@ exec "$TMUX_BIN" -L tether -f "$HOME/.tether/tmux.conf" new-session -s "$NAME" -
       'tool': tool,
       if (ask != null) 'ask': ask,
       'last': firstLine.length > 160 ? '${firstLine.substring(0, 160)}…' : firstLine,
+      // The whole last answer, for agents that asked it something.
+      'reply': (lastText ?? '').length > 12000
+          ? '${lastText!.substring(0, 12000)}…'
+          : (lastText ?? ''),
       'mtime': mtime,
       'size': size,
     };

@@ -82,6 +82,8 @@ class HostEngine extends ChangeNotifier {
   /// sessions; each has its own screen stream, so one can watch a monitor the
   /// other doesn't.
   final _devices = <_Device>[];
+  Map<String, dynamic> _vitals = const {};
+  DateTime? _vitalsAt;
 
   late final _front = FrontWatch(
     active: () => _devices.any((d) => d.viewing),
@@ -252,7 +254,13 @@ class HostEngine extends ChangeNotifier {
       sessions: claudeSessions,
       notify: _tellPhone,
       about: () async {
-        final v = await controlCenter.vitals();
+        // Battery changes slowly; reading it costs most of a status call.
+        final now = DateTime.now();
+        if (_vitalsAt == null || now.difference(_vitalsAt!).inSeconds > 30) {
+          _vitals = await controlCenter.vitals();
+          _vitalsAt = now;
+        }
+        final v = _vitals;
         return {
           'name': DemoMode.on ? 'MacBook' : Platform.localHostname,
           'os': Platform.operatingSystem,

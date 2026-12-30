@@ -497,7 +497,7 @@ enum ScreenWords {
     }
     let names = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute,
                  kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXSubroleAttribute,
-                 kAXEnabledAttribute, kAXFocusedAttribute, "AXPlaceholderValue"] as CFArray
+                 kAXEnabledAttribute, kAXFocusedAttribute, "AXPlaceholderValue", "AXURL"] as CFArray
     var items: [[String: Any]] = []
     var queue = roots, at = 0
     let stop = Date().addingTimeInterval(2.5)
@@ -506,7 +506,7 @@ enum ScreenWords {
       at += 1
       var raw: CFArray?
       guard AXUIElementCopyMultipleAttributeValues(e, names, AXCopyMultipleAttributeOptions(), &raw) == .success,
-        let v = raw as? [AnyObject], v.count == 11 else { continue }
+        let v = raw as? [AnyObject], v.count == 12 else { continue }
       let role = v[0] as? String ?? ""
       if let kids = v[6] as? [AXUIElement], role != "AXMenuBarItem" { queue.append(contentsOf: kids.prefix(400)) }
       guard let kind = kinds[role] else { continue }
@@ -531,6 +531,10 @@ enum ScreenWords {
       if kind == "checkbox" || kind == "option", let n = v[3] as? NSNumber { item["on"] = n.intValue != 0 }
       if let on = v[8] as? NSNumber, !on.boolValue { item["off"] = true }
       if let f = v[9] as? NSNumber, f.boolValue { item["focused"] = true }
+      // Links carry their address: an agent reads it instead of opening it.
+      if let u = v[11] as? URL, let scheme = u.scheme, scheme == "http" || scheme == "https" {
+        item["url"] = String(u.absoluteString.prefix(600))
+      }
       items.append(item)
     }
     return (title, items, at < queue.count)

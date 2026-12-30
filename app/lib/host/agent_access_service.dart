@@ -938,6 +938,8 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                 'state': s['state'],
                 'folder': s['cwd'],
                 'last': AgentRules.hideSecrets('${s['last'] ?? ''}'),
+                if (a['full'] == true)
+                  'reply': AgentRules.hideSecrets('${s['reply'] ?? ''}'),
                 if (s['state'] == 'approval')
                   'waits for': AgentRules.hideSecrets(
                       '${s['tool'] ?? 'a tool'}: ${s['ask'] ?? 'see the session'}'),
@@ -960,9 +962,24 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                 always: 'messages to “$title”')) {
           throw const AgentSays('The owner said no.');
         }
+        final before = (await reach.sessions.list())
+            .where((x) => x['title'] == title)
+            .firstOrNull;
         await reach.sessions.sendToTerminal(title, text: text);
         _log(p.name, 'Told “$title”: $text', 'ok');
-        return {'sent': true, 'hint': 'Call sessions to see its state.'};
+        // Wait for its answer here: one call instead of polling and
+        // scrolling a terminal to read it. Long answers: call reply.
+        final wait = ((a['wait'] as num?) ?? 55).toInt().clamp(0, 55);
+        if (wait == 0) return {'sent': true, 'hint': 'Call reply with this session to get its answer.'};
+        return _awaitReply(p, title, (before?['mtime'] as int?) ?? 0, wait);
+
+      case 'reply':
+        final title = '${a['session'] ?? ''}'.trim();
+        if (title.isEmpty) throw const AgentSays('Give the session title (see sessions).');
+        await _maySee(p);
+        final wait = ((a['wait'] as num?) ?? 55).toInt().clamp(0, 55);
+        // Already answered (or answering): wait from "now", not from a send.
+        return _awaitReply(p, title, 0, wait);
 
       case 'history':
         final q = '${a['query'] ?? a['q'] ?? ''}'.trim();
@@ -1005,20 +1022,25 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             }
           }
           final items = _items(r);
-          final links = <String>[];
-          for (var i = 0; i < items.length; i++) {
+          final pages = <Map<String, dynamic>>[];
+          for (var i = 0; i < items.length && pages.length < 40; i++) {
             final e = items[i];
-            if ('${e['kind']}' != 'link' || '${e['name']}' == 'profile is managed') continue;
-            final next = i + 1 < items.length ? items[i + 1] : null;
-            final site = next != null && '${next['kind']}' == 'text' ? ' (${next['name']})' : '';
-            links.add(AgentRules.hideSecrets('${e['name']}$site'));
+            if ('${e['kind']}' != 'link' || e['url'] == null) continue;
+            pages.add({
+              'title': AgentRules.hideSecrets('${e['name']}'),
+              'url': AgentRules.hideSecrets('${e['url']}'),
+            });
+          }
+          // Leave the owner's browser as it was: close only our own tab.
+          if ('${r['window']}'.startsWith('History')) {
+            await reach.shim.key('w', const ['meta'], down: true);
+            await reach.shim.key('w', const ['meta'], down: false);
           }
           return {
             'query': q,
-            'shown': 'Chrome history search is open in front.',
-            'links': links.take(40).toList(),
-            'hint': 'Press the page you want by its name, then look: the '
-                'address bar field holds its address.',
+            'pages': pages,
+            'from': 'Chrome history',
+            if (pages.isEmpty) 'hint': 'Nothing found. Try a shorter word.',
           };
         }
         return {
@@ -1029,10 +1051,50 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         };
     }
     throw AgentSays(
-        'There is no tool called $tool. Call status, do, run, job, stop, read, write, windows, switch, look, url, find, history, clipboard, screenshot, open, act, recipes, recipe, save, ask, notify, sessions or tell.');
+        'There is no tool called $tool. Call status, do, run, job, stop, read, write, windows, switch, look, url, find, history, clipboard, screenshot, open, act, recipes, recipe, save, ask, notify, sessions, tell or reply.');
   }
 
   static const _byPosition = {'click', 'double', 'right', 'move', 'drag'};
+
+  /// Waits until chat [title] has finished answering: its turn, and its
+  /// transcript unchanged across two looks (a reply can pause between a
+  /// sentence and a tool call). [since]: only changes after this mtime count.
+  Future<Map<String, dynamic>> _awaitReply(
+      _Pass p, String title, int since, int wait) async {
+    final until = DateTime.now().add(Duration(seconds: wait));
+    int? lastM;
+    while (p.live) {
+      final now = (await reach.sessions.list())
+          .where((x) => x['title'] == title)
+          .firstOrNull;
+      if (now == null) {
+        throw AgentSays('No chat called “$title”. Call sessions for the list.');
+      }
+      final m = now['mtime'] as int? ?? 0;
+      final started = m > since || now['state'] == 'working';
+      if (started && now['state'] == 'approval') {
+        return {
+          'state': 'waits for a permission',
+          'waits for': AgentRules.hideSecrets('${now['tool'] ?? 'a tool'}: ${now['ask'] ?? ''}'),
+          'hint': 'Tell the owner what it wants to do; do not approve it yourself.',
+        };
+      }
+      final done = now['state'] == 'your-turn' || now['state'] == 'idle';
+      if (started && done && lastM == m) {
+        return {
+          'state': 'answered',
+          'answer': AgentRules.hideSecrets('${now['reply'] ?? now['last'] ?? ''}'),
+        };
+      }
+      lastM = m;
+      if (!DateTime.now().isBefore(until)) break;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
+    return {
+      'state': 'still working',
+      'hint': 'Call reply with session “$title” and wait 55 for the answer. Don’t send the message again.',
+    };
+  }
 
   Map<String, dynamic> _lookOut(Map<String, dynamic> r) => {
         'app': r['app'],
@@ -1043,6 +1105,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
               '${e['kind']}: ${AgentRules.hideSecrets('${e['name']}')}',
               if (e['value'] != null)
                 '= ${AgentRules.hideSecrets('${e['value']}')}',
+              if (e['url'] != null) '→ ${AgentRules.hideSecrets('${e['url']}')}',
               if (e['on'] != null) e['on'] == true ? '(on)' : '(off)',
               if (e['off'] == true) '(disabled)',
               if (e['focused'] == true) '(typing goes here)',
@@ -1079,7 +1142,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     'open': 'what', 'switch': 'title', 'history': 'query', 'find': 'query',
     'look': '', 'windows': '', 'screenshot': '', 'url': '', 'status': '',
     'run': 'command', 'read': 'path', 'ask': 'question', 'notify': 'text',
-    'clipboard': 'set', 'recipe': 'name', 'recipes': '',
+    'clipboard': 'set', 'recipe': 'name', 'recipes': '', 'reply': 'session',
   };
 
   /// "open Google Chrome" / "key cmd+l" / "fill To = Arpit" -> steps.

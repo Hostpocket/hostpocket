@@ -27,6 +27,23 @@ class Shim implements InputShim {
   }
 }
 
+/// A chat that answers after a few looks, pausing once mid-answer.
+class Chats extends ClaudeSessions {
+  final sent = <String>[];
+  var rows = <Map<String, dynamic>>[
+    {'title': 'Qmin Flutter port', 'state': 'your-turn', 'mtime': 100, 'reply': 'old answer', 'last': 'old answer'}
+  ];
+  final script = <Map<String, dynamic>>[];
+  @override
+  Future<List<Map<String, dynamic>>> list() async {
+    if (sent.isNotEmpty && script.isNotEmpty) rows = [script.removeAt(0)];
+    return rows;
+  }
+
+  @override
+  Future<void> sendToTerminal(String title, {String? text, String? key}) async => sent.add('$title: $text');
+}
+
 class Conn extends FakePeer {
   Conn([this.view = const ChannelBinding(host: 'sha-256 AA', remote: 'sha-256 BB')]);
   final ChannelBinding view;
@@ -40,6 +57,7 @@ void main() {
   late Directory dir;
   late Shim shim;
   late AgentAccess access;
+  late Chats chats;
   final told = <String>[], focused = <String>[];
   var front = <String, dynamic>{};
 
@@ -47,6 +65,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     dir = Directory(Directory.systemTemp.createTempSync('hp-agent').resolveSymbolicLinksSync());
     shim = Shim();
+    chats = Chats();
     told.clear();
     focused.clear();
     Map<String, dynamic> e(String kind, String name, double x, double y, [Map<String, dynamic> more = const {}]) =>
@@ -63,7 +82,7 @@ void main() {
         reach: AgentReach(
             shim: shim,
             display: () async => const DisplayRect(0, 0, 1440, 900),
-            sessions: ClaudeSessions(),
+            sessions: chats,
             notify: (t) {
               told.add(t);
               return true;
@@ -114,6 +133,31 @@ void main() {
     expect(r['done'], isFalse);
     expect('${r['log']}', contains('FAILED'));
     expect(shim.did.where((d) => d.startsWith('text')), isEmpty);
+  });
+
+  test('tell waits for the whole answer, not a half-written one', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    Map<String, dynamic> row(String state, int m, String reply) =>
+        {'title': 'Qmin Flutter port', 'state': state, 'mtime': m, 'reply': reply, 'last': reply.split('\n').first};
+    chats.script.addAll([
+      row('working', 200, 'old answer'),
+      row('your-turn', 300, 'Checking'), // a sentence before a tool call
+      row('tool', 400, 'Checking'),
+      row('your-turn', 500, 'Where we stand:\n- built\n- 2,400 tests passed'),
+      row('your-turn', 500, 'Where we stand:\n- built\n- 2,400 tests passed'),
+    ]);
+    final r = await access.use(id, 'tell', {'session': 'Qmin Flutter port', 'text': 'Where do we stand?'});
+    expect(chats.sent, ['Qmin Flutter port: Where do we stand?']);
+    expect(r['state'], 'answered');
+    expect(r['answer'], contains('2,400 tests passed'));
+  });
+
+  test('reply keeps waiting without sending again; unknown chat is explained', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    final r = await access.use(id, 'reply', {'session': 'Qmin Flutter port', 'wait': 5});
+    expect(chats.sent, isEmpty);
+    expect(r['answer'], 'old answer');
+    expect(() => access.use(id, 'reply', {'session': 'Nope'}), throwsA(isA<AgentSays>()));
   });
 
   test('plans: bad verbs are explained, fill and wait for are read', () {

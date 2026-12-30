@@ -188,6 +188,10 @@ void main() {
     expect(out, isNot(contains('AKIA')));
     expect(out, isNot(contains('abc')));
     expect(out, endsWith('end'));
+    expect(
+        AgentRules.hideSecrets(
+            "export L='https://hostpocket-app.vercel.app/agent/#ww4d858er6nquu7.${'a1' * 20}'"),
+        isNot(contains('a1a1a1')));
     expect(AgentRules.hideSecrets('https://me:tok@host/x'),
         'https://[hidden by Hostpocket]@host/x');
   });

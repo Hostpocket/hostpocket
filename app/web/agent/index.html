@@ -118,7 +118,7 @@ await hostpocket.ask({ question: "Shall I send it?" })</pre>
   if (location.hash || location.search) history.replaceState(null, '', location.pathname);
   var loaded = new Promise(function (ok) { window.hostpocketLoaded = function (api) { window.hostpocket = api; ok(api); }; });
   window.hostpocketLink = link;
-  var names = ['do', 'find', 'history', 'url', 'clipboard', 'recipes', 'recipe', 'save', 'status', 'run', 'job', 'stop', 'read', 'write', 'windows', 'switch', 'look', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell'], early = { ready: loaded.then(function (a) { return a.ready; }) };
+  var names = ['do', 'find', 'history', 'url', 'clipboard', 'recipes', 'recipe', 'save', 'status', 'run', 'job', 'stop', 'read', 'write', 'windows', 'switch', 'look', 'screenshot', 'open', 'act', 'ask', 'notify', 'sessions', 'tell', 'reply'], early = { ready: loaded.then(function (a) { return a.ready; }) };
   early.ready.catch(function () {});
   names.forEach(function (n) { early[n] = function () { var a = arguments; return loaded.then(function (api) { return api[n].apply(api, a); }); }; });
   window.hostpocket = early;
