@@ -298,6 +298,19 @@ class AppCatalog {
     return (r ?? const {}).cast<String, dynamic>();
   }
 
+  /// Bring a running app forward by name (macOS).
+  Future<bool> activate(String name) async {
+    if (!Platform.isMacOS) return false;
+    return await _ch.invokeMethod<bool>('activate', {'name': name}) ?? false;
+  }
+
+  /// The app in front, by name (macOS).
+  Future<String> frontApp() async {
+    if (!Platform.isMacOS) return '';
+    final r = await _win.invokeMapMethod<String, dynamic>('front');
+    return '${r?['name'] ?? ''}';
+  }
+
   /// Seconds since the last keyboard/mouse/trackpad event on this Mac.
   Future<double> idleSeconds() async {
     if (!Platform.isMacOS) return 1e9;

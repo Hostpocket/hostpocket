@@ -125,6 +125,21 @@ class MainFlutterWindow: NSWindow {
         NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, err in
           DispatchQueue.main.async { result(err == nil) }
         }
+      case "activate":
+        // Bring a running app forward by name. openApplication with
+        // activates is what macOS 14+ honours from a background app
+        // (NSRunningApplication.activate is ignored then).
+        let name = (args["name"] as? String ?? "").lowercased()
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        guard let app = apps.first(where: { ($0.localizedName ?? "").lowercased() == name })
+          ?? apps.first(where: { ($0.localizedName ?? "").lowercased().contains(name) }),
+          let url = app.bundleURL
+        else { result(false); return }
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, err in
+          DispatchQueue.main.async { result(err == nil) }
+        }
       case "quit":
         guard let path = args["path"] as? String else {
           result(false)

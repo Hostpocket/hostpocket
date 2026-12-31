@@ -31,7 +31,9 @@ class AgentReach {
       this.windows,
       this.focus,
       this.axAct,
-      this.idle});
+      this.idle,
+      this.frontApp,
+      this.activate});
   final InputShim shim;
   final Future<DisplayRect> Function() display;
   final ClaudeSessions sessions;
@@ -54,6 +56,12 @@ class AgentReach {
 
   /// Seconds since the last keyboard/mouse event on the computer (ours too).
   final Future<double> Function()? idle;
+
+  /// The app in front, by name (cheap). Null: unknown.
+  final Future<String> Function()? frontApp;
+
+  /// Bring a running app forward by name.
+  final Future<bool> Function(String name)? activate;
 }
 
 class _Pass {
@@ -77,6 +85,10 @@ class _Pass {
   /// Running a recipe the owner saved (and so already read): its ordinary
   /// steps go ahead; private things and questions still ask.
   bool inRecipe = false;
+
+  /// The app the agent means to work in: what it opened, switched to or last
+  /// looked at. Keys and typing go only there.
+  String expectApp = '';
 
   /// Set by stop on a background task: the next mouse/keyboard step ends it.
   bool stopTasks = false;
@@ -789,6 +801,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             pickWindow(await _onMac(reach.windows), app: name, title: title);
         await reach.focus!(w, tab);
         p.shot = null; // positions from before mean nothing now
+        p.expectApp = '${w['app'] ?? ''}';
         _log(p.name, 'Switched to ${w['app']}: ${w['title']}', 'ok');
         return {'app': w['app'], 'title': w['title']};
 
@@ -956,8 +969,25 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             : Process.run(
                 '/usr/bin/open', web ? [uri.toString()] : ['-a', what]));
         if (r.exitCode != 0) throw AgentSays('${r.stderr}'.trim());
+        final front = reach.frontApp;
+        if (web) {
+          p.expectApp = ''; // whichever browser opens it
+        } else {
+          p.expectApp = what;
+          // An app that was already running may stay behind the one in
+          // front: bring it forward, and make sure it is there.
+          if (front != null && !_sameApp(await front(), what)) {
+            await reach.activate?.call(what);
+            for (var i = 0; i < 20 && !_sameApp(await front(), what); i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 150));
+            }
+          }
+        }
         _log(p.name, 'Opened $what', 'ok');
-        return {'opened': what};
+        return {
+          'opened': what,
+          if (front != null) 'in front': await front(),
+        };
 
       case 'act':
         final steps = (a['steps'] as List? ?? const [])
@@ -1192,6 +1222,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
   Map<String, dynamic> _lookOut(Map<String, dynamic> r, [_Pass? p]) {
     if (p != null) {
       p.seenWindow = '${r['app']}|${r['window']}';
+      p.expectApp = '${r['app'] ?? ''}';
       p.seen = {
         for (final e in _items(r))
           if (e['ref'] is int) e['ref'] as int: '${e['kind']}|${e['name']}'
@@ -1680,6 +1711,30 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     }
   }
 
+  static const _typing = {'type', 'key', 'fill', 'press', 'click', 'double', 'right', 'drag'};
+
+  static bool _sameApp(String a, String b) {
+    final x = a.trim().toLowerCase(), y = b.trim().toLowerCase();
+    return x.isNotEmpty && y.isNotEmpty && (x == y || x.contains(y) || y.contains(x));
+  }
+
+  /// Keys and clicks go only to the app the agent means (the one it opened,
+  /// switched to or looked at). Another app in front: wait a moment (apps
+  /// take time to come forward), then stop without typing anything.
+  Future<void> _mustBeInFront(_Pass p) async {
+    final f = reach.frontApp;
+    if (f == null || p.expectApp.isEmpty) return;
+    var now = await f();
+    for (var i = 0; i < 13 && !_sameApp(now, p.expectApp); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      now = await f();
+    }
+    if (!_sameApp(now, p.expectApp)) {
+      throw AgentSays('$now is in front, not ${p.expectApp}. Nothing was typed or clicked. '
+          'Switch to ${p.expectApp} (or look, if $now is right) and try again.');
+    }
+  }
+
   /// When agent input was last sent: input after that is someone else's.
   DateTime _ownInput = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -1730,6 +1785,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       if (_asks.isNotEmpty) {
         throw const AgentSays('Stopped: something is waiting for the owner.');
       }
+      if (step.keys.any(_typing.contains)) await _mustBeInFront(p);
       if (p.stopTasks) {
         p.stopTasks = false;
         throw const AgentSays('Stopped, as asked. The steps before this one were done.');

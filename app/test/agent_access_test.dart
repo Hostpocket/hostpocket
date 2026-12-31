@@ -61,6 +61,9 @@ void main() {
   final told = <String>[], focused = <String>[], axDid = <String>[];
   var axAnswer = 'unsupported';
   var idleNow = 1e9;
+  var frontNow = 'Google Chrome';
+  var comesForward = true;
+  final activated = <String>[];
   var front = <String, dynamic>{};
 
   setUp(() async {
@@ -72,6 +75,9 @@ void main() {
     axDid.clear();
     axAnswer = 'unsupported';
     idleNow = 1e9;
+    frontNow = 'Google Chrome';
+    comesForward = true;
+    activated.clear();
     focused.clear();
     Map<String, dynamic> e(String kind, String name, double x, double y, [Map<String, dynamic> more = const {}]) =>
         {'kind': kind, 'name': name, 'x': x, 'y': y, 'w': 100.0, 'h': 40.0, ...more};
@@ -101,6 +107,12 @@ void main() {
                 ],
             focus: (w, tab) async => focused.add('${w['wid']} $tab'),
             idle: () async => idleNow,
+            frontApp: () async => frontNow,
+            activate: (name) async {
+              activated.add(name);
+              if (comesForward) frontNow = name;
+              return true;
+            },
             axAct: (ref, action) async {
               axDid.add('$action $ref');
               return axAnswer;
@@ -197,6 +209,21 @@ void main() {
     expect(shim.did.where((d) => d.startsWith('text')), isEmpty);
   }, timeout: const Timeout(Duration(seconds: 40)));
 
+  test('typing goes only to the app the agent meant, never another', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    // open brings an app that stayed behind to the front, then types there
+    frontNow = 'Warp';
+    var r = await access.use(id, 'do', {'plan': 'switch Google Chat\ntype hello'});
+    expect(r['done'], isFalse, reason: 'Chrome did not come forward; Warp is in front');
+    expect('${r['log']}', contains('Nothing was typed'));
+    expect(shim.did.where((d) => d.startsWith('text')), isEmpty);
+    // the owner (or anything) brings Chrome forward: now it types
+    frontNow = 'Google Chrome';
+    r = await access.use(id, 'do', {'plan': 'switch Google Chat\ntype hello'});
+    expect(r['done'], isTrue, reason: '${r['log']}');
+    expect(shim.did, contains('text hello'));
+  });
+
   test('an id never carries over to another window in front', () async {
     final (id, _) = await invite(AgentLevel.full);
     front = {'app': 'TextEdit', 'window': 'Untitled', 'items': [
@@ -208,7 +235,8 @@ void main() {
     ]};
     final r = await access.use(id, 'do', {'plan': 'press e1'});
     expect(r['done'], isFalse);
-    expect('${r['log']}', contains('Call look again'));
+    // Refused either way: another app in front, or another window.
+    expect('${r['log']}', anyOf(contains('Call look again'), contains('Nothing was typed')));
     expect(shim.did.where((d) => d.startsWith('tap')), isEmpty);
     expect(axDid, isEmpty);
   });

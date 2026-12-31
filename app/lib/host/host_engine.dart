@@ -278,6 +278,8 @@ class HostEngine extends ChangeNotifier {
           : Platform.isWindows
               ? WinUia.elements
               : null,
+      frontApp: Platform.isMacOS ? appCatalog.frontApp : null,
+      activate: Platform.isMacOS ? appCatalog.activate : null,
       axAct: Platform.isMacOS
           ? appCatalog.axAct
           : Platform.isWindows
