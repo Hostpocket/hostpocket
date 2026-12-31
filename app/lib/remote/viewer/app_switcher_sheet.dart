@@ -114,6 +114,64 @@ class _AppSwitcherSheetState extends State<_AppSwitcherSheet> {
     ];
   }
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.quick != null) engine.agents.requestRecipes();
+  }
+
+  /// Saved recipes that fit what's typed (all of them when nothing is).
+  List<Map<String, dynamic>> _recipes(String q) {
+    final all = engine.agents.recipes ?? const <Map<String, dynamic>>[];
+    final l = q.trim().toLowerCase();
+    return [
+      for (final r in all)
+        if (l.isEmpty || '${r['name']} ${r['about'] ?? ''}'.toLowerCase().contains(l)) r
+    ].take(6).toList();
+  }
+
+  /// Fill the blanks, run it on the computer, say how it went.
+  Future<void> _runRecipe(Map<String, dynamic> r) async {
+    final blanks = [for (final b in (r['blanks'] as List? ?? const [])) '$b'];
+    final messenger = ScaffoldMessenger.maybeOf(widget.viewerContext);
+    final fill = <String, String>{};
+    if (blanks.isNotEmpty) {
+      final ctrls = {for (final b in blanks) b: TextEditingController()};
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text('${r['name']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final b in blanks)
+              TextField(
+                controller: ctrls[b],
+                autofocus: b == blanks.first,
+                decoration: InputDecoration(labelText: b),
+              ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Run')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      ctrls.forEach((k, v) => fill[k] = v.text);
+    }
+    if (!mounted) return;
+    HapticFeedback.mediumImpact();
+    Navigator.of(context).pop();
+    messenger?.showSnackBar(SnackBar(content: Text('Running ${r['name']}…')));
+    final res = await engine.agents.runRecipe('${r['name']}', fill);
+    final log = (res['log'] as List? ?? const []).map((e) => '$e').toList();
+    messenger?.showSnackBar(SnackBar(
+      content: Text(res['ok'] == true
+          ? 'Done: ${r['name']}'
+          : 'Stopped: ${log.isEmpty ? 'unknown' : log.last.replaceFirst('FAILED: ', '')}'),
+      duration: const Duration(seconds: 5),
+    ));
+  }
+
   void _submit(String raw, List<DockApp> apps) {
     if (apps.isNotEmpty) return _open(apps.first);
     final a = _actions(raw);
@@ -226,6 +284,25 @@ class _AppSwitcherSheetState extends State<_AppSwitcherSheet> {
                         child: ListView(
                           shrinkWrap: true,
                           children: [
+                            if (widget.quick != null)
+                              for (final r in _recipes(_query))
+                                ListTile(
+                                  dense: true,
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  leading: const Icon(Icons.play_circle_outline_rounded,
+                                      color: Colors.white70, size: 20),
+                                  title: Text('${r['name']}',
+                                      style: const TextStyle(
+                                          color: Colors.white, fontSize: 15)),
+                                  subtitle: '${r['about'] ?? ''}'.isEmpty
+                                      ? null
+                                      : Text('${r['about']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(color: Colors.white54)),
+                                  onTap: () => _runRecipe(r),
+                                ),
                             for (final (icon, label, onTap) in _actions(_query))
                               ListTile(
                                 dense: true,

@@ -111,6 +111,23 @@ class AppCatalog {
               peer.send(Channels.control,
                   {'t': 'wn-thumb', 'id': id, 'wid': wid, 'jpg': jpg});
             });
+          case 'wn-all':
+            // Every open window of every app: switch in one tap.
+            final all = await allWindows();
+            peer.send(Channels.control, {
+              't': 'wn-all',
+              'windows': [
+                for (final w in all.take(200))
+                    {
+                      'app': w['app'],
+                      'id': w['path'],
+                      'wid': w['wid'],
+                      'title': w['title'],
+                      if (w['asId'] != null) 'asId': w['asId'],
+                      if (w['minimized'] == true) 'minimized': true,
+                    }
+              ],
+            });
           case 'wn-focus':
             await focusWindow(msg['id'] as String, msg['wid'] as int,
                 tabIndex: msg['tab'] as int?, asId: msg['asId'] as int?);
@@ -297,15 +314,18 @@ class AppCatalog {
   /// Every open window: [{app, path, wid, title, …}], front-most app first.
   Future<List<Map<String, dynamic>>> allWindows() async {
     if (!Platform.isMacOS) throw 'This works on a Mac only for now.';
-    final out = <Map<String, dynamic>>[];
-    for (final path in (await running()).take(40)) {
-      try {
-        for (final w in await windows(path)) {
-          out.add({'app': _appName(path), 'path': path, ...w});
-        }
-      } catch (_) {}
+    // Every running app (people often have 40+ open), 8 at a time.
+    final apps = (await running()).take(150).toList();
+    final per = List<List<Map<String, dynamic>>>.filled(apps.length, const []);
+    for (var i = 0; i < apps.length; i += 8) {
+      await Future.wait([
+        for (var j = i; j < i + 8 && j < apps.length; j++)
+          windows(apps[j]).then((ws) => per[j] = [
+                for (final w in ws) {'app': _appName(apps[j]), 'path': apps[j], ...w}
+              ]).catchError((_) => per[j] = const <Map<String, dynamic>>[]),
+      ]);
     }
-    return out;
+    return [for (final l in per) ...l];
   }
 
   int _focusSeq = 0;

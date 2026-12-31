@@ -78,13 +78,32 @@ class _Pass {
   /// steps go ahead; private things and questions still ask.
   bool inRecipe = false;
 
+  /// Set by stop on a background task: the next mouse/keyboard step ends it.
+  bool stopTasks = false;
+
   /// What the agent last saw ("e12" means e12 of this): ref -> kind+name.
   Map<int, String> seen = {};
+
+  /// Tool calls running in the background (`background: true`), by id t1….
+  final tasks = <String, _Task>{};
+  int lastTask = 0;
 
   /// Which window that was ("app|window"): ids never carry over to another.
   String seenWindow = '';
 
   bool get live => !gone && DateTime.now().isBefore(expires);
+}
+
+/// A tool call running in the background: the same answer, later.
+class _Task {
+  _Task(this.tool, this.started);
+  final String tool;
+  final DateTime started;
+  Map<String, dynamic>? result;
+  String? error;
+  bool stopped = false;
+  final done = Completer<void>();
+  String get state => error != null ? 'failed' : result != null ? 'done' : 'running';
 }
 
 /// Lets agents the owner invited use this computer, within what the owner
@@ -528,13 +547,66 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
     };
   }
 
+  // --- the owner, from their own phone -------------------------------------------
+  // Same engine as agents (plans, recipes), but it's the owner: no network
+  // room, no approvals for ordinary steps, and it never expires.
+  static const _ownerId = 'owner';
+  late final _owner = _Pass(_ownerId, 'You', AgentLevel.full, const [],
+      DateTime(9999))..inRecipe = true;
+
+  /// Saved recipes, for the phone's Quick Open.
+  Future<List<Map<String, dynamic>>> recipeList() async =>
+      [for (final r in await _recipes()) {..._recipeOut(r), 'plan': r['plan']}];
+
+  /// The owner runs a saved recipe from their phone.
+  Future<Map<String, dynamic>> runRecipeAsOwner(
+          String name, Map<String, String> fill) =>
+      use(_ownerId, 'recipe', {'name': name, 'with': fill});
+
   @visibleForTesting
   void debugShot(String passId, int w, int h) => _passes[passId]!.shot = (w, h);
 
   @visibleForTesting
   Future<Map<String, dynamic>> use(
       String passId, String tool, Map<String, dynamic> a) async {
-    final p = _passes[passId]!;
+    final p = passId == _ownerId ? _owner : _passes[passId]!;
+    // Any longer tool can run in the background and be followed with job,
+    // the same way as a command.
+    const backgroundable = {'do', 'recipe', 'act', 'tell', 'reply', 'find'};
+    if (a['background'] == true && backgroundable.contains(tool)) {
+      if (p.tasks.values.where((t) => t.state == 'running').length >= 4) {
+        throw const AgentSays('Four things already run in the background. Wait for one with job.');
+      }
+      final id = 't${++p.lastTask}';
+      final t = p.tasks[id] = _Task(tool, DateTime.now());
+      final args = {...a}..remove('background');
+      unawaited(use(passId, tool, args).then((r) => t.result = r, onError: (Object e) {
+        t.error = e is AgentSays ? e.text : '$e';
+      }).whenComplete(() => t.done.complete()));
+      return {
+        'job': id,
+        'state': 'running',
+        'hint': 'Call job with id $id and wait=50 until it is done.',
+      };
+    }
+    final task = p.tasks['${a['id'] ?? a['job']}'];
+    if (task != null && (tool == 'job' || tool == 'stop')) {
+      if (tool == 'stop') {
+        task.stopped = true;
+        p.stopTasks = true; // checked between mouse/keyboard steps
+      } else if (task.state == 'running') {
+        await task.done.future.timeout(_wait(a['wait'], 0), onTimeout: () {});
+      }
+      return {
+        'job': a['id'] ?? a['job'],
+        'tool': task.tool,
+        'state': task.stopped && task.state == 'running' ? 'stopping' : task.state,
+        'seconds': DateTime.now().difference(task.started).inSeconds,
+        if (task.result != null) 'result': task.result,
+        if (task.error != null) 'error': task.error,
+        if (task.state == 'running') 'hint': 'Still running. Call job again with wait=50.',
+      };
+    }
     AgentJob job() =>
         p.jobs['${a['id'] ?? a['job']}'] ??
         (throw const AgentSays('No such job. Call status for the list.'));
@@ -737,7 +809,13 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         };
 
       case 'clipboard':
-        if (!Platform.isMacOS) throw const AgentSays('This works on a Mac only for now.');
+        // pbcopy/pbpaste, PowerShell, or xclip (Linux).
+        final (copyCmd, copyArgs, pasteCmd, pasteArgs) = Platform.isMacOS
+            ? ('/usr/bin/pbcopy', const <String>[], '/usr/bin/pbpaste', const <String>[])
+            : Platform.isWindows
+                ? ('powershell', const ['-NoProfile', '-Command', r'$t=[Console]::In.ReadToEnd(); Set-Clipboard -Value $t'],
+                    'powershell', const ['-NoProfile', '-Command', 'Get-Clipboard -Raw'])
+                : ('xclip', const ['-selection', 'clipboard'], 'xclip', const ['-selection', 'clipboard', '-o']);
         final set = a['set'];
         if (set != null) {
           if (p.level != AgentLevel.full &&
@@ -747,7 +825,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                   always: 'the clipboard')) {
             throw const AgentSays('The owner said no.');
           }
-          final pr = await Process.start('/usr/bin/pbcopy', const []);
+          final pr = await Process.start(copyCmd, copyArgs);
           pr.stdin.write('$set');
           await pr.stdin.close();
           await pr.exitCode;
@@ -760,7 +838,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
                 always: 'the clipboard')) {
           throw const AgentSays('The owner said no.');
         }
-        final r = await Process.run('/usr/bin/pbpaste', const []);
+        final r = await Process.run(pasteCmd, pasteArgs);
         final t = '${r.stdout}';
         return {'text': AgentRules.hideSecrets(t.length > 4000 ? '${t.substring(0, 4000)}…' : t)};
 
@@ -1651,6 +1729,10 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       if (!p.live) return;
       if (_asks.isNotEmpty) {
         throw const AgentSays('Stopped: something is waiting for the owner.');
+      }
+      if (p.stopTasks) {
+        p.stopTasks = false;
+        throw const AgentSays('Stopped, as asked. The steps before this one were done.');
       }
       if (await _ownerActive()) {
         throw const AgentSays(

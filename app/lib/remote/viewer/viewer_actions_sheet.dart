@@ -16,7 +16,7 @@ Future<void> showViewerActions(BuildContext context, RemoteEngine engine) =>
       builder: (_) => ViewerActionsSheet(engine: engine),
     );
 
-enum _ActionPage { menu, apps, windowApps, windows, keys, text }
+enum _ActionPage { menu, apps, allWindows, windowApps, windows, keys, text }
 
 class ViewerActionsSheet extends StatefulWidget {
   const ViewerActionsSheet({super.key, required this.engine});
@@ -57,6 +57,55 @@ class _ViewerActionsSheetState extends State<ViewerActionsSheet> {
       _search.clear();
     });
     if (page == _ActionPage.apps || page == _ActionPage.windowApps) _loadApps();
+    if (page == _ActionPage.allWindows) _loadAllWindows();
+  }
+
+  void _loadAllWindows() {
+    if (!_connected) return;
+    setState(_startWait);
+    engine.requestAllWindows();
+  }
+
+  /// Every open window, newest list from the computer; tap = switch + close.
+  List<Widget> _allWindowList() {
+    final all = engine.allWindows;
+    final q = _search.text.trim().toLowerCase();
+    final shown = [
+      for (final w in all ?? const <Map<String, dynamic>>[])
+        if ('${w['app']} ${w['title']}'.toLowerCase().contains(q)) w
+    ];
+    return [
+      TextField(
+        controller: _search,
+        decoration: const InputDecoration(labelText: 'Find a window'),
+        autocorrect: false,
+        enableSuggestions: false,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 12),
+      if (all == null)
+        _timedOut
+            // An older computer app: pick the app first, as before.
+            ? _button('Choose by app instead', () => _go(_ActionPage.windowApps))
+            : _status('Loading open windows.')
+      else if (shown.isEmpty)
+        _status(all.isEmpty ? 'No open windows.' : 'No window matches.')
+      else
+        for (final w in shown)
+          _button(
+            [
+              '${w['app']}',
+              if ('${w['title'] ?? ''}'.trim().isNotEmpty) '${w['title']}'.trim(),
+              if (w['minimized'] == true) '(minimized)',
+            ].join(' — '),
+            () {
+              engine.focusWindow('${w['id']}', w['wid'] as int,
+                  asId: w['asId'] as int?);
+              Navigator.pop(context);
+            },
+          ),
+      if (all != null) _button('Choose by app instead', () => _go(_ActionPage.windowApps)),
+    ];
   }
 
   void _startWait() {
@@ -135,8 +184,13 @@ class _ViewerActionsSheetState extends State<ViewerActionsSheet> {
 
   List<Widget> _apps() {
     final catalog = engine.dockCatalog;
+    final running = engine.dockRunning.toSet();
     final apps = [...?catalog]
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      // Open apps first: that's what "switch" and "open" usually mean.
+      ..sort((a, b) {
+        final r = (running.contains(b.id) ? 1 : 0) - (running.contains(a.id) ? 1 : 0);
+        return r != 0 ? r : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
     final query = _search.text.trim().toLowerCase();
     final shown = apps.where((a) => a.name.toLowerCase().contains(query));
     return [
@@ -250,7 +304,10 @@ class _ViewerActionsSheetState extends State<ViewerActionsSheet> {
           final title = switch (_page) {
             _ActionPage.menu => 'Actions',
             _ActionPage.apps => 'Open an app',
-            _ActionPage.windowApps || _ActionPage.windows => 'Switch window',
+            _ActionPage.allWindows ||
+            _ActionPage.windowApps ||
+            _ActionPage.windows =>
+              'Switch window',
             _ActionPage.keys => 'Send keys',
             _ActionPage.text => 'Paste text',
           };
@@ -298,7 +355,7 @@ class _ViewerActionsSheetState extends State<ViewerActionsSheet> {
                     if (_page == _ActionPage.menu) ...[
                       _button('Open an app', () => _go(_ActionPage.apps)),
                       _button(
-                          'Switch window', () => _go(_ActionPage.windowApps)),
+                          'Switch window', () => _go(_ActionPage.allWindows)),
                       _button('Send keys', () => _go(_ActionPage.keys)),
                       _button('Paste text', () => _go(_ActionPage.text)),
                     ],
@@ -306,6 +363,7 @@ class _ViewerActionsSheetState extends State<ViewerActionsSheet> {
                         _page == _ActionPage.windowApps)
                       ..._apps(),
                     if (_page == _ActionPage.windows) ..._windowList(),
+                    if (_page == _ActionPage.allWindows) ..._allWindowList(),
                     if (_page == _ActionPage.keys) ..._keyControls(),
                     if (_page == _ActionPage.text) ...[
                       TextField(

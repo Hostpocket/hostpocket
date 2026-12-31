@@ -18,7 +18,7 @@ async function publicServers() {
 export const TOOLS = [
   { name: 'status', text: 'What this computer is, what you may do, until when, and your jobs.', args: {} },
   { name: 'run', text: 'Run a shell command. Waits up to `wait` seconds, then returns what there is; continue with `job`.', args: { command: ['string', 'The command line', true], cwd: ['string', 'Folder, like ~/code/my-app'], wait: ['number', 'Seconds to wait, at most 55. Default 25'] } },
-  { name: 'job', text: 'How a job is doing. With `since` you get only the new output.', args: { id: ['string', 'Job id, like j1', true], since: ['number', 'The `next` value of the last answer'], wait: ['number', 'Seconds to wait for it to finish, at most 55'] } },
+  { name: 'job', text: 'How a job is doing: a command (j1) or anything started with background: true (t1). With `since` you get only the new output.', args: { id: ['string', 'Job id, like j1', true], since: ['number', 'The `next` value of the last answer'], wait: ['number', 'Seconds to wait for it to finish, at most 55'] } },
   { name: 'stop', text: 'Stop a job and everything it started.', args: { id: ['string', 'Job id', true] } },
   { name: 'read', text: 'Read a text file, or list a folder.', args: { path: ['string', 'Path', true], from: ['number', 'Byte to start at'] } },
   { name: 'write', text: 'Create or replace a text file.', args: { path: ['string', 'Path', true], text: ['string', 'The whole new content', true] } },
@@ -28,7 +28,7 @@ export const TOOLS = [
   { name: 'screenshot', text: 'A picture of the main screen, for what look cannot describe.', args: {} },
   { name: 'open', text: 'Open an app by name, or a web address in the browser.', args: { what: ['string', 'App name or address', true] } },
   { name: 'act', text: 'Use the mouse and keyboard. Best by name: {"press":"Send"} clicks the thing called Send in the window in front. Also {"type":"text"}, {"key":"cmd+l"}, {"scroll":-5}, {"wait":1}. By place, in pixels of the last screenshot: {"click":[x,y]}, {"double":[x,y]}, {"right":[x,y]}, {"drag":[x,y,x2,y2]}. Returns a new screenshot unless look is false.', args: { steps: ['array', 'Up to 30 steps', true], look: ['boolean', 'false to skip the screenshot'] } },
-  { name: 'do', text: 'FASTEST. A whole plan in one call, one step per line: open X | switch X | find X | url | press X (X #2 = second of several) | type X | key cmd+l | fill FIELD = TEXT | wait for TEXT | wait 1 | scroll -5 | look | windows | clipboard | recipe NAME a=1, b=2 | run CMD | ask QUESTION | notify TEXT. Stops at the first step that fails and says why. Ends with the window in front as text.', args: { plan: ['string', 'The steps, one per line', true] } },
+  { name: 'do', text: 'FASTEST. A whole plan in one call, one step per line: open X | switch X | find X | url | press X (X #2 = second of several) | type X | key cmd+l | fill FIELD = TEXT | wait for TEXT | wait 1 | scroll -5 | look | windows | clipboard | recipe NAME a=1, b=2 | run CMD | ask QUESTION | notify TEXT. Stops at the first step that fails and says why. Ends with the window in front as text.', args: { plan: ['string', 'The steps, one per line', true], background: ['boolean', 'true: start it and get a job id at once; follow with job'] } },
   { name: 'find', text: 'Find a page by a word or part of its address: open windows and tabs, then browser history (addresses, titles, when).', args: { query: ['string', 'Like beta-dashboard', true] } },
   { name: 'history', text: 'Only the browser history part of find.', args: { query: ['string', 'Like beta-dashboard', true] } },
   { name: 'url', text: 'The web address of the page in front.', args: {} },
@@ -53,6 +53,8 @@ How to work well here
    - mouse and keyboard calls answer with the window in front as text, so you rarely need look.
    - press e12 / fill e7 = text use the id from the last look: exact, and pressing happens without moving the owner's mouse where the app allows it.
    - When a new task worked, save it as a recipe with {blanks}.
+   - Long plans or waiting for a chat: add background: true, keep working, and check with job.
+   - If the owner is using the computer, mouse and keyboard steps wait for a pause, and stop if they keep going. Try again later; don't fight them.
 1. Start with status. It says what you may do and where the home folder is.
 2. Pick the shortest way: a command (run) beats the keyboard, the keyboard beats pressing things by name, and that beats clicking in a picture.
 3. Long work (builds): run returns a job id. Call job with that id, wait=50 and since=<next> until the state is done. Don't start it again.

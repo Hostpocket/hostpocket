@@ -26,7 +26,9 @@ import 'app_catalog.dart';
 import 'claude_sessions.dart';
 import '../core/live_update.dart';
 import 'file_inbox.dart';
+import 'crash_watch.dart';
 import 'front_watch.dart';
+import 'win_uia.dart';
 import 'web_push.dart';
 import 'host_log.dart';
 import 'notify_socket.dart';
@@ -133,6 +135,8 @@ class HostEngine extends ChangeNotifier {
     unawaited(LiveUpdate.initDesktop());
     unawaited(DemoMode.load());
     unawaited(_notify.start());
+    // A crash since last start goes to the diagnostics log, once.
+    unawaited(Future<void>.delayed(const Duration(seconds: 20), CrashWatch.check));
     access.addListener(_agentsChanged);
     unawaited(access.start());
     unawaited(HostLog.start(signalingUrl, identity.deviceId));
@@ -269,15 +273,39 @@ class HostEngine extends ChangeNotifier {
           if (v['battery'] != null) 'charging': v['charging'],
         };
       },
-      elements: Platform.isMacOS ? appCatalog.elements : null,
-      axAct: Platform.isMacOS ? appCatalog.axAct : null,
-      idle: Platform.isMacOS ? appCatalog.idleSeconds : null,
+      elements: Platform.isMacOS
+          ? appCatalog.elements
+          : Platform.isWindows
+              ? WinUia.elements
+              : null,
+      axAct: Platform.isMacOS
+          ? appCatalog.axAct
+          : Platform.isWindows
+              ? WinUia.act
+              : null,
+      idle: Platform.isMacOS
+          ? appCatalog.idleSeconds
+          : Platform.isWindows
+              ? () async => WinUia.idleSeconds()
+              : Platform.isLinux
+                  ? _linuxIdle
+                  : null,
       windows: Platform.isMacOS ? appCatalog.allWindows : null,
       focus: (w, tab) => appCatalog.focusWindow(
           '${w['path']}', w['wid'] as int,
           asId: w['asId'] as int?, tabIndex: tab),
     ),
   );
+
+  /// Linux (X11): seconds since the last input, if xprintidle is installed.
+  static Future<double> _linuxIdle() async {
+    try {
+      final r = await Process.run('xprintidle', const []);
+      return (int.tryParse('${r.stdout}'.trim()) ?? 1000000000) / 1000.0;
+    } catch (_) {
+      return 1e9;
+    }
+  }
 
   Future<DisplayRect> _mainDisplay() async {
     try {
@@ -330,6 +358,17 @@ class HostEngine extends ChangeNotifier {
           peer.send(Channels.agents, {'t': 'aa-link', 'id': m['id'], 'link': link});
         case 'aa-stop':
           access.stop('${m['id']}');
+        case 'aa-recipes':
+          peer.send(Channels.agents, {'t': 'aa-recipes', 'recipes': await access.recipeList()});
+        case 'aa-recipe-run':
+          final name = '${m['name']}';
+          try {
+            final r = await access.runRecipeAsOwner(name,
+                ((m['with'] as Map?) ?? const {}).map((k, v) => MapEntry('$k', '$v')));
+            peer.send(Channels.agents, {'t': 'aa-recipe-done', 'name': name, 'ok': r['done'] == true, 'log': r['log']});
+          } catch (e) {
+            peer.send(Channels.agents, {'t': 'aa-recipe-done', 'name': name, 'ok': false, 'log': ['$e']});
+          }
         case 'aa-answer':
           access.answer('${m['id']}', yes: m['yes'] == true, always: m['always'] == true);
       }

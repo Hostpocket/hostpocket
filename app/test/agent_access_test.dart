@@ -227,6 +227,17 @@ void main() {
     expect(shim.did.where((d) => d.startsWith('tap')), hasLength(1));
   });
 
+  test('any long tool can run in the background and be followed with job', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    final started = await access.use(id, 'do', {'plan': 'type hello\nwait 1', 'background': true});
+    expect(started['job'], 't1');
+    var r = await access.use(id, 'job', {'id': 't1', 'wait': 0});
+    expect(r['state'], 'running');
+    r = await access.use(id, 'job', {'id': 't1', 'wait': 10});
+    expect(r['state'], 'done');
+    expect((r['result'] as Map)['done'], isTrue);
+  });
+
   test('plans: bad verbs are explained, fill and wait for are read', () {
     expect(() => AgentAccess.parsePlan('fly to the moon'), throwsA(isA<AgentSays>()));
     final s = AgentAccess.parsePlan('fill To = Arpit Jindal\nwait for "Sent"\nopen Google Chrome');

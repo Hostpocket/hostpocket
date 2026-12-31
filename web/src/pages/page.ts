@@ -196,3 +196,32 @@ const film = $<HTMLVideoElement>('.film')
 film?.addEventListener('play', () => track('cta_click', { cta: 'film_play', at_s: Math.round(film.currentTime) }))
 film?.addEventListener('ended', () => track('cta_click', { cta: 'film_finished' }))
 document.addEventListener('visibilitychange', () => { if (document.hidden) film?.pause() })
+
+// Real-device clips and words from real people: shown only once there are
+// some (public/media/real/real.json). Never filled with made-up quotes.
+type Real = { clips?: { src: string; poster?: string; label: string }[]; words?: { text: string; name: string; url?: string }[] }
+const real = document.getElementById('real')
+if (real) {
+  fetch('/media/real/real.json').then((r) => (r.ok ? r.json() : {})).then((d: Real) => {
+    const clips = (d.clips ?? []).filter((c) => c.src && c.label)
+    const words = (d.words ?? []).filter((w) => w.text && w.name)
+    if (!clips.length && !words.length) return
+    const box = real.querySelector('.real-clips')!
+    for (const c of clips) {
+      const v = document.createElement('video')
+      Object.assign(v, { src: c.src, muted: true, loop: true, autoplay: true, playsInline: true, preload: 'none' })
+      if (c.poster) v.poster = c.poster
+      v.setAttribute('aria-label', c.label)
+      box.append(v)
+    }
+    const list = real.querySelector('.real-words')!
+    for (const w of words) {
+      const li = document.createElement('li')
+      const q = document.createElement('blockquote'); q.textContent = w.text
+      const by = document.createElement(w.url ? 'a' : 'span'); by.textContent = w.name
+      if (w.url && by instanceof HTMLAnchorElement) by.href = w.url
+      li.append(q, by); list.append(li)
+    }
+    real.hidden = false
+  }).catch(() => {})
+}

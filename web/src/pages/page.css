@@ -287,3 +287,10 @@ section, [id] { scroll-margin-top: calc(var(--header-height) + 1rem); }
   .feature-strip { overflow: visible; flex-wrap: wrap; }
   .site-footer, section { margin-top: 2rem; }
 }
+
+.real-clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 1rem; margin-top: 2rem; }
+.real-clips video { width: 100%; border-radius: 1.25rem; background: #141414; aspect-ratio: 9 / 16; object-fit: cover; }
+.real-words { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+.real-words li { background: #141414; border-radius: 1rem; padding: 1.25rem; }
+.real-words blockquote { margin: 0 0 .75rem; }
+.real-words span, .real-words a { color: #97979d; }

@@ -37,6 +37,15 @@ class ActionsEngine extends RemoteEngine {
   }
 
   @override
+  void requestAllWindows() {
+    allWindows = [
+      {'app': 'Editor', 'id': 'editor', 'wid': 42, 'asId': 7, 'title': 'Project notes'},
+      {'app': 'Browser', 'id': 'browser', 'wid': 9, 'title': 'Inbox'},
+    ];
+    notifyListeners();
+  }
+
+  @override
   void focusWindow(String appId, int wid, {int? tab, int? asId}) =>
       focused.add((appId, wid, asId));
 
@@ -71,6 +80,20 @@ void main() {
     await t.tap(find.byTooltip('Back to actions'));
     await t.pump();
     await tap(t, 'Switch window');
+    // One list of every open window; one tap switches.
+    await tap(t, 'Browser — Inbox');
+    expect(e.focused, [('browser', 9, null)]);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('switch window: search, and choosing by app still works', (t) async {
+    final e = ActionsEngine();
+    await open(t, e);
+    await tap(t, 'Switch window');
+    await t.enterText(find.widgetWithText(TextField, 'Find a window'), 'notes');
+    await t.pump();
+    expect(find.widgetWithText(OutlinedButton, 'Browser — Inbox'), findsNothing);
+    await tap(t, 'Choose by app instead');
     await tap(t, 'Editor');
     await tap(t, 'Project notes');
     expect(e.focused, [('editor', 42, 7)]);

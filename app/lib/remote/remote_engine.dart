@@ -794,6 +794,12 @@ class RemoteEngine extends ChangeNotifier {
         case 'relief-cleaning':
           reliefCleaning = msg['on'] == true;
           notifyListeners();
+        case 'wn-all':
+          allWindows = [
+            for (final w in (msg['windows'] as List? ?? const []))
+              (w as Map).cast<String, dynamic>(),
+          ];
+          notifyListeners();
         case 'wn-list':
           windowsByApp[msg['id'] as String] = [
             for (final w in (msg['windows'] as List? ?? const []))
@@ -1392,6 +1398,11 @@ class RemoteEngine extends ChangeNotifier {
   /// Ask the host for an app's windows; previews stream in after the list.
   /// Every app's windows seen so far (Dock "Windows" view).
   final windowsByApp = <String, List<Map<String, dynamic>>>{};
+
+  /// Every open window on the computer (null until the first answer).
+  List<Map<String, dynamic>>? allWindows;
+  void requestAllWindows() =>
+      _peer?.send(Channels.control, {'t': 'wn-all'});
 
   void requestWindows(String appId) {
     if (windowsApp != appId) windows = const [];

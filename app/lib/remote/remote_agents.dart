@@ -14,6 +14,20 @@ class RemoteAgents extends ChangeNotifier implements AgentOwner {
   final PeerSession? Function() _peer;
 
   AgentState state = const AgentState();
+
+  /// Recipes saved on the computer: {name, about, blanks, plan}. Null until asked.
+  List<Map<String, dynamic>>? recipes;
+  final _recipeRuns = <String, Completer<Map<String, dynamic>>>{};
+
+  void requestRecipes() => _send({'t': 'aa-recipes'});
+
+  /// Run one now, as the owner. Completes with {ok, log}.
+  Future<Map<String, dynamic>> runRecipe(String name, Map<String, String> fill) {
+    final c = _recipeRuns[name] = Completer<Map<String, dynamic>>();
+    _send({'t': 'aa-recipe-run', 'name': name, 'with': fill});
+    return c.future.timeout(const Duration(minutes: 3),
+        onTimeout: () => {'ok': false, 'log': ['No answer from the computer.']});
+  }
   final _links = <String, Completer<String>>{};
 
   void _send(Map<String, dynamic> m) => _peer()?.send(Channels.agents, m);
@@ -25,6 +39,14 @@ class RemoteAgents extends ChangeNotifier implements AgentOwner {
       case 'aa-link':
         final c = _links.remove(m['id']);
         if (c != null && m['link'] is String) c.complete(m['link'] as String);
+      case 'aa-recipes':
+        recipes = [
+          for (final r in (m['recipes'] as List? ?? const []).whereType<Map>())
+            r.cast<String, dynamic>()
+        ];
+        notifyListeners();
+      case 'aa-recipe-done':
+        _recipeRuns.remove(m['name'])?.complete(m);
       case 'aa-state' when m['s'] is Map:
         final had = {for (final a in state.asks) a.id};
         try {

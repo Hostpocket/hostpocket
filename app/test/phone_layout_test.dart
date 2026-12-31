@@ -82,6 +82,13 @@ void main() {
     await t.pump();
     expect(find.text('Type “hello”'), findsOneWidget);
     expect(find.text('Search the Mac for “hello”'), findsOneWidget);
+    // Recipes saved on the computer are one tap away too.
+    engine.agents.recipes = [
+      {'name': 'say-hello', 'about': 'Types hello in Notes', 'blanks': <String>[]}
+    ];
+    await t.enterText(find.byType(TextField).last, 'hell');
+    await t.pump();
+    expect(find.text('say-hello'), findsOneWidget);
     expect(t.takeException(), isNull);
     await done(t);
   });
