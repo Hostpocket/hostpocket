@@ -22,7 +22,7 @@ const FILES = {
 // falling back to latest if the manifest can't be read.
 // Last-known-good fallback if GitHub's raw CDN is unreachable on a cold start.
 // Keep in step with tether-releases/versions.json when releasing.
-const FALLBACK = { macos: '0.26.5', windows: '0.26.5', android: '0.26.5', linux: '0.26.5' };
+const FALLBACK = { macos: '0.27.0', windows: '0.27.0', android: '0.27.0', linux: '0.27.0' };
 let manifest = null, manifestAt = 0;
 async function fileUrl(f) {
   const [plat, asset] = FILES[f];
