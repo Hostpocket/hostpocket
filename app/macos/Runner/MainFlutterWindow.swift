@@ -486,8 +486,10 @@ enum TetherWindows {
         let id = w[kCGWindowNumber as String] as? Int,
         let b = w[kCGWindowBounds as String] as? [String: CGFloat],
         let width = b["Width"], let height = b["Height"],
-        width >= 120, height >= 90
+        width >= 40, height >= 30
       else { continue }
+      // A titled, normal-layer window is real even when small (a TextEdit
+      // window shrunk to 99×105 was missing); tooltips and panels have no title.
       let title = (w[kCGWindowName as String] as? String) ?? ""
       if title.isEmpty { continue }
       out.append([
