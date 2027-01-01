@@ -141,6 +141,20 @@ class _PassRow extends StatelessWidget {
                   ]),
             ),
           ),
+          // Renew only when it matters, so the row stays calm otherwise.
+          if (p.expires.difference(DateTime.now()) < const Duration(days: 3))
+            TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: T.signal, minimumSize: const Size(64, 48)),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                owner.extend(p.id);
+              },
+              child: Semantics(
+                  label: 'Keep ${p.name} for 7 more days',
+                  excludeSemantics: true,
+                  child: const Text('Keep')),
+            ),
           TextButton(
             style: TextButton.styleFrom(
                 foregroundColor: T.danger, minimumSize: const Size(64, 48)),

@@ -91,6 +91,9 @@ class RemoteAgents extends ChangeNotifier implements AgentOwner {
   void stop(String passId) => _send({'t': 'aa-stop', 'id': passId});
 
   @override
+  void extend(String passId) => _send({'t': 'aa-extend', 'id': passId});
+
+  @override
   void answer(String askId, {required bool yes, bool always = false}) {
     _send({'t': 'aa-answer', 'id': askId, 'yes': yes, 'always': always});
     // Gone at once; the computer's next state confirms it.

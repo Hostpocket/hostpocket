@@ -50,7 +50,7 @@ How to work well here
    - status first: it lists saved recipes. If one fits, run it: one call, done.
    - Otherwise write the whole plan and send it with do, one step per line. One do with ten steps is ten times faster than ten calls.
    - Use "wait for TEXT" instead of guessing waits, "fill FIELD = TEXT" instead of press + type, find to locate a page, url to read an address.
-   - mouse and keyboard calls answer with the window in front as text, so you rarely need look.
+   - mouse and keyboard calls answer with the window in front as text, so you rarely need look. Once the screen settles, you get only what changed since your last look: changed, new, gone (ids), or "Nothing on screen changed" (the step had no effect). Ids you already have keep meaning the same thing. "check" tells you whether filled text really landed; if it says "not", fix that first.
    - press e12 / fill e7 = text use the id from the last look: exact, and pressing happens without moving the owner's mouse where the app allows it.
    - When a new task worked, save it as a recipe with {blanks}.
    - Long plans or waiting for a chat: add background: true, keep working, and check with job.

@@ -189,6 +189,9 @@ abstract interface class AgentOwner {
       required AgentLevel level,
       required Duration lasts});
   void stop(String passId);
+
+  /// Same link, 7 more days from now: the agent keeps working, nothing to resend.
+  void extend(String passId);
   void answer(String askId, {required bool yes, bool always = false});
 }
 

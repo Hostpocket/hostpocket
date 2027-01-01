@@ -69,7 +69,8 @@ class _Pass {
   final String id, name;
   final AgentLevel level;
   final List<int> key;
-  final DateTime expires;
+  DateTime expires;
+  bool warned = false; // told the owner it ends soon
   DateTime? lastSeen;
   final signals = <Uri, SignalingClient>{};
   PeerSession? peer;
@@ -102,6 +103,12 @@ class _Pass {
 
   /// Which window that was ("app|window"): ids never carry over to another.
   String seenWindow = '';
+
+  /// The lines of that look, by id: after an action, only what changed is sent.
+  Map<String, String> seenLines = {};
+
+  /// Fields filled since the last check: (field, text). Checked on the next look.
+  final fills = <(String, String)>[];
 
   bool get live => !gone && DateTime.now().isBefore(expires);
 }
@@ -179,6 +186,15 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       for (final p in _passes.values.where((p) => !p.live).toList()) {
         _close(p, 'Time is up');
       }
+      // A day ahead, so a working agent isn't cut off by surprise.
+      for (final p in _passes.values) {
+        if (!p.warned &&
+            p.expires.difference(DateTime.now()) < const Duration(hours: 24)) {
+          p.warned = true;
+          reach.notify(
+              '${p.name}\'s access ends in under a day. Open Agents and tap Keep to give it 7 more days, same link.');
+        }
+      }
     });
     notifyListeners();
   }
@@ -198,7 +214,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       required AgentLevel level,
       required Duration lasts}) async {
     final clean = name.replaceAll(RegExp(r'[\x00-\x1f]'), ' ').trim();
-    if (lasts > const Duration(days: 7)) lasts = const Duration(days: 7);
+    if (lasts > maxLife) lasts = maxLife;
     final id = _random(15), secret = _random(40);
     final p = _Pass(
         id,
@@ -214,6 +230,20 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         ? '.${base64Url.encode(utf8.encode('$server')).replaceAll('=', '')}'
         : '';
     return '$site#$id.$secret$custom';
+  }
+
+  /// Longest a link stays open without the owner renewing it.
+  static const maxLife = Duration(days: 7);
+
+  @override
+  void extend(String passId) {
+    final p = _passes[passId];
+    if (p == null || !p.live) return;
+    p.expires = DateTime.now().add(maxLife);
+    p.warned = false;
+    _log(p.name, 'Kept for 7 more days', 'ok');
+    unawaited(_save());
+    notifyListeners();
   }
 
   @override
@@ -1023,12 +1053,12 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
         }
         if (a['look'] == false) return {'done': steps.length};
         final byPlace = steps.any((s) => s.keys.any(_byPosition.contains));
-        await Future<void>.delayed(Duration(milliseconds: byPlace ? 700 : 350));
         if (byPlace || a['look'] == 'picture') {
+          await Future<void>.delayed(const Duration(milliseconds: 700));
           return {'done': steps.length, ...await _screenshot(p)};
         }
         try {
-          return {'done': steps.length, 'now': _lookOut(await _look(), p)};
+          return {'done': steps.length, 'now': await _afterLook(p)};
         } on AgentSays {
           return {'done': steps.length, ...await _screenshot(p)};
         }
@@ -1220,18 +1250,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
   }
 
   Map<String, dynamic> _lookOut(Map<String, dynamic> r, [_Pass? p]) {
-    if (p != null) {
-      p.seenWindow = '${r['app']}|${r['window']}';
-      p.expectApp = '${r['app'] ?? ''}';
-      p.seen = {
-        for (final e in _items(r))
-          if (e['ref'] is int) e['ref'] as int: '${e['kind']}|${e['name']}'
-      };
-    }
-    return {
-        'app': r['app'],
-        'window': AgentRules.hideSecrets('${r['window'] ?? ''}'),
-        'items': [
+    final lines = [
           for (final e in _items(r))
             [
               if (e['ref'] != null) 'e${e['ref']}',
@@ -1243,12 +1262,116 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
               if (e['off'] == true) '(disabled)',
               if (e['focused'] == true) '(typing goes here)',
             ].join(' ')
-        ],
+        ];
+    if (p != null) {
+      p.seenWindow = '${r['app']}|${r['window']}';
+      p.expectApp = '${r['app'] ?? ''}';
+      p.seen = {
+        for (final e in _items(r))
+          if (e['ref'] is int) e['ref'] as int: '${e['kind']}|${e['name']}'
+      };
+      p.seenLines = {for (final l in lines) _lineId(l): l};
+    }
+    return {
+        'app': r['app'],
+        'window': AgentRules.hideSecrets('${r['window'] ?? ''}'),
+        'items': lines,
         if (r['more'] == true)
           'note': 'There is more than this. Scroll, or take a screenshot.',
         if (_items(r).isEmpty)
           'note': 'This app does not say what it shows. Take a screenshot.',
       };
+  }
+
+  /// "e12 button: Send" -> "e12". Items without an id are keyed by their text.
+  static String _lineId(String line) {
+    final m = RegExp(r'^e\d+(?= )').firstMatch(line);
+    return m?[0] ?? line;
+  }
+
+  /// After an action: wait until the screen stops changing (no fixed guess),
+  /// then send only what changed since the agent's last look, when that's
+  /// small. A different window, or a big change, gets the whole look.
+  Future<Map<String, dynamic>> _afterLook(_Pass p,
+      {Duration first = const Duration(milliseconds: 150)}) async {
+    await Future<void>.delayed(first);
+    var r = await _look();
+    String sig(Map<String, dynamic> x) =>
+        '${x['window']}\n${_items(x).map((e) => '${e['ref']}${e['name']}${e['value']}${e['focused']}${e['off']}${e['on']}').join('\n')}';
+    var last = sig(r);
+    final until = DateTime.now().add(const Duration(milliseconds: 1500));
+    while (DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final again = await _look();
+      final now = sig(again);
+      r = again;
+      if (now == last) break;
+      last = now;
+    }
+    return lookChanges(r, p);
+  }
+
+  @visibleForTesting
+  Map<String, dynamic> lookChanges(Map<String, dynamic> r, Object pass) {
+    final p = pass as _Pass;
+    final before = p.seenLines,
+        sameWindow = '${r['app']}|${r['window']}' == p.seenWindow;
+    final full = _lookOut(r, p);
+    final check = _checkFills(r, p);
+    if (check.isNotEmpty) full['check'] = check;
+    if (!sameWindow || before.isEmpty) return full;
+    final now = p.seenLines;
+    final changed = <String>[], added = <String>[], gone = <String>[];
+    now.forEach((id, line) {
+      final b = before[id];
+      if (b == null) {
+        added.add(line);
+      } else if (b != line) {
+        changed.add(line);
+      }
+    });
+    for (final id in before.keys) {
+      if (!now.containsKey(id)) gone.add(id.length > 60 ? '${id.substring(0, 60)}…' : id);
+    }
+    final n = changed.length + added.length + gone.length;
+    if (n > max(12, now.length * 0.4)) return full;
+    return {
+      'app': full['app'],
+      'window': full['window'],
+      if (n == 0) 'same': 'Nothing on screen changed.',
+      if (changed.isNotEmpty) 'changed': changed,
+      if (added.isNotEmpty) 'new': added,
+      if (gone.isNotEmpty) 'gone': gone.take(40).toList(),
+      if (check.isNotEmpty) 'check': check,
+      'note': n == 0
+          ? 'Your ids still hold.'
+          : 'Only what changed since your last look; the other ids still hold. look shows everything.',
+    };
+  }
+
+  /// Did the text land where it was meant to? Read back, not assumed.
+  List<String> _checkFills(Map<String, dynamic> r, _Pass p) {
+    if (p.fills.isEmpty) return const [];
+    final out = <String>[];
+    final items = _items(r);
+    for (final (field, text) in p.fills) {
+      if (text.isEmpty) continue;
+      final f = field.toLowerCase();
+      final e = items.firstWhere(
+          (e) => '${e['kind']}'.contains('field') &&
+              '${e['name']}'.toLowerCase().contains(f),
+          orElse: () => items.firstWhere(
+              (e) => e['focused'] == true && '${e['kind']}'.contains('field'),
+              orElse: () => const {}));
+      if (e.isEmpty || '${e['kind']}' == 'password field') continue;
+      final v = '${e['value'] ?? ''}';
+      if (v.isEmpty) continue; // this app doesn't say; don't guess
+      out.add(v.contains(text)
+          ? '$field has "$text".'
+          : '$field says "${AgentRules.hideSecrets(v.length > 80 ? '${v.substring(0, 80)}…' : v)}", not "$text". Check before going on.');
+    }
+    p.fills.clear();
+    return out;
   }
 
   /// The address of the page in front: the browser's address field.
@@ -1387,8 +1510,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
       front = last;
     } else {
       try {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        front = _lookOut(await _look(), p);
+        front = await _afterLook(p);
       } catch (_) {}
     }
     return {'done': true, 'log': log, if (front != null) 'front': front};
@@ -1765,6 +1887,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
 
   Future<void> _act(_Pass p, List<Map<String, dynamic>> steps) async {
     await _waitForOwner(p);
+    if (p.fills.length > 20) p.fills.clear();
     final d = await reach.display(), s = reach.shim;
     final (w, h) = p.shot ?? (1, 1);
     (double, double) at(Object? v) {
@@ -1914,6 +2037,7 @@ class AgentAccess extends ChangeNotifier implements AgentOwner {
             await s.key('a', [sel], down: false);
             await gap(40);
             await s.text('${step['text'] ?? ''}');
+            p.fills.add(('$value', '${step['text'] ?? ''}'));
           case 'for' || 'text':
             break; // options of waitfor / fill
           default:

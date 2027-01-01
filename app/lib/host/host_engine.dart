@@ -360,6 +360,8 @@ class HostEngine extends ChangeNotifier {
           peer.send(Channels.agents, {'t': 'aa-link', 'id': m['id'], 'link': link});
         case 'aa-stop':
           access.stop('${m['id']}');
+        case 'aa-extend':
+          access.extend('${m['id']}');
         case 'aa-recipes':
           peer.send(Channels.agents, {'t': 'aa-recipes', 'recipes': await access.recipeList()});
         case 'aa-recipe-run':

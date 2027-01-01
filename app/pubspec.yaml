@@ -1,7 +1,7 @@
 name: tether
 description: "Tether — a phone remote for your always-on AI coding agents."
 publish_to: "none"
-version: 0.27.1+2701
+version: 0.27.2+2702
 
 environment:
   sdk: ">=3.6.0 <4.0.0"

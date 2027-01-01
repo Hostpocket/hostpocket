@@ -255,6 +255,49 @@ void main() {
     expect(shim.did.where((d) => d.startsWith('tap')), hasLength(1));
   });
 
+  test('after an action only what changed comes back, and filled text is read back', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    Map<String, dynamic> it(int ref, String kind, String name, [Map<String, dynamic> more = const {}]) =>
+        {'kind': kind, 'name': name, 'x': 10.0, 'y': 10.0 * ref, 'w': 100.0, 'h': 40.0, 'ref': ref, ...more};
+    final many = [for (var i = 10; i < 40; i++) it(i, 'text', 'Row $i')];
+    front = {'app': 'Google Chrome', 'window': 'Chat', 'items': [
+      it(1, 'field', 'To', {'focused': true}), it(2, 'button', 'Send'), ...many,
+    ]};
+    await access.use(id, 'look', {});
+    // typing changes one field: that's all that comes back
+    front = {'app': 'Google Chrome', 'window': 'Chat', 'items': [
+      it(1, 'field', 'To', {'value': 'Arpit', 'focused': true}), it(2, 'button', 'Send'), ...many,
+    ]};
+    var r = await access.use(id, 'act', {'steps': [{'fill': 'e1', 'text': 'Arpit'}]});
+    final now = r['now'] as Map;
+    expect(now['items'], isNull, reason: 'small change: no full list');
+    expect('${now['changed']}', contains('= Arpit'));
+    expect(now['check'], ['e1 has "Arpit".']);
+    // nothing happened: said plainly
+    r = await access.use(id, 'act', {'steps': [{'key': 'tab'}]});
+    expect((r['now'] as Map)['same'], 'Nothing on screen changed.');
+    // text landed wrong: the agent is told
+    front = {'app': 'Google Chrome', 'window': 'Chat', 'items': [
+      it(1, 'field', 'To', {'value': 'Arp', 'focused': true}), it(2, 'button', 'Send'), ...many,
+    ]};
+    r = await access.use(id, 'act', {'steps': [{'fill': 'To', 'text': 'Arpit'}]});
+    expect('${(r['now'] as Map)['check']}', contains('not "Arpit"'));
+    // another window: the whole look
+    front = {'app': 'Google Chrome', 'window': 'Inbox', 'items': [it(50, 'button', 'Compose')]};
+    r = await access.use(id, 'act', {'steps': [{'key': 'cmd+1'}]});
+    expect((r['now'] as Map)['items'], ['e50 button: Compose']);
+  });
+
+  test('the owner keeps a link going with Keep; a day ahead they are told', () async {
+    final (id, _) = await invite(AgentLevel.full);
+    final before = access.state.passes.single.expires;
+    access.extend(id);
+    final after = access.state.passes.single.expires;
+    expect(after.isAfter(before), isTrue);
+    expect(after.difference(DateTime.now()).inHours, greaterThanOrEqualTo(167));
+    expect(access.state.did.first.what, 'Kept for 7 more days');
+  });
+
   test('any long tool can run in the background and be followed with job', () async {
     final (id, _) = await invite(AgentLevel.full);
     final started = await access.use(id, 'do', {'plan': 'type hello\nwait 1', 'background': true});

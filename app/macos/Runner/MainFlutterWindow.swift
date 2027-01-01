@@ -616,11 +616,28 @@ enum ScreenWords {
       }
       if !electron { AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
     }
-    // The refs must belong to exactly the items returned.
+    // Stable ids: the same element keeps its number across reads of this app,
+    // so "e12" still means that button after the screen changes around it.
     refsLock.lock()
-    refs = out.found
+    if knownPid != app.processIdentifier || refs.count > 3000 {
+      refs = []
+      knownAt = [:]
+      knownPid = app.processIdentifier
+    }
+    var items = out.items
+    for (i, e) in out.found.enumerated() {
+      let h = CFHash(e)
+      var id = 0
+      for j in knownAt[h] ?? [] where CFEqual(refs[j - 1], e) { id = j; break }
+      if id == 0 {
+        refs.append(e)
+        id = refs.count
+        knownAt[h, default: []].append(id)
+      }
+      items[i]["ref"] = id
+    }
     refsLock.unlock()
-    return ["app": name, "window": out.title, "items": out.items, "more": out.more]
+    return ["app": name, "window": out.title, "items": items, "more": out.more]
   }
 
   private static func get(_ e: AXUIElement, _ a: String) -> CFTypeRef? {
@@ -631,6 +648,8 @@ enum ScreenWords {
   /// Elements of the last read, by ref (1-based). Lets an agent act on
   /// "e12" exactly, and press it without moving the owner's pointer.
   private static var refs: [AXUIElement] = []
+  private static var knownAt: [CFHashCode: [Int]] = [:]
+  private static var knownPid: pid_t = 0
   private static let refsLock = NSLock()
 
   /// press: AXPress on the element (background, no pointer). focus: make it
