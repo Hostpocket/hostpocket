@@ -164,6 +164,12 @@ page('index.html', 'Hostpocket: your computer, in your pocket',
   ])}
 </section>
 
+<section class="wrap real-section" id="real" aria-labelledby="real-title" hidden>
+  <div class="section-heading grid"><p class="eyebrow">Real use</p><h2 id="real-title">On real phones.</h2><p class="section-note">Short clips filmed on real devices, and what people say.</p></div>
+  <div class="real-clips"></div>
+  <ul class="real-words"></ul>
+</section>
+
 <section class="wrap faq-section" id="faq" aria-labelledby="faq-title">
   <div class="section-heading grid"><p class="eyebrow">05 / A few answers</p><h2 id="faq-title">Before you go.</h2><p class="section-note">The practical details, without the small print.</p></div>
   <div class="faq-list">
